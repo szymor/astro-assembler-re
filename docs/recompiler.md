@@ -133,7 +133,7 @@ build, fuzz check, coverage and profiling builds) carries over.
   data image equal to an entry: 500 of 1 272). The generated code is compiled
   one section per function and linked with `--gc-sections` (`/OPT:REF` with
   MSVC), so the linker drops what nothing reaches: all `ref_` functions and
-  the generated functions only the replaced code called (25 so far, among them
+  the generated functions only the replaced code called (26 so far, among them
   the whole background but two starfield routines whose addresses sit in a
   data table). On 64-bit Windows the generated code is compiled without
   unwind tables, whose entries would otherwise keep every function.
@@ -191,13 +191,19 @@ build, fuzz check, coverage and profiling builds) carries over.
   differential builds run its hand-written version without a check of its own
   (`rt_diff_pass`), so everything it reaches is checked per call.
 - **Game-state check** (stage C, `HAND_STATE` in `replaced.h`): for a
-  subsystem rewritten in plain C, `rt_diff_check_state` compares only memory
+  subsystem rewritten in plain C, `rt_diff_check_state` compares memory
   (minus scratch registered with `rt_diff_add_scratch`), ESP and the return
-  address, not registers or flags. Afterwards it fills every register except
-  ESP, and every flag, with garbage, so a caller that uses what the subsystem
-  leaves in them makes the game diverge and the replay hashes fail (checked:
-  `Core_Random` marked this way fails both level-1 tests at once, because its
-  callers use AX). `re/scripts/boundary_audit.py <address>` lists, per call
+  address, and of the registers and flags only those the generated version
+  left as they were: those the hand-written side must leave alone too, since
+  callers may rely on them (the renderer's callers keep values in the upper
+  halves of EAX, EBX and EBP across a call). Every register byte and flag the
+  generated version changed is then filled with garbage, so a caller that
+  uses what the subsystem computes makes the game diverge and the replay
+  hashes fail (checked: `Core_Random` marked this way fails both level-1 tests
+  at once, because its callers use AX). For this a stage C entry leaves all
+  registers and flags as it found them (`entry_regs` in `core.h` for entries
+  that run register-level code); a value the original only happens to leave
+  unchanged on some calls is poisoned on the others. `re/scripts/boundary_audit.py <address>` lists, per call
   site, the registers and flags the caller reads after the call before
   writing them (callees counted by what they read first and write on every
   path); it is a reading aid, since partial registers and cycles make it
@@ -259,9 +265,6 @@ those inside the checks of other replaced functions):
 | Address | Name | File | Checked on |
 |---|---|---|---|
 | `0x408f8c` | `Core_Random` | `random.c` | every call in the 14 regression recordings (166 538 in the full-game one); a wrong flag or a missing write is reported on the first call |
-| `0x442454` | `Core_DrawSprite` | `sprite.c` | 5 103 188 calls in the full-game recording; a clipping edge one pixel off is reported at the first sprite touching it |
-| `0x4424f0` | `Core_DrawSpriteClipped` | `sprite.c` | only reached from `Core_DrawSprite`: 300 685 calls inside its checks |
-| `0x4425dc` | `Core_DrawSilhouette` | `sprite.c` | 1 464 calls in the full-game recording, every branch reached (fully visible 819, clipped 627 incl. lines above and runs cut or dropped at both edges); a clipping edge one pixel off is reported at call 174 |
 | `0x4137f4` | `Core_AddEntry8` | `pools.c` | 2 444 calls in the full-game recording |
 | `0x41c033` | `Core_FindFreeSlot200` | `pools.c` | 219 063 calls in the full-game recording |
 | `0x41cb30` | `Core_FindFreeSlot30` | `pools.c` | 5 335 calls in the full-game recording |
@@ -310,7 +313,6 @@ those inside the checks of other replaced functions):
 | `0x42ad07` | `Boss2_StepArmReach_q` | `tables.c` | 3 495 calls in the full-game recording |
 | `0x42aee4` | `Boss2_StepArmPaths_q` | `vectors.c` | 3 495 calls in the full-game recording |
 | `0x41be2a` | `Core_ProjectPoints` | `vectors.c` | 430 584 calls in the full-game recording |
-| `0x442758` | `Core_DrawSpriteRemap` | `sprite.c` | 6 485 695 calls in the full-game recording, every clipping branch reached (left start 341 598, entirely left 25 616, past the right edge 787 979, entirely right 59 840, above 2 420 396, below 138 919) |
 | `0x42e241` | `Boss3_StepLimbReach_q` | `tables.c` | 5 020 calls in the full-game recording |
 | `0x42e495` | `Boss3_StepLimbPaths_q` | `vectors.c` | 5 020 calls in the full-game recording |
 | `0x4434c4` | `Math_BuildRotation` | `vectors.c` | one call per recording that reaches it |
@@ -366,8 +368,9 @@ the callee returns anywhere else.
 
 | Entry | Name | File | What it covers | Checked on |
 |---|---|---|---|---|
-| `0x41cf84` | `Level_ScrollAndDraw` | `background.c` | the whole background, one frame: the main scroll (`Level_Scroll`, with the speed list and the level script through `core_call` of `Script_Run`), the parallax layers B and C and their new strips, layer A's new strips (two planes), and the frame composed from the layers: the layer views, plain copies and clears, the three composing routines and layer A in front, the decoration sprites (drawn through the register-level `Core_DrawSprite`) and the starfield (moves, colour cycling, five plotting ways). Superseded 20 register-exact functions (`Core_CopyStripA`, `Core_CopyStripB`, `Core_CopyBlock16x20`, the seven record loops of `recs.c`, `Core_StepBytes10`, `Core_StepWords10`, the three record-set drivers, `Core_LayerOffset0/1/2`, `Core_ClearBlock3e80`, `Core_CopyRowsSkip`) and the register-exact `Level_Scroll` and `Level_ScrollAndDraw` | 130 157 calls in the full-game recording, each checked |
+| `0x41cf84` | `Level_ScrollAndDraw` | `background.c` | the whole background, one frame: the main scroll (`Level_Scroll`, with the speed list and the level script through `core_call` of `Script_Run`), the parallax layers B and C and their new strips, layer A's new strips (two planes), and the frame composed from the layers: the layer views, plain copies and clears, the three composing routines and layer A in front, the decoration sprites (drawn by the plain-C sprite routine) and the starfield (moves, colour cycling, five plotting ways). Superseded 20 register-exact functions (`Core_CopyStripA`, `Core_CopyStripB`, `Core_CopyBlock16x20`, the seven record loops of `recs.c`, `Core_StepBytes10`, `Core_StepWords10`, the three record-set drivers, `Core_LayerOffset0/1/2`, `Core_ClearBlock3e80`, `Core_CopyRowsSkip`) and the register-exact `Level_Scroll` and `Level_ScrollAndDraw` | 130 157 calls in the full-game recording, each checked |
 | `0x41f0d0` | `Level_SkipAhead` | `background.c` | the level-script command that fast-forwards the level (`Level_ScrollAndDraw` repeated; the script waits meanwhile; keeps EBP) | 4 calls (inside `Level_ScrollAndDraw`'s checks) |
+| `0x442454`, `0x4425dc`, `0x442758` | `Core_DrawSprite`, `Core_DrawSilhouette`, `Core_DrawSpriteRemap` | `sprite.c` | RLE sprites: one blitter (visibility tests, the whole-sprite path, the clipping path with the original's 16-bit edge arithmetic) with three inks: the pixels, a fill pattern, a blend through a colour table (whose address the original patches into its own code, stored too). `Core_DrawSpriteClipped` (`0x4424f0`) is internal. Callers keep the upper halves of EAX and EBX across a call | 4 813 188, 1 464 and 6 485 695 calls in the full-game recording, each checked |
 
 ## Known gaps / next steps
 

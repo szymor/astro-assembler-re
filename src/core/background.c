@@ -16,6 +16,7 @@
  * drawing code can read across the wrap.
  */
 #include "core.h"
+#include "render.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -301,7 +302,7 @@ static void layer_a_in_front(void)
  * step towards 0x4a9ade every 0x4a9ae0 frames): they restart at their start
  * position (x jittered by the random seed) once they leave the bottom; the
  * others finish their way and stop. Descriptor: frame count (+4), size (+6
- * height, +8 width), frame table (+0, dword), sprite data offset (+0xa). */
+ * width, +8 height), frame table (+0, dword), sprite data offset (+0xa). */
 #define DECO_COUNT  0x4a9ad0u
 #define DECO_KINDS  0x4a9ad2u
 #define DECO_DESCS  0x4a9ad4u
@@ -354,16 +355,6 @@ static void step_decorations(void)                             /* 0x413e50 */
     } while (i != rd16(DECO_COUNT));
 }
 
-/* Core_DrawSprite (0x442454, register level): the sprite data at ESI, the
- * screen position in DX (x) and BX (y), the size in CX and BP. */
-static void draw_sprite(uint32_t data, uint16_t x, uint16_t y, uint16_t w, uint16_t h)
-{
-    WR_REG(R_ESI, 4, data);
-    WR_REG(R_EDX, 2, x); WR_REG(R_EBX, 2, y);
-    WR_REG(R_ECX, 2, w); WR_REG(R_EBP, 2, h);
-    core_call(f_442454, 0x413e37u);
-}
-
 static void draw_decorations(void)                             /* 0x413dc3 */
 {
     step_decorations();
@@ -377,7 +368,7 @@ static void draw_decorations(void)                             /* 0x413dc3 */
                 const uint32_t data = rd32(rd16(e + 6) + rd32(desc)) + rd32(desc + 0xa) + rd32(G_ARENA_BASE);
                 const uint16_t x = (uint16_t)((int16_t)(uint16_t)(rd16(e + 0x10) + 0x20) >> 6);
                 const uint16_t y = (uint16_t)((int16_t)(uint16_t)(rd16(e + 0x12) + 0x20) >> 6);
-                draw_sprite(data, x, y, rd16(desc + 8), rd16(desc + 6));
+                sprite_draw(data, x, y, rd16(desc + 6), rd16(desc + 8));
             }
             e += 0x14;
             wr16(0x46ffa4u, (uint16_t)(rd16(0x46ffa4u) - 1));
@@ -511,17 +502,24 @@ static void scroll_and_draw(void)
 }
 
 /* Level_ScrollAndDraw (0x41cf84): called by the level set-ups and the level's
- * frame loop. */
-HAND_FN(41cf84) { scroll_and_draw(); x86_ret(); }
+ * frame loop. Script_Run runs at register level, so the registers are put
+ * back as they came (see entry_regs in core.h). */
+HAND_FN(41cf84)
+{
+    const entry_regs regs = entry_regs_save();
+    scroll_and_draw();
+    entry_regs_restore(&regs);
+    x86_ret();
+}
 
 /* Level_SkipAhead (0x41f0d0): a level-script command fast-forwarding the
  * level: scroll_and_draw as many times as the word at 0x4b1f68 says (0 means
- * 65536); the script itself waits until the count is over. The caller's EBP
- * (its script position) is kept. */
+ * 65536); the script itself waits until the count is over. The registers are
+ * put back as they came (the caller needs EBP, its script position). */
 HAND_FN(41f0d0)
 {
-    const uint32_t ebp = EBP;
-    x86_push(ebp);
+    const entry_regs regs = entry_regs_save();
+    x86_push(EBP);                                             /* as the original */
     do {
         x86_push(0x41f0d6u);                                   /* as the original's call */
         scroll_and_draw();
@@ -529,7 +527,7 @@ HAND_FN(41f0d0)
         wr16(G_SKIP_AHEAD, (uint16_t)(rd16(G_SKIP_AHEAD) - 1));
     } while (rd16(G_SKIP_AHEAD));
     x86_pop();
-    WR_REG(R_EBP, 4, ebp);
+    entry_regs_restore(&regs);
     x86_ret();
 }
 

@@ -363,6 +363,29 @@ static inline void core_call(rt_func fn, uint32_t ret)
     if (cpu.ret_addr != ret) rt_fail("register-level callee returned elsewhere", __FILE__, __LINE__);
 }
 
+/*
+ * A stage C entry leaves the registers and flags as it found them: then what
+ * the original preserves stays preserved for its callers, and the
+ * differential build's game-state check poisons what the original computes
+ * (recompiler.md, "Game-state check"). Plain C that writes no registers does
+ * so by itself; an entry that runs register-level code (core_call) saves them
+ * on entry and restores them before its return (ESP excepted).
+ */
+typedef struct { uint8_t gpr[0x20], flags[0x0c]; } entry_regs;
+static inline entry_regs entry_regs_save(void)
+{
+    entry_regs s;
+    memcpy(s.gpr, cpu.r, sizeof s.gpr);
+    memcpy(s.flags, cpu.r + 0x200, sizeof s.flags);
+    return s;
+}
+static inline void entry_regs_restore(const entry_regs *s)
+{
+    for (unsigned off = 0; off < sizeof s->gpr; off++)
+        if (!(off >= R_ESP && off < R_ESP + 4)) cpu.r[off] = s->gpr[off];
+    memcpy(cpu.r + 0x200, s->flags, sizeof s->flags);
+}
+
 /* Startup check that the generated core was made with the current list of
  * replacements (replaced.h); false with a message otherwise. */
 bool core_check_replaced(void);

@@ -279,6 +279,14 @@ static void diff_check(rt_func ref, rt_func hand, uint32_t addr, const char *nam
 void rt_diff_check(rt_func ref, rt_func hand, uint32_t addr, const char *name) { diff_check(ref, hand, addr, name, 0); }
 void rt_diff_check_state(rt_func ref, rt_func hand, uint32_t addr, const char *name) { diff_check(ref, hand, addr, name, 1); }
 
+/* The register bytes and flags a game-state check deals with: the general
+ * registers except ESP, and the flags except DF (always clear). */
+static int diff_state_reg(unsigned off)
+{
+    if (off < 0x20) return !(off >= R_ESP && off < R_ESP + 4);
+    return off == 0x200 || off == 0x202 || off == 0x204 || off == 0x206 || off == 0x207 || off == 0x20b;
+}
+
 static void diff_check(rt_func ref, rt_func hand, uint32_t addr, const char *name, int state_only)
 {
     if (rt_diff_active) {                    /* nested: same side as the outer call */
@@ -316,7 +324,11 @@ static void diff_check(rt_func ref, rt_func hand, uint32_t addr, const char *nam
     int bad = 0;
     for (unsigned off = 0; off < sizeof cpu.r; off++) {
         if (cpu.r[off] == after_ref.r[off]) continue;
-        if (state_only && !(off >= R_ESP && off < R_ESP + 4)) continue;   /* only ESP counts */
+        /* Game state: ESP counts, and the registers and flags the generated
+         * version left as they were (callers may keep relying on those);
+         * what it changed is poisoned below. */
+        if (state_only && !(off >= R_ESP && off < R_ESP + 4) &&
+            !(diff_state_reg(off) && after_ref.r[off] == before.r[off])) continue;
         if (bad++ < 16)
             fprintf(stderr, "diff: %s call %lu: register byte %#x (%s): generated %02x, hand-written %02x\n",
                     name, call, off, reg_name(off), after_ref.r[off], cpu.r[off]);
@@ -343,17 +355,16 @@ static void diff_check(rt_func ref, rt_func hand, uint32_t addr, const char *nam
      * hold their old value. */
     diff_forget(0);
     if (state_only) {
-        /* The callers must not use what the subsystem leaves in registers or
-         * flags: poison them, so a caller that does diverges (and the replay
-         * hashes show it). ESP and the EIP slot stay. */
+        /* The callers must not use what the subsystem computes in registers
+         * or flags: what the generated version changed is poisoned, so a
+         * caller that uses it diverges (and the replay hashes show it). What
+         * it left alone was checked above and stays. */
         static uint32_t poison = 0x9e3779b9u;
-        static const unsigned regs[] = {0x00, 0x04, 0x08, 0x0c, 0x14, 0x18, 0x1c};
-        for (unsigned i = 0; i < sizeof regs / sizeof regs[0]; i++) {
+        for (unsigned off = 0; off < sizeof cpu.r; off++) {
+            if (!diff_state_reg(off) || after_ref.r[off] == before.r[off]) continue;
             poison = poison * 1664525u + 1013904223u;
-            WR_REG(regs[i], 4, poison);
+            cpu.r[off] = off >= 0x200 ? (uint8_t)(poison >> 16 & 1) : (uint8_t)(poison >> 16);
         }
-        static const unsigned flags[] = {0x200, 0x202, 0x204, 0x206, 0x207, 0x20b};
-        for (unsigned i = 0; i < sizeof flags / sizeof flags[0]; i++) WR_REG(flags[i], 1, (poison >> i) & 1);
     }
     if (bad) {
         fprintf(stderr, "diff: %s (%06x) differs from the generated version (call %lu)\n", name, addr, call);

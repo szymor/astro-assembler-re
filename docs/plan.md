@@ -131,7 +131,20 @@ Three stages; the first two are done, the third is the way to plain C.
           recompiler.md, "What the default build leaves out"); two starfield
           plotting ways stay, their addresses being in a data table
   - [ ] Renderer: sprites, silhouettes, remapped sprites, polygons, the
-        texture mapper and the polygon fillers (`0x44392c`, `0x443d40`)
+        texture mapper and the polygon fillers (`0x44392c`, `0x443d40`). A
+        library rather than one call tree: its routines are entries of their
+        own, called from all over the core with their arguments in registers.
+        Their callers keep values in the upper halves of EAX, EBX and EBP
+        across a call, so the game-state check now spares (and checks) what
+        the original leaves unchanged and poisons only what it computes
+    - [x] Sprites (`src/core/sprite.c`): `Core_DrawSprite` with its clipping
+          path, `Core_DrawSilhouette` and `Core_DrawSpriteRemap`, one blitter
+          with three inks; the background calls it directly
+    - [ ] The filled discs `0x4428cb`, `0x442b14`, `0x442c57` and the remap
+          span `0x442e3d`
+    - [ ] The texture mapper: `0x442e98`, `0x442ecc`, `0x442f91`, `0x442fa8`
+    - [ ] 3D: the rotations, `Render_DrawFaces`, the depth sort, the polygon
+          fillers, `0x4435fc`, `0x443859`, `0x44413a`
   - [ ] The nine enemy classes (update, collision, drawing)
   - [ ] Player: controls, movement, weapons, special ships, assembling, hits,
         lives and the two-player rules
