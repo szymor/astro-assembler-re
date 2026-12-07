@@ -353,6 +353,10 @@
 004384b7	f	Core_ObjectStart2	A record (EDI) in state 1 advances the running total by its field 0x36, calls the handler in field 0x3a and moves to state 2.
 004422d6	f	Core_PickNearerPlayer	Decides which player a pointer-using routine follows.
 00442758	f	Core_DrawSpriteRemap	Core_DrawSprite, but every pixel goes through a colour table (a blend with what is already on the screen).
+00442e3d	f	Render_RingSpan	A ring's line segment: clipped left and right, blended through the table patched into 0x442e68, and the mirrored one 0x46ff6c rows below through 0x442e8d. Plain C inside Render_BlendedRing.
+004428cb	f	Render_Disc	A filled disc of radius EBX around (0x46ff78, EBP): line pairs in the fill colour with edge pixels (colours at 0x46ff74), half widths from the cosine table scaled by 0x46ff5c.
+00442b14	f	Render_BlendedDisc	The disc of Render_Disc blended with the screen through the colour table at the dword 0x46ffd8 + EDI (patched into its own code).
+00442c57	f	Render_BlendedRing	A blended ring: outer radius EBX, inner radius CX (scale 0x46ff64), around (0x46ff78, EBP), table at the dword 0x46ffd8 + EDI.
 00443554	f	Core_NormaliseVectors	EBX vectors (x, y, z dwords) at ESI: each one's 16.16 length squared goes to a dword at EBP, and x / n and z / n * 0xd5 >> 8 (n = that sum >> 6) to EDI.
 0044359c	f	Core_StepAngles	Three angles (words at ESI, +4 and +8; the steps are the words after them) advance by their step and wrap into [0, 0xb40) (0xb40 = 2880 = 360 * 8).
 004435ec	f	Core_AddVectors	ECX vectors of three dwords at ESI each get (EAX, EBX, EDX) added.
@@ -389,7 +393,6 @@
 00413ab7	f	Core_RemapSetsMask400	Plots the four record sets (two here, two through Core_RemapMask400) where the mask plane at EBX (400-byte pitch; patched in) is set.
 00413bc2	f	Core_RemapSetsMaskAnd	As Core_RemapSetsMask400 where both the source at EBP and the mask at EBX are set (Core_RemapMaskAnd).
 00413cee	f	Core_RemapSetsMask320	As Core_RemapSetsMask400 with the mask plane at EBP indexed like the frame (Core_RemapMask320).
-00442e3d	f	Render_RemapSpan2_q	Remaps a clipped span of ECX pixels on one or two frame rows through the colour tables patched into 0x442e68 / 0x442e8d.
 00442ecc	f	Render_TextureAffine	The affine texture mapper: patches the texture's width shift, base and steps into its own loop and draws a colour-keyed textured quad.
 # ---- Stage C: the background (src/core/background.c) ------------------------------
 0041ed18	f	Background_LayerANewStrip	Layer A's ring moves back a strip; the strip of 20 tiles (two planes) is drawn, twice near the ring's end, and the map steps on.

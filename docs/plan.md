@@ -140,8 +140,10 @@ Three stages; the first two are done, the third is the way to plain C.
     - [x] Sprites (`src/core/sprite.c`): `Core_DrawSprite` with its clipping
           path, `Core_DrawSilhouette` and `Core_DrawSpriteRemap`, one blitter
           with three inks; the background calls it directly
-    - [ ] The filled discs `0x4428cb`, `0x442b14`, `0x442c57` and the remap
-          span `0x442e3d`
+    - [x] The filled discs (`src/core/disc.c`): `0x4428cb` (two colours),
+          `0x442b14` (blended) and the blended ring `0x442c57` with its span
+          `0x442e3d`; no recording draws the two discs, so the fuzz check
+          covers them
     - [ ] The texture mapper: `0x442e98`, `0x442ecc`, `0x442f91`, `0x442fa8`
     - [ ] 3D: the rotations, `Render_DrawFaces`, the depth sort, the polygon
           fillers, `0x4435fc`, `0x443859`, `0x44413a`

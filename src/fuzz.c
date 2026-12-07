@@ -318,6 +318,48 @@ static void in_step_points2(void)
     for (uint32_t k = 0; k < BOSS3_PARTS; k++) point_record(k_boss3_part_path[k], k);
 }
 
+/* The discs and the ring (disc.c): centre and radius anywhere around the
+ * screen, so that lines are cut at every edge and drawing stops at the
+ * bottom; a scale up to twice the radius (wider lines than the disc is high);
+ * colour tables in scratch memory, with the index's upper bytes small. */
+static void disc_common(uint32_t r)
+{
+    WR_REG(R_EBX, 4, r);
+    WR_REG(R_EBP, 4, below(320) - 60);
+    wr32(0x46ff78, below(440) - 60);
+    wr32(0x46ff5c, chance(20) ? below(r / 2 + 1) : 1 + below(2 * r / 4 + 8));
+    rand_bytes(SCRATCH, 0x200);
+}
+static void disc_table(void)
+{
+    const uint32_t select = 4 * below(4);
+    WR_REG(R_EDI, 4, select);
+    wr32(0x46ffd8 + select, SCRATCH2);
+    rand_bytes(SCRATCH2, 0x10100);
+}
+static uint32_t disc_radius(void) { return chance(10) ? 1 + below(3) : 1 + below(chance(20) ? 160 : 60); }
+static void in_disc(void)
+{
+    disc_common(disc_radius());
+    wr32(0x46ff74, rnd());
+    if (chance(30)) wr32(0x46ff70, 2 * below(60));    /* the last line width */
+}
+static void in_blended_disc(void)
+{
+    disc_common(disc_radius());
+    disc_table();
+    wr32(0x46ff74, below(0x100) << 8 | (rnd() & 0xff));
+}
+static void in_blended_ring(void)
+{
+    const uint32_t r = 1 + disc_radius();
+    disc_common(r);
+    disc_table();
+    WR_REG(R_ECX, 2, (uint16_t)(1 + below(r)));      /* inner radius, at most the outer one */
+    wr32(0x46ff64, 1 + below(r / 2 + 8));             /* the inner circle's scale */
+    wr32(0x4ab684, below(0x100) << 8 | (rnd() & 0xff));
+}
+
 /* ---- the run ---------------------------------------------------------------- */
 typedef struct {
     const char *name;
@@ -369,6 +411,9 @@ static const target k_targets[] = {
     {"Core_RunObjectExit", f_437c3a, in_object_exit, 20},
     {"Boss2_StepArmPaths_q", f_42aee4, in_step_points, 100},
     {"Boss3_StepLimbPaths_q", f_42e495, in_step_points2, 100},
+    {"Render_Disc", f_4428cb, in_disc, 25},
+    {"Render_BlendedDisc", f_442b14, in_blended_disc, 25},
+    {"Render_BlendedRing", f_442c57, in_blended_ring, 25},
 };
 
 static bool listed(const char *list, const char *name)

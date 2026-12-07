@@ -1,6 +1,6 @@
 /*
- * Pixel loops whose constants the game patches into their own instructions:
- * a remapped span and the affine texture mapper. The patched fields are read
+ * The affine texture mapper, which the game patches into its own
+ * instructions (the remapped span that was here is in disc.c). The patched fields are read
  * from (and, where the routine patches itself, written to) the code bytes in
  * emulated memory, as the original does.
  */
@@ -14,56 +14,6 @@ static uint32_t inc32(uint32_t a)
     return r;
 }
 static void set_al(uint32_t *eax, uint8_t v) { *eax = (*eax & 0xffffff00u) | v; }
-
-/*
- * Render_RemapSpan2_q (0x442e3d): ECX pixels from x = EDX (clipped to 0..0x13f
- * with EAX the span's length) on the frame row at EDI are remapped through the
- * table whose base is patched into 0x442e68 (the 256 entries of the page in
- * 0x4ab684's second byte); if the row EBP is negative only the second row is
- * done: 0x46ff6c rows further (when it lies in 0..0xc7, EDI moving by
- * 0x46ff68), through the table at 0x442e8d.
- */
-HAND_FN(442e3d)
-{
-    uint32_t eax = EAX, ecx = ECX, edx = EDX, edi = EDI, ebx = EBX;
-    cmp32(edx, 0);
-    if (cond_l()) { edi = sub32(edi, edx); ecx = add32(ecx, edx); }    /* clipped on the left */
-    edx = add32(edx, eax);
-    edx = sub32(edx, 0x140);
-    if (!cond_le()) ecx = sub32(ecx, edx);                             /* and on the right */
-    test32(ecx, 0xffffffffu);
-    if (cond_le()) goto done;
-    edx = EBP;
-    eax = rd32(0x4ab684u);
-    test32(edx, 0xffffffffu);
-    if (!flag(R_SF)) {
-        x86_push(edi);
-        ebx = ecx;
-        do {
-            set_al(&eax, rd8(edi));
-            set_al(&eax, rd8(eax + rd32(0x442e68u)));
-            wr8(edi, (uint8_t)eax);
-            edi = inc32(edi);
-            ebx = dec32(ebx);
-        } while (!flag(R_ZF));
-        edi = x86_pop();
-    }
-    edx = add32(edx, rd32(0x46ff6cu));
-    if (cond_l()) goto done;
-    cmp32(edx, 0xc8);
-    if (cond_ge()) goto done;
-    edi = add32(edi, rd32(0x46ff68u));
-    do {
-        set_al(&eax, rd8(edi));
-        set_al(&eax, rd8(eax + rd32(0x442e8du)));
-        wr8(edi, (uint8_t)eax);
-        edi = inc32(edi);
-        ecx = dec32(ecx);
-    } while (!flag(R_ZF));
-done:
-    WR_REG(R_EAX, 4, eax); WR_REG(R_EBX, 4, ebx); WR_REG(R_ECX, 4, ecx); WR_REG(R_EDX, 4, edx); WR_REG(R_EDI, 4, edi);
-    x86_ret();
-}
 
 /* SHLD r32, r32, n (p-code semantics): CF = the last bit out, OF only for
  * n = 1, SF, ZF, PF of the result; nothing changes for n = 0. */
