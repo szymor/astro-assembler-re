@@ -381,7 +381,12 @@
 # ---- More hand-written core functions (self-modifying code, x87, recursion) -------
 0041faa8	f	Math_PlanMove3D	A straight 3D move from the point at EDI to the point at ESI at the speed in 0x46ff6c: frames in EBX, velocity to EBP, the point at ESI moved to where the frames end (x87 square root).
 0042aab2	f	Math_VectorAngle	The angle of the vector (ECX, EDX) in BX (8 units per degree): the length through the x87, an arc-sine table in the arena (0x1f4e73) and the quadrant table at 0x4b0bbe.
-0044360c	f	Render_DrawFaces	The 3D renderer: 0x46ffa4 faces of 0x14 bytes from ESI are culled (one-sided ones facing away), sorted by depth (Core_SortDescending), shaded against the light at 0x4b94b4 (x87 square root) and filled by 0x44392c or 0x443d40.
+0044360c	f	Render_DrawFaces	The 3D renderer: 0x46ffa4 faces of 0x14 bytes from ESI are culled (one-sided ones facing away), sorted by depth (Core_SortDescending), shaded against the light at 0x4b94b4 (x87 square root) and filled by 0x44392c or 0x443d40. Plain C in faces.c.
+004435fc	f	Core_OffsetVectors	ECX vectors of three dwords from ESI to EDI, each with (EBP, EBX, EDX) added. Plain C in faces.c.
+00443859	f	Render_BlendFaces	ECX faces of 0x14 bytes at ESI, in order: projected (x, y / 4 plus the view's centre) and blended through the first colour table, row at +0x10. Plain C in faces.c.
+0044392c	f	Render_FillPolygon	A polygon of CX points (dwords at 0x46ff5c through the offset list at 0x4b45c4 + 4 CX) filled with the colour at 0x46ff78: top point, direction from its neighbours' slopes, both sides walked edge by edge (10-bit fractions); clipped row by row if a point is off the screen. Plain C in polygon.c.
+00443d40	f	Render_BlendPolygon	As Render_FillPolygon, every pixel blended through the colour table at 0x46ffd8 + EDI (patched into 0x443f22 and 0x444042), row 0x46ff78 >> 8. Plain C in polygon.c.
+0044413a	f	Render_SpanShape	A shape of spans per source row (arena offset 0x4b3b80, + 8), scaled by 0x4b3b84 (patched into four IMULs), at 0x4b3b98/9c, blended through the table row at 0x46ff6c; cut at the screen edges row by row. Plain C in shape.c.
 004438bc	f	Core_SortDescending	Recursive quicksort of the dwords at EBP (byte offsets EBX..ECX) into descending order, moving the dwords at EAX along.
 004431db	f	Math_RotateVertices	Patches the rotation matrix of the three angles at EBP into its own IMUL immediates and rotates the 0x46ffa4 vertices from ESI to EDI (2.14 results).
 0044334b	f	Math_RotateVerticesScaled	As Math_RotateVertices, the results scaled back by 2^14.

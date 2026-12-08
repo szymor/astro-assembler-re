@@ -130,7 +130,7 @@ Three stages; the first two are done, the third is the way to plain C.
           lists only computed-call targets and the linker collects the rest;
           recompiler.md, "What the default build leaves out"); two starfield
           plotting ways stay, their addresses being in a data table
-  - [ ] Renderer: sprites, silhouettes, remapped sprites, polygons, the
+  - [x] Renderer: sprites, silhouettes, remapped sprites, polygons, the
         texture mapper and the polygon fillers (`0x44392c`, `0x443d40`). A
         library rather than one call tree: its routines are entries of their
         own, called from all over the core with their arguments in registers.
@@ -148,8 +148,16 @@ Three stages; the first two are done, the third is the way to plain C.
           (`0x442ecc`), its centred entry `0x442e98` and its set-up `0x442fa8`;
           the angle conversion `0x442f91`, which other routines call too,
           stays register-exact
-    - [ ] 3D: the rotations, `Render_DrawFaces`, the depth sort, the polygon
-          fillers, `0x4435fc`, `0x443859`, `0x44413a`
+    - [x] 3D: `Render_DrawFaces` (`src/core/faces.c`: culling, the depth
+          sort, shading, projection) with the polygon fillers `0x44392c` and
+          `0x443d40` (`src/core/polygon.c`, one filler with two inks),
+          `Render_BlendFaces` (`0x443859`), `Core_OffsetVectors` (`0x4435fc`)
+          and the span shapes `0x44413a` (`src/core/shape.c`). The rotations,
+          the other vector helpers and `Core_SortDescending` stay
+          register-exact for now: their callers use the registers they
+          return (EDX after `Math_RotateVertices`, EBP after the angle and
+          vector helpers, the flags after `Core_NormaliseVectors`), so they
+          go with those callers
   - [ ] The nine enemy classes (update, collision, drawing)
   - [ ] Player: controls, movement, weapons, special ships, assembling, hits,
         lives and the two-player rules

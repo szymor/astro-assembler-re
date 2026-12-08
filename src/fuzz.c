@@ -400,6 +400,86 @@ static void in_texture_centred(void)
     wr32(0x4b3be0, (46341u >> tex_bits) + below(4));
     for (uint32_t at = 0x4b3bbc; at < 0x4b3bd4; at += 4) wr32(at, rnd());   /* it sets these */
 }
+/* The polygon fillers (polygon.c): 3 to 20 points (the game's offset lists),
+ * all on the screen or spread around and beyond it, sometimes on one row or
+ * with level edges or points on a coarse grid (equal coordinates, repeated
+ * points); for the blended one, a colour table in scratch memory
+ * with the colour's upper bytes small. */
+static void polygon_common(void)
+{
+    const uint32_t n = 3 + below(chance(70) ? 4 : 18);
+    WR_REG(R_ECX, 4, n);
+    wr32(0x46ff5c, SCRATCH);
+    const bool inside = chance(40), level = chance(10), grid = chance(30);   /* grid: shared x and y */
+    const int32_t y0 = (int32_t)below(220) - 10;
+    for (uint32_t i = 0; i < n; i++) {
+        int32_t x, y;
+        if (inside) { x = (int32_t)below(321); y = (int32_t)below(201); }
+        else { x = (int32_t)below(600) - 140; y = (int32_t)below(400) - 100; }
+        if (grid) { x -= x % 40; y -= y % 40; }
+        if (level || chance(10)) y = y0;
+        wr16(SCRATCH + 4 * i, (uint16_t)x);
+        wr16(SCRATCH + 4 * i + 2, (uint16_t)y);
+    }
+}
+static void in_fill_polygon(void)
+{
+    polygon_common();
+    wr32(0x46ff78, rnd());
+}
+static void in_blend_polygon(void)
+{
+    polygon_common();
+    disc_table();
+    wr32(0x46ff78, below(0x100) << 8 | (rnd() & 0xff));
+}
+/* The span shapes (shape.c): a synthetic shape in scratch memory (row
+ * entries, some empty, with spans that may be reversed or reach past the
+ * edges), its offset from the arena, a scale from a quarter to four times,
+ * positions around and across the screen; the colour table in scratch too. */
+static void in_span_shape(void)
+{
+    const uint32_t arena = rd32(G_ARENA_BASE), shape = SCRATCH, rows = 1 + below(40);
+    wr32(0x4b3b80, shape - arena);
+    for (uint32_t i = 0; i < rows + 4; i++) {       /* entries -1 .. rows + 2: the first screen row */
+        const uint32_t n = chance(15) ? 0 : 1 + below(3), spans = SCRATCH + 0x1000 + 0x40 * i;   /* takes */
+        wr32(shape + 8 * i, n);                       /* the source row half a row up */
+        wr32(shape + 4 + 8 * i, spans);
+        for (uint32_t k = 0; k < n; k++) {
+            const int32_t l = (int32_t)below(60) - 10, r = l + (int32_t)below(50) - 5;
+            wr32(spans + 8 * k, (uint32_t)r);
+            wr32(spans + 8 * k + 4, (uint32_t)l);
+        }
+    }
+    const uint32_t scale = 0x4000 + below(0x3c000);
+    wr32(0x4b3b84, scale);
+    wr32(0x4b3b88, below(20) - 10);
+    wr32(0x4b3b8c, below(20) - 10);
+    wr32(0x4b3b90, 1 + below(50));
+    wr32(0x4b3b94, rows);
+    wr32(0x4b3b98, (below(440) - 80) << 16 | (rnd() & 0xffff));
+    /* Not so far above the screen that no row is left after the ones above
+     * it: the row count would wrap (as in the original) and run for ever. */
+    const int32_t h = (int32_t)(rows * scale), y_off = (int32_t)(((int64_t)(int32_t)rd32(0x4b3b8c) * (int32_t)scale) >> 16);
+    int32_t y;
+    do y = (int32_t)((below(300) - 60) << 16 | (rnd() & 0xffff));
+    while (((y + y_off) >> 16) < 0 && ((y + y_off) >> 16) + ((h + 0x8000) >> 16) <= 0);
+    wr32(0x4b3b9c, (uint32_t)y);
+    wr32(0x46ff6c, SCRATCH2 + (below(0x100) << 8));
+    rand_bytes(SCRATCH2, 0x10100);
+    wr32(0x444289, chance(50) ? 0 : below(0x100));
+    wr32(0x444384, rd32(0x444289));
+}
+static void in_offset_vectors(void)
+{
+    WR_REG(R_ESI, 4, SCRATCH);
+    WR_REG(R_EDI, 4, SCRATCH2 + 4 * below(4));
+    WR_REG(R_ECX, 4, 1 + below(40));
+    WR_REG(R_EBP, 4, edge32());
+    WR_REG(R_EBX, 4, edge32());
+    WR_REG(R_EDX, 4, edge32());
+    for (uint32_t i = 0; i < 40 * 12; i += 4) wr32(SCRATCH + i, edge32());
+}
 static void in_angle(void) { WR_REG(R_ESI, 4, edge32()); }
 
 /* ---- the run ---------------------------------------------------------------- */
@@ -459,6 +539,10 @@ static const target k_targets[] = {
     {"Render_TextureAffine", f_442ecc, in_texture, 25},
     {"Render_TextureCentred", f_442e98, in_texture_centred, 25},
     {"Math_AngleToTable", f_442f91, in_angle, 50},
+    {"Render_FillPolygon", f_44392c, in_fill_polygon, 25},
+    {"Render_BlendPolygon", f_443d40, in_blend_polygon, 25},
+    {"Render_SpanShape", f_44413a, in_span_shape, 25},
+    {"Core_OffsetVectors", f_4435fc, in_offset_vectors, 50},
 };
 
 static bool listed(const char *list, const char *name)
