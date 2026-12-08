@@ -360,6 +360,48 @@ static void in_blended_ring(void)
     wr32(0x4ab684, below(0x100) << 8 | (rnd() & 0xff));
 }
 
+/* The texture mapper (texture.c): an angle anywhere in the table, a quad
+ * around and across the screen edges, zoom and offsets near their usual
+ * values, textures up to 64 wide. The texel offset keeps the upper half of
+ * the one before, so a row outside 0..0x10000 >> width bits would carry into
+ * it and read far off: v starts in the middle of that range, so a texel is
+ * read within 64 KB of the texture. */
+static uint32_t tex_bits;
+static void texture_common(void)
+{
+    tex_bits = below(7);
+    const uint32_t pitch = chance(5) ? 0 : 1u << tex_bits;
+    if (!pitch) tex_bits = 0;
+    WR_REG(R_ESI, 4, chance(90) ? 0x164 + 4 * below(0x2d0) : 0x164 + below(0xb40));
+    wr32(0x4b3bb4, below(480) - 150);
+    wr32(0x4b3bb8, below(340) - 120);
+    wr32(0x4b3bd4, 1 + below(chance(20) ? 330 : 64));
+    wr32(0x4b3bd8, 1 + below(chance(20) ? 210 : 64));
+    wr32(0x4b3be4, pitch);
+    wr32(0x4b3be8, SCRATCH2);
+    wr32(0x4b3bec, chance(20) ? 0x4000 : 0x1000 + below(0x8000));
+    for (uint32_t i = 0; i < 0x10000; i++) wr8(SCRATCH2 + i, chance(25) ? 0 : (uint8_t)rnd());
+}
+static void in_texture(void)
+{
+    texture_common();
+    const uint32_t span = 0x4000u << tex_bits;
+    wr32(0x4b3bc4, below(2 * span + 1) - span);
+    wr32(0x4b3bc8, below(2 * span + 1) - span);
+    wr32(0x4b3bcc, chance(30) ? 0 : rnd());
+    wr32(0x4b3bd0, (0x8000u >> tex_bits) * 0x4000 + below(span));
+    wr32(0x4b3bbc, chance(50) ? 0 : below(0x10000) - 0x8000);
+    wr32(0x4b3bc0, chance(50) ? 0 : below(0x10000) - 0x8000);
+}
+static void in_texture_centred(void)
+{
+    texture_common();
+    wr32(0x4b3bdc, below((2u << tex_bits) + 2));
+    wr32(0x4b3be0, (46341u >> tex_bits) + below(4));
+    for (uint32_t at = 0x4b3bbc; at < 0x4b3bd4; at += 4) wr32(at, rnd());   /* it sets these */
+}
+static void in_angle(void) { WR_REG(R_ESI, 4, edge32()); }
+
 /* ---- the run ---------------------------------------------------------------- */
 typedef struct {
     const char *name;
@@ -414,6 +456,9 @@ static const target k_targets[] = {
     {"Render_Disc", f_4428cb, in_disc, 25},
     {"Render_BlendedDisc", f_442b14, in_blended_disc, 25},
     {"Render_BlendedRing", f_442c57, in_blended_ring, 25},
+    {"Render_TextureAffine", f_442ecc, in_texture, 25},
+    {"Render_TextureCentred", f_442e98, in_texture_centred, 25},
+    {"Math_AngleToTable", f_442f91, in_angle, 50},
 };
 
 static bool listed(const char *list, const char *name)

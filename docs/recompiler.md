@@ -133,7 +133,7 @@ build, fuzz check, coverage and profiling builds) carries over.
   data image equal to an entry: 500 of 1 272). The generated code is compiled
   one section per function and linked with `--gc-sections` (`/OPT:REF` with
   MSVC), so the linker drops what nothing reaches: all `ref_` functions and
-  the generated functions only the replaced code called (27 so far, among them
+  the generated functions only the replaced code called (28 so far, among them
   the whole background but two starfield routines whose addresses sit in a
   data table). On 64-bit Windows the generated code is compiled without
   unwind tables, whose entries would otherwise keep every function.
@@ -352,7 +352,7 @@ those inside the checks of other replaced functions):
 | `0x4438bc` | `Core_SortDescending` | `math.c` | 22 420 calls and 9 104 765 recursive ones inside them (quicksort; registers pass through `cpu` around the recursive calls) |
 | `0x4431db`, `0x44334b` | `Math_RotateVertices`, `Math_RotateVerticesScaled` | `math.c` | 165 637 and 71 443 calls in the full-game recording (they patch the rotation matrix into their own IMUL immediates) |
 | `0x427312`, `0x4273e3` | `Obj_PickPath_q`, `Obj_NextPathPoint_q` | `level.c` | 4 and 253 calls (they fall into each other) |
-| `0x442ecc` | `Render_TextureAffine` | `texture.c` | 233 515 calls; patches its shift, texture and steps into its own loop |
+| `0x442f91` | `Math_AngleToTable` | `texture.c` | 202 calls in the full-game recording (outside the texture mapper, which now converts the angle in plain C) and 4 000 fuzz calls |
 
 ### Stage C modules
 
@@ -372,6 +372,7 @@ the callee returns anywhere else.
 | `0x41f0d0` | `Level_SkipAhead` | `background.c` | the level-script command that fast-forwards the level (`Level_ScrollAndDraw` repeated; the script waits meanwhile; keeps EBP) | 4 calls (inside `Level_ScrollAndDraw`'s checks) |
 | `0x442454`, `0x4425dc`, `0x442758` | `Core_DrawSprite`, `Core_DrawSilhouette`, `Core_DrawSpriteRemap` | `sprite.c` | RLE sprites: one blitter (visibility tests, the whole-sprite path, the clipping path with the original's 16-bit edge arithmetic) with three inks: the pixels, a fill pattern, a blend through a colour table (whose address the original patches into its own code, stored too). `Core_DrawSpriteClipped` (`0x4424f0`) is internal. Callers keep the upper halves of EAX and EBX across a call | 4 813 188, 1 464 and 6 485 695 calls in the full-game recording, each checked |
 | `0x4428cb`, `0x442b14`, `0x442c57` | `Render_Disc`, `Render_BlendedDisc`, `Render_BlendedRing` | `disc.c` | filled discs and a ring (the explosion and shield effects): line pairs mirrored about the centre row, half widths from a cosine table in the arena, clipped with the original's signed comparisons; two colours with edge pixels, or blended through a colour table whose address the original patches into its own code. The ring's segments (`0x442e3d`, superseding the register-exact `Render_RemapSpan2_q`) are internal. The working values stay in memory as the original leaves them | the ring: 13 958 calls in the full-game recording, each checked; the two discs are not reached by any recording: 2 000 fuzz calls each (`fuzz-core`; planted bugs in each of the three are caught within 34 calls) |
+| `0x442ecc`, `0x442e98` | `Render_TextureAffine`, `Render_TextureCentred` | `texture.c` | the affine texture mapper: steps per pixel and row from the angle (a sine table in the arena), the zoom and the quad's size, the first pixel's texture coordinates, clipping with the true signed values; then a colour-keyed loop over 16.16 coordinates (v with its halves swapped, so that its fraction carries into the row). The set-up `0x442fa8` is internal; the centred entry fills in the reach and offsets first. The temporaries at `0x46ff5c..` and the fields the original patches into its own loop are written as it leaves them | 94 419 and 139 096 calls in the full-game recording, each checked; 2 000 fuzz calls each (planted bugs in the loop, the clipping, the set-up and the centring are caught) |
 
 ## Known gaps / next steps
 

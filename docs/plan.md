@@ -144,7 +144,10 @@ Three stages; the first two are done, the third is the way to plain C.
           `0x442b14` (blended) and the blended ring `0x442c57` with its span
           `0x442e3d`; no recording draws the two discs, so the fuzz check
           covers them
-    - [ ] The texture mapper: `0x442e98`, `0x442ecc`, `0x442f91`, `0x442fa8`
+    - [x] The texture mapper (`src/core/texture.c`): `Render_TextureAffine`
+          (`0x442ecc`), its centred entry `0x442e98` and its set-up `0x442fa8`;
+          the angle conversion `0x442f91`, which other routines call too,
+          stays register-exact
     - [ ] 3D: the rotations, `Render_DrawFaces`, the depth sort, the polygon
           fillers, `0x4435fc`, `0x443859`, `0x44413a`
   - [ ] The nine enemy classes (update, collision, drawing)

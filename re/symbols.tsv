@@ -393,7 +393,10 @@
 00413ab7	f	Core_RemapSetsMask400	Plots the four record sets (two here, two through Core_RemapMask400) where the mask plane at EBX (400-byte pitch; patched in) is set.
 00413bc2	f	Core_RemapSetsMaskAnd	As Core_RemapSetsMask400 where both the source at EBP and the mask at EBX are set (Core_RemapMaskAnd).
 00413cee	f	Core_RemapSetsMask320	As Core_RemapSetsMask400 with the mask plane at EBP indexed like the frame (Core_RemapMask320).
-00442ecc	f	Render_TextureAffine	The affine texture mapper: patches the texture's width shift, base and steps into its own loop and draws a colour-keyed textured quad.
+00442e98	f	Render_TextureCentred	The texture mapper with the texture centred in the quad (reach = half size x 0x2d41, offsets 0); runs into Render_TextureAffine.
+00442ecc	f	Render_TextureAffine	The affine texture mapper: a rotated, zoomed, colour-keyed (0 = clear) texture into a quad at 0x4b3bb4, clipped to the screen; patches the texture's width shift, base and steps into its own loop. Plain C in texture.c.
+00442f91	f	Math_AngleToTable	A game angle (0xca4 at 0, 0xb40 a full turn) into its sine-table offset in the arena (ESI in and out).
+00442fa8	f	Render_TextureSetup	The texture mapper's set-up: steps per pixel and row from the angle, zoom and size, the first pixel's texture coordinates, clipping; drops its caller's return address when the quad is off the screen. Plain C inside Render_TextureAffine.
 # ---- Stage C: the background (src/core/background.c) ------------------------------
 0041ed18	f	Background_LayerANewStrip	Layer A's ring moves back a strip; the strip of 20 tiles (two planes) is drawn, twice near the ring's end, and the map steps on.
 0041ede7	f	Background_ScrollLayerB	Layer B's parallax scroll (its speed scaled by this frame's speed-list step over the scroll speed); a new strip every 0x4b0 units.
