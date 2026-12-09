@@ -420,3 +420,22 @@
 0041e284	f	Background_Compose3	Frame = layer C under layer B under layer A.
 00413dc3	f	Background_DrawDecorations	The decoration sprites stepped, then drawn kind by kind (Core_DrawSprite).
 00413e50	f	Background_StepDecorations	The active decoration count moves towards its target; decorations move, restart at the bottom and animate.
+# ---- Stage C: the enemy classes (src/core/enemies.c) -------------------------
+00424512	f	Enemy1_Step	Class 1 every frame: each live record moves (0x424636; freed off the playfield), runs its state handler from 0x4711ec (0x42469a fires, 0x424567 steers, 0x4245b7 swoops) and is drawn (0x424730, a silhouette while a hit flashes). Plain C.
+004247ad	f	Enemy1_RemoveAll	Every live class-1 record dies through 0x438c3b (KillAll). Plain C.
+004247d5	f	Enemy2_DrawHolding	Class 2 (a 3D model) in the frame's enemy step: draws the records holding still (0x424880). Plain C.
+00424828	f	Enemy2_Step	Class 2 from 0x42677a: draws the arriving and leaving records, then updates them all (0x4249a8: arrive, fire, leave). Plain C.
+00424880	f	Enemy2_DrawModel	Class 2's model: rotated, placed, projected (its screen position and box from three extra points), angles stepped, faces drawn. Plain C inside the class-2 drivers.
+004249a8	f	Enemy2_Update	Class 2's update: waits, arrives by its step, fires (delay shortening with time), leaves and is freed off the screen. Plain C inside Enemy2_Step.
+00424b55	f	Enemy3_DrawNear	Class 3 (a 3D model on a path) in the frame's enemy step: sorts the records by depth (0x424c0d) and draws the near ones (0x424c6c). Plain C.
+00424bb7	f	Enemy3_Step	Class 3 from 0x42677a: draws the far records and updates them all (0x424e5a: sound cues, near/far swaps, firing, freed off the playfield). Plain C.
+00424fcd	f	Enemy3_RemoveAll	Every live class-3 record dies through 0x439439. Plain C.
+00424ff8	f	Enemy4_Step	Class 4 every frame: sinks in, bobs (y steps at arena 0x23b631), its frame grows, fires from bob position 0x46, sinks away and is freed. Plain C.
+004251f1	f	Enemy4_RemoveAll	Every live class-4 record dies through 0x439bd1. Plain C.
+00425219	f	Enemy5_Step	Class 5 every frame: falls, weaves by its wave pattern (0x494564), animates, fires; freed at y 400 (the last one clears the wave bonus 0x494584). Plain C.
+004253db	f	Enemy5_RemoveAll	Every live class-5 record dies through 0x43a01e (which also counts down the wave bonus). Plain C.
+00425403	f	Enemy6_Step	Class 6 every frame: follows its path, damage blink, turret sweeps or aims (0x4256cc) and fires volleys (0x4257a0); body blended, hull, turret through the texture mapper. Plain C.
+004259c0	f	Enemy6_RemoveAll	Every live class-6 record dies through 0x43ba92. Plain C.
+00425ec0	f	Enemy7_Step	Class 7 every frame: follows its path, damage blink, two guns enabled by damage stage (single shots and aimed salvos), exhaust and hull. Plain C.
+00426203	f	Enemy7_RemoveAll	Every live class-7 record dies through 0x43c0cf. Plain C.
+004244a8	f	Enemy_StepAll_q	The frame's enemy step: the class drivers, then the collision passes.

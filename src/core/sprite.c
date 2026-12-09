@@ -174,12 +174,17 @@ HAND_FN(442454)
     x86_ret();
 }
 
+void sprite_silhouette(uint32_t data, uint16_t x, uint16_t y, uint16_t w, uint16_t h)
+{
+    const ink k = {INK_FILL, rd32(G_SILHOUETTE_FILL)};
+    blit(&k, data, x, y, w, h);
+}
+
 /* Core_DrawSilhouette (0x4425dc): as Core_DrawSprite, the sprite's shape
  * filled with the pattern at 0x4b3bb0. */
 HAND_FN(4425dc)
 {
-    const ink k = {INK_FILL, rd32(G_SILHOUETTE_FILL)};
-    blit(&k, ESI, (uint16_t)EDX, (uint16_t)EBX, (uint16_t)EBP, (uint16_t)ECX);
+    sprite_silhouette(ESI, (uint16_t)EDX, (uint16_t)EBX, (uint16_t)EBP, (uint16_t)ECX);
     x86_ret();
 }
 
@@ -187,12 +192,17 @@ HAND_FN(4425dc)
  * with the screen through the colour table at the dword 0x46ffd4 + EDI. The
  * original patches the table's address into two instructions of its own code
  * (0x4427ce and 0x442882), first thing; those bytes are stored too. */
-HAND_FN(442758)
+void sprite_remap(uint32_t select, uint32_t data, uint16_t x, uint16_t y, uint16_t w, uint16_t h)
 {
-    const uint32_t table = rd32(EDI + G_REMAP_TABLES);
+    const uint32_t table = rd32(select + G_REMAP_TABLES);
     wr32(0x4427ceu, table);
     wr32(0x442882u, table);
     const ink k = {INK_REMAP, table};
-    blit(&k, ESI, (uint16_t)EDX, (uint16_t)EBX, (uint16_t)EBP, (uint16_t)ECX);
+    blit(&k, data, x, y, w, h);
+}
+
+HAND_FN(442758)
+{
+    sprite_remap(EDI, ESI, (uint16_t)EDX, (uint16_t)EBX, (uint16_t)EBP, (uint16_t)ECX);
     x86_ret();
 }

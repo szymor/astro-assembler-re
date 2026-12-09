@@ -363,6 +363,15 @@ static inline void core_call(rt_func fn, uint32_t ret)
     if (cpu.ret_addr != ret) rt_fail("register-level callee returned elsewhere", __FILE__, __LINE__);
 }
 
+/* The same through a pointer (a handler table or a record's handler field):
+ * the target may be a core function or a shell callback (rt_callind). */
+static inline void core_callind(uint32_t target, uint32_t ret)
+{
+    x86_push(ret);
+    rt_callind(target, ret);
+    if (cpu.ret_addr != ret) rt_fail("register-level callee returned elsewhere", __FILE__, __LINE__);
+}
+
 /*
  * A stage C entry leaves the registers and flags as it found them: then what
  * the original preserves stays preserved for its callers, and the

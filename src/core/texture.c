@@ -16,6 +16,7 @@
  * nothing (the set-up drops its caller's return address).
  */
 #include "core.h"
+#include "render.h"
 
 #define G_FRAME_BUFFER 0x55c7f4u
 #define G_TEX_X        0x4b3bb4u  /* dwords: the quad's top left on the screen, */
@@ -210,7 +211,7 @@ HAND_FN(442ecc)
 
 /* Render_TextureCentred (0x442e98): the texture's centre at the quad's
  * centre, no offsets; then as 0x442ecc. */
-HAND_FN(442e98)
+void texture_centred(uint32_t angle)
 {
     wr32(G_TEX_REACH_U, imul(rd32(G_TEX_HALF_U), 0x2d41));
     wr32(G_TEX_REACH_V, imul(rd32(G_TEX_HALF_V), 0x2d41));
@@ -218,7 +219,12 @@ HAND_FN(442e98)
     wr32(G_TEX_SHIFT_V, 0);
     wr32(G_TEX_SUB_Y, 0);
     wr32(G_TEX_SUB_X, 0);
-    texture_affine(ESI);
+    texture_affine(angle);
+}
+
+HAND_FN(442e98)
+{
+    texture_centred(ESI);
     x86_ret();
 }
 

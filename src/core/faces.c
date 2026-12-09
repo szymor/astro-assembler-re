@@ -143,7 +143,7 @@ static uint32_t shade(uint32_t face)
     return rd32(rd32(face + 0x10) + (uint32_t)level * 4);
 }
 
-static void draw_faces(uint32_t faces)
+void draw_faces(uint32_t faces)
 {
     wr16(G_FACE_COUNT, 0);
     wr32(G_FACE_END, 0xfffffffcu);

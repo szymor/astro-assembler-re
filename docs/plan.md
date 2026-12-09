@@ -158,7 +158,20 @@ Three stages; the first two are done, the third is the way to plain C.
           return (EDX after `Math_RotateVertices`, EBP after the angle and
           vector helpers, the flags after `Core_NormaliseVectors`), so they
           go with those callers
-  - [ ] The nine enemy classes (update, collision, drawing)
+  - [ ] The nine enemy classes (update, collision, drawing): each class's
+        drivers (called every frame from `0x4244a8`, the 3D ones also from
+        `0x42677a`) and its "remove all" (from `KillAll`) in
+        `src/core/enemies.c`. What the classes share stays register-level
+        for now and is called with `core_call`: the target and distance
+        (`0x4422d6`, `0x41b494`), the bullet spawner `0x41b563`, the 3D
+        helpers, the death routines (also used by the collision code) and
+        class 6's turret aim and volley. Collision (`Player_CheckContact_q`,
+        the shots `0x4140b8`, the beams `0x4350f4`..) and spawning (the level
+        script's handlers at `0x438xxx`) go with the player's weapons and the
+        script
+    - [x] Classes 1-7 (`0x424512`, `0x4247d5`/`0x424828`, `0x424b55`/
+          `0x424bb7`, `0x424ff8`, `0x425219`, `0x425403`, `0x425ec0`)
+    - [ ] Classes 8 and 9 (`0x4259eb`, `0x42622b`)
   - [ ] Player: controls, movement, weapons, special ships, assembling, hits,
         lives and the two-player rules
   - [ ] Bosses of levels 1-6

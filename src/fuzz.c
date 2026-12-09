@@ -480,6 +480,43 @@ static void in_offset_vectors(void)
     WR_REG(R_EDX, 4, edge32());
     for (uint32_t i = 0; i < 40 * 12; i += 4) wr32(SCRATCH + i, edge32());
 }
+/* Class 1 (enemies.c): one live record in any of its three states, moving
+ * around and off the playfield, with speeds and accelerations past its
+ * clamps, a gun, and a one-pixel sprite in scratch memory (every frame). */
+static void in_enemy1(void)
+{
+    const uint32_t e = 0x527568, arena = rd32(G_ARENA_BASE);
+    for (uint32_t i = 0; i < 0x38; i += 2) wr16(e + i, edge16());
+    wr16(e, 1);
+    wr16(0x4711e8, 1);
+    wr8(e + 2, (uint8_t)(4 * below(3)));
+    wr16(e + 4, (uint16_t)(below(440) - 20));
+    wr16(e + 6, (uint16_t)(below(0x6800) - 0x200));
+    wr16(e + 8, (uint16_t)(below(9) - 4));
+    static const int16_t speeds[] = {-0x61, -0x60, -0x5f, -0x41, -0x40, -0x3f, 0, 0x3f, 0x40, 0x41, 0x5f, 0x60, 0x61};
+    wr16(e + 0xa, (uint16_t)(chance(50) ? speeds[below(13)] : (int16_t)(below(0x100) - 0x80)));
+    wr16(e + 0xc, (uint16_t)(2 * below(20)));
+    wr16(e + 0xe, (uint16_t)(1 + below(40)));
+    wr16(e + 0x10, (uint16_t)below(40));
+    wr16(e + 0x14, (uint16_t)(chance(50) ? below(5) - 2 : below(0x41) - 0x20));   /* small: lands on the clamps */
+    wr32(e + 0x16, SCRATCH);                         /* five frames, each its own colour */
+    wr32(e + 0x1a, SCRATCH2 - arena);
+    for (uint32_t i = 0; i < 5; i++) {
+        wr16(SCRATCH + 2 * i, (uint16_t)(8 * i));
+        wr16(SCRATCH2 + 8 * i, 0); wr16(SCRATCH2 + 8 * i + 2, 1); wr8(SCRATCH2 + 8 * i + 4, (uint8_t)(1 + i));
+        wr16(SCRATCH2 + 8 * i + 5, 0xffff);
+    }
+    wr16(e + 0x1e, (uint16_t)(1 + below(40)));
+    wr16(e + 0x20, (uint16_t)(1 + below(40)));
+    wr16(e + 0x36, (uint16_t)(4 * below(4)));
+    wr16(G_TARGET_X, (uint16_t)below(400));
+    wr16(G_TARGET_Y, (uint16_t)below(400));
+    if (chance(20)) {                                /* the target level with it (the side test's 0) */
+        const uint16_t x = (uint16_t)(rd16(G_TARGET_X) + rd16(G_SCROLL_X) + 0x20 - rd16(e + 0x1e));
+        wr16(e + 6, (uint16_t)(x << 5));
+    }
+    if (chance(10)) wr16(e + 6, (uint16_t)(-(int16_t)(rd16(e + 0x1e) << 6) - rd16(e + 0xa)));   /* at the left edge */
+}
 static void in_angle(void) { WR_REG(R_ESI, 4, edge32()); }
 
 /* ---- the run ---------------------------------------------------------------- */
@@ -543,6 +580,7 @@ static const target k_targets[] = {
     {"Render_BlendPolygon", f_443d40, in_blend_polygon, 25},
     {"Render_SpanShape", f_44413a, in_span_shape, 25},
     {"Core_OffsetVectors", f_4435fc, in_offset_vectors, 50},
+    {"Enemy1_Step", f_424512, in_enemy1, 25},
 };
 
 static bool listed(const char *list, const char *name)
