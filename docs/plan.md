@@ -177,7 +177,19 @@ Three stages; the first two are done, the third is the way to plain C.
     - [ ] Collision and spawning (see above), and the other objects the
           frame's enemy step drives (`0x4264e0`, table `0x52a760`)
   - [ ] Player: controls, movement, weapons, special ships, assembling, hits,
-        lives and the two-player rules
+        lives and the two-player rules. Each player has its own copy of most
+        routines (player 2's on its fields, +0x158). The frame's steps:
+        movement `0x4162a4`, the ship state `0x414884`, the weapons and shot
+        lists `0x4183ee` (with `0x419aa9`), the special ships `0x4174fd`,
+        drawing `0x41897e`, the shots against the enemies `0x413f32`
+    - [x] Movement (`src/core/player.c`): `Player_Move` (`0x4162a4`) with
+          both players' controls and moves (`0x416397`, `0x41679c`), the
+          autopilot, swapped controls, the ship window's cursor, the tilt and
+          the view's lean and scroll. The control readers, the ship window
+          and assembling (`0x416d9b`), the click and the contact checks
+          (`0x4328ef`) stay register-level for now
+    - [ ] The ship state, weapons, special ships, drawing, hits and the
+          contact checks
   - [ ] Bosses of levels 1-6
   - [ ] Capsules, ship parts, items and other pickups
   - [ ] Level script interpreter (`Script_Run`) and the wave spawner

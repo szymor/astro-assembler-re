@@ -637,6 +637,46 @@ static void in_enemy9(void)
     wr16(G_TARGET_X, (uint16_t)(x + (int32_t)below(400) - 200));
     wr16(G_TARGET_Y, (uint16_t)(y + (int32_t)below(400) - 200));
 }
+/* The movement step (player.c): one or both players, each reading random
+ * key states through one of the four keyboard schemes, at and past the
+ * playfield's edges, under the autopilot (all three modes, near its point),
+ * with swapped controls, the ship window, the view push on or off. */
+static void in_player_move(void)
+{
+    static const int16_t xs[] = {-0x12, -0x10, -0xf, 0, 0x100, 0x24f, 0x250, 0x252};
+    static const int16_t ys[] = {-0xe, -0xc, -0xb, 0, 0xa0, 0x15f, 0x160, 0x162};
+    wr32(G_PLAYER_MASK, 1 + below(3));
+    for (uint32_t i = 0; i < 256; i++) wr8(G_KEY_HISTORY + i, (uint8_t)below(4));
+    for (unsigned p = 0; p < 2; p++) {
+        wr32(0x46f444 + 4 * p, 8 + 4 * below(4));
+        wr16(player_field(p, P1_X), (uint16_t)(chance(50) ? xs[below(8)] : (int16_t)below(0x260) - 0x10));
+        wr16(player_field(p, P1_Y), (uint16_t)(chance(50) ? ys[below(8)] : (int16_t)below(0x170) - 0xc));
+        wr16(player_field(p, P1_INVULNERABLE), chance(70) ? 0 : (uint16_t)(1 + below(5)));
+        wr16(player_field(p, 0x4700e8), chance(60) ? 0 : (uint16_t)below(3));
+        wr16(player_field(p, 0x4700ea), (uint16_t)(rd16(player_field(p, P1_X)) + below(9) - 4));
+        wr16(player_field(p, 0x4700ec), (uint16_t)(rd16(player_field(p, P1_Y)) + below(9) - 4));
+        wr16(player_field(p, 0x4700ee), (uint16_t)(1 + below(4)));
+        wr16(player_field(p, 0x4700f0), (uint16_t)(1 + below(4)));
+        wr16(player_field(p, 0x4700c4), chance(80) ? 0 : chance(50) ? 0xffff : edge16());
+        wr16(player_field(p, 0x4700c6), (uint16_t)(1 + below(3)));
+        wr8(player_field(p, 0x470089), (uint8_t)below(2));
+        wr16(player_field(p, 0x470094), (uint16_t)(0x50 * below(10)));
+        wr16(player_field(p, 0x470096), chance(70) ? rd16(player_field(p, 0x470094)) : (uint16_t)(0x50 * below(10)));
+        wr16(player_field(p, 0x470168), (uint16_t)(1 + below(4)));
+        wr16(player_field(p, 0x47016a), (uint16_t)(1 + below(4)));
+        wr8(player_field(p, 0x47016c), (uint8_t)below(5));
+        wr8(player_field(p, 0x470188), (uint8_t)below(5));
+        wr8(player_field(p, 0x470189), (uint8_t)below(5));
+        wr8(player_field(p, 0x47018a), (uint8_t)below(2));
+        wr16(player_field(p, 0x47009a), (uint16_t)(2 * below(20)));
+        wr16(player_field(p, 0x47009c), (uint16_t)below(42));
+        wr16(player_field(p, 0x4700a8), 1);           /* its contact checks wait a frame */
+    }
+    wr16(0x4b3ba0, (uint16_t)(chance(50) ? 4 : 0));
+    wr16(G_SCROLL_X, (uint16_t)(below(0xa4) - 2));
+    wr16(0x4b1f9c, (uint16_t)(below(5) - 2));
+    wr16(0x47004a, chance(70) ? 0 : (uint16_t)below(0x130));
+}
 static void in_angle(void) { WR_REG(R_ESI, 4, edge32()); }
 
 /* ---- the run ---------------------------------------------------------------- */
@@ -703,6 +743,7 @@ static const target k_targets[] = {
     {"Enemy1_Step", f_424512, in_enemy1, 25},
     {"Enemy8_Step", f_4259eb, in_enemy8, 25},
     {"Enemy9_Step", f_42622b, in_enemy9, 25},
+    {"Player_Move", f_4162a4, in_player_move, 50},
 };
 
 static bool listed(const char *list, const char *name)

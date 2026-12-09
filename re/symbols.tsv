@@ -443,3 +443,8 @@
 0042622b	f	Enemy9_Step	Class 9 every frame: waits until the target comes near, dives along a path picked by its distance and side (0x426486), flies off and is freed off the playfield; fires. Plain C.
 004264b8	f	Enemy9_RemoveAll	Every live class-9 record dies through 0x43fa69. Plain C.
 004244a8	f	Enemy_StepAll_q	The frame's enemy step: the class drivers, then the collision passes.
+# ---- Stage C: the players (src/core/player.c) --------------------------------
+004162a4	f	Player_Move	The frame's movement step: both players' controls and moves (0x416397, 0x41679c), the level intro's skip, the view's scroll by what the players ask (agreeing with two players), then each player's contact checks (0x4328ef, 0x432974). Plain C.
+00416397	f	Player1_Move	Player 1's controls (through its scheme's reader, fire held while it cannot act), autopilot, swapped controls, ship window cursor, tilt, view lean, move and clamp. Plain C inside Player_Move.
+0041679c	f	Player2_Move	As Player1_Move on player 2's fields. Plain C inside Player_Move.
+004328ef	f	Player1_Contacts_q	Player 1's box (0x470888..) from its position, then its pickups and contacts (Player_CheckContact_q unless 0x4700a8 counts down or 0x4700f6 is set).
