@@ -188,8 +188,13 @@ Three stages; the first two are done, the third is the way to plain C.
           the view's lean and scroll. The control readers, the ship window
           and assembling (`0x416d9b`), the click and the contact checks
           (`0x4328ef`) stay register-level for now
-    - [ ] The ship state, weapons, special ships, drawing, hits and the
-          contact checks
+    - [x] The ship state (`Player_ShipState`, `0x414884`): the random seed,
+          three sliding values, ship speeds and the view's lean range, the
+          shown energy and the energy drain, and a special ship coming apart
+          (`Ship1_Disassemble` and player 2's `0x414d51`). The timer pairs,
+          the main ship's record, the free slots, sounds and music stay
+          register-level
+    - [ ] Weapons, special ships, drawing, hits and the contact checks
   - [ ] Bosses of levels 1-6
   - [ ] Capsules, ship parts, items and other pickups
   - [ ] Level script interpreter (`Script_Run`) and the wave spawner

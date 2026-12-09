@@ -677,6 +677,35 @@ static void in_player_move(void)
     wr16(0x4b1f9c, (uint16_t)(below(5) - 2));
     wr16(0x47004a, chance(70) ? 0 : (uint16_t)below(0x130));
 }
+/* The ship state (player.c): the sliding values near and at their targets,
+ * each player's ship type (RAIDEN too), speed, shown energy one step from
+ * its energy (so that a special ship comes apart), the energy drain about
+ * to tick, the gauge in and out of the range it is cut back from. */
+static void in_ship_state(void)
+{
+    static const uint32_t slides[3] = {0x4b1f8c, 0x4b1fba, 0x4b1fd6};
+    wr32(G_PLAYER_MASK, 1 + below(3));
+    for (int i = 0; i < 3; i++) {
+        wr16(slides[i] + 8, (uint16_t)below(100));
+        wr16(slides[i], (uint16_t)(rd16(slides[i] + 8) + below(5) - 2));
+        wr16(slides[i] + 2, (uint16_t)below(3));
+        wr16(slides[i] + 4, (uint16_t)(1 + below(4)));
+        wr16(slides[i] + 6, (uint16_t)(1 + below(3)));
+    }
+    for (unsigned p = 0; p < 2; p++) {
+        static const uint8_t types[] = {0, 1, 4, 9, 9, 5};
+        wr8(player_field(p, P1_SHIP_TYPE), types[below(6)]);
+        wr16(player_field(p, P1_SPEED), (uint16_t)(2 + below(3)));
+        wr16(player_field(p, 0x470168), (uint16_t)(2 + below(3)));
+        wr8(player_field(p, P1_ENERGY), (uint8_t)below(4));
+        wr8(player_field(p, 0x47004d), (uint8_t)(rd8(player_field(p, P1_ENERGY)) + below(3) - 1));
+        wr16(player_field(p, 0x47017a), (uint16_t)below(3));
+        wr16(player_field(p, 0x470178), (uint16_t)(1 + below(9)));
+        wr32(0x4b0e04 + 0xc * p, chance(50) ? 0x15 + below(0xab) : below(0x100));
+        wr16(player_field(p, P1_X), (uint16_t)(below(0x260) - 0x10));
+        wr16(player_field(p, P1_Y), (uint16_t)(below(0x170) - 0xc));
+    }
+}
 static void in_angle(void) { WR_REG(R_ESI, 4, edge32()); }
 
 /* ---- the run ---------------------------------------------------------------- */
@@ -744,6 +773,7 @@ static const target k_targets[] = {
     {"Enemy8_Step", f_4259eb, in_enemy8, 25},
     {"Enemy9_Step", f_42622b, in_enemy9, 25},
     {"Player_Move", f_4162a4, in_player_move, 50},
+    {"Player_ShipState", f_414884, in_ship_state, 50},
 };
 
 static bool listed(const char *list, const char *name)

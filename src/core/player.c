@@ -254,3 +254,147 @@ HAND_FN(4162a4)
     entry_regs_restore(&saved);
     x86_ret();
 }
+
+/* ---- the ship state (Player_ShipState, 0x414884) ------------------------------ */
+
+#define P1_SHOWN_ENERGY 0x47004du   /* byte: the energy shown, counting towards P1_ENERGY */
+#define P1_DRAIN_PERIOD 0x470178u   /* words: frames per energy point a special ship uses, */
+#define P1_DRAIN_LEFT   0x47017au   /* and frames to the next */
+#define P1_LAST_SHIP    0x4700f4u   /* byte: the ship type before it came apart */
+#define P1_PARTS_X      0x4700fcu   /* words: where it came apart (pixels) */
+#define P1_PARTS_Y      0x4700feu
+#define P1_PARTS_FLAG   0x4700f8u   /* dword */
+#define G_LEAN_RANGE    0x47003cu   /* bytes: the view's lean range by ship speed (one player), */
+#define G_LEAN_RANGE2   0x470041u   /* and with two players */
+#define G_TIMERS        0x519d08u   /* the two players' timer pairs (Core_StepTimerPairs) */
+#define G_SLIDE_COUNT   0x4abba8u   /* word: pieces flying off */
+
+/* Three values sliding towards their targets, a step every so many frames:
+ * target, countdown, period, step, value (words). */
+static const uint32_t k_slides[3] = {0x4b1f8cu, 0x4b1fbau, 0x4b1fd6u};
+
+static void slide(uint32_t at)
+{
+    const int16_t d = (int16_t)(rd16(at) - rd16(at + 8));
+    if (!d) return;
+    const uint16_t step = d < 0 ? (uint16_t)-(int16_t)rd16(at + 6) : rd16(at + 6);
+    const int16_t left = (int16_t)rd16(at + 2);
+    wr16(at + 2, (uint16_t)(left - 1));
+    if (left > 1) return;                             /* DEC; JG */
+    wr16(at + 2, rd16(at + 4));
+    wr16(at + 8, (uint16_t)(rd16(at + 8) + step));
+}
+
+/* One of the two pieces a special ship leaves when it comes apart (into a
+ * free slot from Core_FindFreeSlot50, whose address keeps the caller's
+ * upper EBP); false if there was none. */
+static bool ship_piece(uint32_t ret, uint16_t dir, uint16_t x, uint16_t y, uint32_t frames, uint16_t spin)
+{
+    core_call(f_41c49a, ret);
+    if (flag(R_CF)) return false;
+    const uint32_t s = EBP;
+    static const uint8_t zero32[] = {0xa, 0xe, 0x26, 0x2a, 0x2e, 0x32, 0x3a, 0x52};
+    static const uint8_t zero16[] = {0x12, 0x14, 0x16, 0x3e, 0x40, 0x42, 0x46, 0x48, 0x4c, 0x50};
+    wr32(s, 0x18);
+    wr16(s + 4, dir);
+    wr16(s + 6, x);
+    wr16(s + 8, y);
+    for (unsigned i = 0; i < sizeof zero32; i++) wr32(s + zero32[i], 0);
+    for (unsigned i = 0; i < sizeof zero16; i++) wr16(s + zero16[i], 0);
+    wr16(s + 0x18, 0x10);
+    wr16(s + 0x1a, 4);
+    wr16(s + 0x1c, 0x5c);
+    wr32(s + 0x1e, frames);
+    wr32(s + 0x22, 0x4abdf4u);
+    wr32(s + 0x36, 8);
+    wr16(s + 0x44, spin);
+    wr16(s + 0x4a, 6);
+    wr16(s + 0x4e, 0x1e0);
+    wr32(s + 0x56, 4);
+    wr32(s + 0x5a, 0x3000000u);
+    wr16(G_SLIDE_COUNT, (uint16_t)(rd16(G_SLIDE_COUNT) + 1));
+    return true;
+}
+
+/* Ship1_Disassemble (0x414abb) / 0x414d51: player p's special ship comes
+ * apart: where and what it was is kept, the main ship's record comes back
+ * (Core_CopyRecord1/2), a sound, two pieces fly off, and the music changes
+ * back if it was RAIDEN (type 9) and the other player is not. */
+static void ship_disassemble(unsigned p)
+{
+    static const rt_func copy_fn[2] = {f_4096ae, f_4096df};
+    static const uint32_t ret_copy[2] = {0x414b40u, 0x414dd6u}, ret_sound[2] = {0x414b50u, 0x414de6u};
+    static const uint32_t ret_piece[2][2] = {{0x414b56u, 0x414c52u}, {0x414decu, 0x414ee8u}};
+    static const uint32_t ret_music[2] = {0x414d50u, 0x414fe6u};
+    pw_set(p, P1_PARTS_X, (uint16_t)((int16_t)pw(p, P1_X) >> 1));
+    pw_set(p, P1_PARTS_Y, (uint16_t)((int16_t)pw(p, P1_Y) >> 1));
+    pb_set(p, P1_LAST_SHIP, pb(p, P1_SHIP_TYPE));
+    wr32(player_field(p, P1_PARTS_FLAG), 1);
+    pw_set(p, 0x47007cu, 0);
+    pw_set(p, 0x47007eu, 0);
+    pw_set(p, 0x470084u, 0);
+    const uint32_t gauge = 0x4b0e04u + 0xc * p;       /* a gauge cut back if it was mid-way */
+    if (rd32(gauge) >= 0x15 && rd32(gauge) < 0xc0) wr32(gauge, 0xc0);
+    pb_set(p, P1_TILT_RIGHT, 0);
+    pb_set(p, P1_TILT_LEFT, 0);
+    pb_set(p, P1_MOVED, 0);
+    pb_set(p, P1_SHIP_TYPE, 0);
+    core_call(copy_fn[p], ret_copy[p]);
+    const uint32_t ecx = ECX;
+    WR_REG(R_EBX, 4, 0x4bbdf8u);
+    WR_REG(R_ECX, 4, 0);
+    core_call(f_4137f4, ret_sound[p]);
+    WR_REG(R_ECX, 4, ecx);
+    const uint16_t x = (uint16_t)((int16_t)(pw(p, P1_X) + 0x20) >> 1);
+    const uint16_t y = (uint16_t)(pw(p, P1_Y) * 0x1e + 0x438);
+    if (ship_piece(ret_piece[p][0], 0, x, y, 0x4abbacu, 0x1c))
+        ship_piece(ret_piece[p][1], 0xfffd, x, y, 0x4abc6cu, 0xffe4);
+    if (pb(p, P1_LAST_SHIP) == 9 && pb(p ^ 1, P1_SHIP_TYPE) != 9) {
+        wr32(0x556aecu, 0xd);
+        core_call(f_4470f4, ret_music[p]);
+    }
+}
+
+/* Player_ShipState (0x414884): the random seed moves on; three values slide;
+ * each taking part player's ship speed (the main ship and type 4 take
+ * P1_SPEED) and the view's lean range; each player's timers, its shown
+ * energy counts towards its energy (a special ship comes apart when it
+ * shows 0) and a special ship uses up its energy. */
+HAND_FN(414884)
+{
+    const entry_regs saved = entry_regs_save();
+    core_random();
+    for (int i = 0; i < 3; i++) slide(k_slides[i]);
+    for (unsigned p = 0; p < 2; p++) {
+        if (!(rd32(G_PLAYER_MASK) & (1u << p))) continue;
+        const uint8_t type = pb(p, P1_SHIP_TYPE);
+        if (type == 4 || type == 0) {
+            const uint16_t speed = pw(p, P1_SPEED);     /* a word read of the speed byte */
+            pw_set(p, P1_STEP_X, speed);
+            pw_set(p, P1_STEP_Y, speed);
+        }
+        const uint32_t step = pw(p, P1_STEP_X);
+        pw_set(p, P1_LEAN_MAX, rd8(step + (rd32(G_PLAYER_MASK) == 3 ? G_LEAN_RANGE2 : G_LEAN_RANGE)));
+    }
+    for (unsigned p = 0; p < 2; p++) {
+        WR_REG(R_ESI, 4, G_TIMERS + 0x20 * p);
+        core_call(f_414a91, p ? 0x414a1au : 0x4149e6u);
+        const int8_t d = (int8_t)(pb(p, P1_SHOWN_ENERGY) - pb(p, P1_ENERGY));
+        if (d) {
+            const uint8_t shown = (uint8_t)(pb(p, P1_SHOWN_ENERGY) + (d < 0 ? 1 : -1));
+            pb_set(p, P1_SHOWN_ENERGY, shown);
+            if (!shown && pb(p, P1_SHIP_TYPE)) ship_disassemble(p);
+        }
+    }
+    for (unsigned p = 0; p < 2; p++) {
+        uint16_t left = pw(p, P1_DRAIN_LEFT);
+        if (!left) continue;
+        if (!--left) {
+            pb_set(p, P1_ENERGY, (uint8_t)(pb(p, P1_ENERGY) - 1));
+            if (pb(p, P1_ENERGY)) left = pw(p, P1_DRAIN_PERIOD);
+        }
+        pw_set(p, P1_DRAIN_LEFT, left);
+    }
+    entry_regs_restore(&saved);
+    x86_ret();
+}

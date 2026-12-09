@@ -363,6 +363,9 @@ static inline void core_call(rt_func fn, uint32_t ret)
     if (cpu.ret_addr != ret) rt_fail("register-level callee returned elsewhere", __FILE__, __LINE__);
 }
 
+/* Core_Random (0x408f8c) for plain C (random.c): advances the seed, returns it. */
+uint16_t core_random(void);
+
 /* The same through a pointer (a handler table or a record's handler field):
  * the target may be a core function or a shell callback (rt_callind). */
 static inline void core_callind(uint32_t target, uint32_t ret)
