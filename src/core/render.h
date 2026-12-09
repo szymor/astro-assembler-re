@@ -21,6 +21,10 @@ void sprite_remap(uint32_t select, uint32_t data, uint16_t x, uint16_t y, uint16
 void polygon_fill(uint32_t count);
 void polygon_blend(uint32_t select, uint32_t count);
 
+/* Render_Disc (0x4428cb): a disc of radius r around (the dword 0x46ff78, y)
+ * in the colours at 0x46ff74, scaled by 0x46ff5c (disc.c). */
+void render_disc(uint32_t r, uint32_t y);
+
 /* Render_DrawFaces (0x44360c): the 0x46ffa4 faces at `faces` (faces.c). */
 void draw_faces(uint32_t faces);
 

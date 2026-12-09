@@ -21,6 +21,7 @@
  * returns halfway (a line at row 200 or below ends the drawing).
  */
 #include "core.h"
+#include "render.h"
 
 #define G_FRAME_BUFFER 0x55c7f4u     /* dword: address of the 320x200 frame */
 #define G_CENTRE_X     0x46ff78u     /* dword: the centre's x */
@@ -289,6 +290,7 @@ static void ring(uint32_t select, uint32_t r, uint16_t inner, uint32_t y)
     } while (rd16(G_RING_INNER_LINES));
 }
 
+void render_disc(uint32_t r, uint32_t y) { disc(r, y); }
 HAND_FN(4428cb) { disc(EBX, EBP); x86_ret(); }
 HAND_FN(442b14) { blended_disc(EDI, EBX, EBP); x86_ret(); }
 HAND_FN(442c57) { ring(EDI, EBX, (uint16_t)ECX, EBP); x86_ret(); }

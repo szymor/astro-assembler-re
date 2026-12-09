@@ -180,7 +180,7 @@ Three stages; the first two are done, the third is the way to plain C.
         lives and the two-player rules. Each player has its own copy of most
         routines (player 2's on its fields, +0x158). The frame's steps:
         movement `0x4162a4`, the ship state `0x414884`, the weapons and shot
-        lists `0x4183ee` (with `0x419aa9`), the special ships `0x4174fd`,
+        lists `0x4183ee` (with `0x419aa9`), the ships drawn `0x4174fd`,
         drawing `0x41897e`, the shots against the enemies `0x413f32`
     - [x] Movement (`src/core/player.c`): `Player_Move` (`0x4162a4`) with
           both players' controls and moves (`0x416397`, `0x41679c`), the
@@ -194,7 +194,20 @@ Three stages; the first two are done, the third is the way to plain C.
           (`Ship1_Disassemble` and player 2's `0x414d51`). The timer pairs,
           the main ship's record, the free slots, sounds and music stay
           register-level
-    - [ ] Weapons, special ships, drawing, hits and the contact checks
+    - [x] The ships drawn (`Player_DrawShips`, `0x4174fd`): each player's
+          ship, its flames, the sphere around it, the pieces of a ship that
+          came apart and a ship being assembled, with the ship types'
+          drawing hooks (`0x41804e`, `0x418278`, `0x4183ca`). The 3D
+          transforms, the record copy, sounds and music stay register-level
+    - [x] The weapon step (`Player_Weapons`, `0x4183ee`, `weapons.c`): the
+          falling bombs, the homing missiles and their targets, the
+          satellites, each player's fire cooldown and ship 8's beam gauge.
+          The plain shot lists stay register-exact replacements
+    - [x] The ships' fire handlers (`fire.c`, the 16 entries of table
+          `0x4b0894`): both players' guns, special ship weapons, missiles,
+          charge shot, satellites and RAIDEN's bomb. Sounds stay
+          register-level
+    - [ ] Drawing (`0x41897e`), hits and the contact checks
   - [ ] Bosses of levels 1-6
   - [ ] Capsules, ship parts, items and other pickups
   - [ ] Level script interpreter (`Script_Run`) and the wave spawner

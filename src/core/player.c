@@ -12,6 +12,7 @@
  * a 2-bit history (bit 0: held now).
  */
 #include "core.h"
+#include "render.h"
 
 #define G_INTRO_TIMER   0x47004au   /* word: the level's intro countdown (fire skips it to 0x12b) */
 #define G_SCROLL_ASK    0x4b1f9cu   /* word: the scroll the players ask for this frame (+-) */
@@ -394,6 +395,351 @@ HAND_FN(414884)
             if (pb(p, P1_ENERGY)) left = pw(p, P1_DRAIN_PERIOD);
         }
         pw_set(p, P1_DRAIN_LEFT, left);
+    }
+    entry_regs_restore(&saved);
+    x86_ret();
+}
+
+/* ---- the ships drawn (Player_DrawShips, 0x4174fd) ----------------------------- */
+
+#define P1_DRAW_HOOK    0x470184u   /* dword (ship record +0x1c): the ship type's drawing hook, or 0 */
+#define P1_TILT_STEPS   0x47016du   /* byte (record +5): tilt per frame of the ship's sprite */
+#define P1_TILT_FRAME0  0x47016eu   /* word (record +6): the level sprite (0: the ship does not tilt) */
+#define P1_SPRITES      0x470170u   /* dword (record +8): the ship's sprites by tilt */
+#define P1_FLAMES       0x47017cu   /* dword (record +0x14): the exhaust flames (0: none), */
+#define P1_FLAME_Y      0x470180u   /* word (record +0x18): their offset down, */
+#define P1_FLAME_ROW    0x470182u   /* word (record +0x1a): and the distance between rows by P1_VERTICAL */
+#define P1_FRAME        0x47018cu   /* dword: the sprite drawn (by tilt) */
+#define P1_BURST        0x470198u   /* words: a flame burst's countdown, frames per step and */
+#define P1_BURST_RATE   0x47019au   /* last step (bytes 0x47019a used) */
+#define P1_BURST_LAST   0x47019cu
+#define P1_FLASHING     0x4700a8u   /* word: the ship flashes white every 8th frame while it counts */
+#define P1_ASSEMBLING   0x4700f3u   /* byte: the special ship being assembled */
+#define P1_ASSEMBLY     0x4700f6u   /* word: the assembly's spread (pixels x2), down by 0x12 a frame */
+#define P1_SPHERE       0x4700c8u   /* dwords: the sphere around the ship: shown, countdown to growing, */
+#define P1_SPHERE_WAIT  0x4700ccu   /* model offset (in G_SPHERE_MODELS), its step and the last one; */
+#define P1_SPHERE_SIZE  0x4700d0u   /* the angles (Core_StepAngles) follow at 0x4700dc */
+#define P1_SPHERE_STEP  0x4700d4u
+#define P1_SPHERE_END   0x4700d8u
+#define P1_SPHERE_ANGLES 0x4700dcu
+#define P1_SHIELD_SIZE  0x47006cu   /* dword: ship 4's shield, as the sphere (angles at 0x470070) */
+#define P1_SHIELD_ANGLES 0x470070u
+#define P1_CHARGE       0x47007eu   /* word: ship 6's charge */
+#define G_GAUGES        0x4b0e04u   /* dwords, 0xc apart: each player's gauge (blinks under 0x15) */
+#define G_FLAME_BURSTS  0x470860u   /* dwords: the flame burst's sprites by step */
+#define G_PART_OFFSETS  0x470308u   /* by ship type, 0x20 apart: the pieces' offsets down (words) */
+#define G_PART_HEIGHTS  0x4b067au   /* by ship type - 1, 0x30 apart: their heights (words at +0, +0x20) */
+#define G_PART_SPRITES  0x4b0828u   /* by ship type - 1, 0xc apart: their three sprites */
+#define G_PART_SPRITE_SET 0x46ff94u /* dword: the ship's entry there */
+#define G_PARTS_PATH    0x1d468eu   /* in the arena: the pieces' moves, 6 bytes a frame from +1 */
+#define G_SPHERE_MODELS 0x47e998u   /* dwords: the sphere's models by size (arena offsets) */
+#define G_HOOK          0x46ffb0u   /* dword: the hook being called */
+#define G_FACE_COUNT    0x46ffa4u   /* word: vertices to rotate, then faces to draw */
+#define G_VERTICES      0x4b5d94u
+#define G_PROJECTED     0x4b7504u
+#define G_LENGTHS       0x4b7cd4u
+#define G_EYE           0x470008u   /* dwords: x, y, z added to every vertex */
+#define G_FACE_VERTS    0x4b461cu   /* dword: the vertices Render_DrawFaces reads */
+#define G_FACE_CENTRE   0x4b4618u   /* words: where it centres them */
+#define G_SILHOUETTE    0x4b3bb0u   /* dword: Core_DrawSilhouette's pattern */
+#define G_DISC_SCALE    0x46ff5cu   /* dword: Render_Disc's scale, edge colours and centre x */
+#define G_DISC_COLOURS  0x46ff74u
+#define G_DISC_X        0x46ff78u
+#define G_DISC_PALETTE  0x4ab444u   /* dwords: the charge disc's colours by size */
+#define G_CHARGE_RATE   0x4b0caau   /* word: ship 6's charge per step of its disc */
+#define G_CHARGE_DISC   0x4b0cacu   /* words, one per player: the disc's size (x 0x100) */
+
+/* DIV r/m8: AX / d into AL (the original traps on 0 or a quotient over 0xff). */
+static uint8_t div8(uint16_t ax, uint8_t d)
+{
+    if (!d || ax / d > 0xff) rt_divide_error();
+    return (uint8_t)(ax / d);
+}
+
+static uint16_t half(uint16_t v) { return (uint16_t)((int16_t)v >> 1); }
+
+/* The model at G_SPHERE_MODELS + `size` rotated by `angles` (Math_RotateVertices,
+ * 12 vertices), moved by the eye (Core_AddVectors) and projected
+ * (Core_NormaliseVectors); the angles step. `ret` is the first call's return;
+ * the others follow at the same distances in every copy. */
+static void sphere_model(uint32_t size, uint32_t angles, uint32_t ret)
+{
+    WR_REG(R_ESI, 4, rd32(size + G_SPHERE_MODELS) + rd32(G_ARENA_BASE));
+    WR_REG(R_EDI, 4, G_VERTICES);
+    WR_REG(R_EBP, 4, angles);
+    wr16(G_FACE_COUNT, 0xc);
+    core_call(f_4431db, ret);
+    WR_REG(R_EAX, 4, rd32(G_EYE));
+    WR_REG(R_EDX, 4, rd32(G_EYE + 4));
+    WR_REG(R_EBX, 4, rd32(G_EYE + 8));
+    WR_REG(R_ESI, 4, G_VERTICES);
+    WR_REG(R_ECX, 4, 0xc);
+    core_call(f_4435ec, ret + 0x20);
+    WR_REG(R_ESI, 4, G_VERTICES);
+    WR_REG(R_EDI, 4, G_PROJECTED);
+    WR_REG(R_EBP, 4, G_LENGTHS);
+    WR_REG(R_EBX, 4, 0xc);
+    core_call(f_443554, ret + 0x39);
+    WR_REG(R_ESI, 4, angles);
+    core_call(f_44359c, ret + 0x43);
+}
+
+/* Four faces of the projected model, centred on player p's ship. */
+static void ship_faces(unsigned p, uint32_t faces)
+{
+    wr32(G_FACE_VERTS, G_VERTICES);
+    wr16(G_FACE_COUNT, 4);
+    wr16(G_FACE_CENTRE, half((uint16_t)(pw(p, P1_X) + 0x20)));
+    wr16(G_FACE_CENTRE + 2, half((uint16_t)(pw(p, P1_Y) + 0x24)));
+    draw_faces(faces);
+}
+
+/* 0x417d74 / 0x417ee1: the sphere around player p's ship, while it waits or
+ * grows: shown while either; when the wait ends it grows from its size by 4
+ * up to 0x88, with a sound; its back faces are drawn. */
+static void sphere_back(unsigned p)
+{
+    const uint32_t f = 0x16du * p;
+    const uint32_t shown = (rd32(player_field(p, P1_SPHERE_END)) - rd32(player_field(p, P1_SPHERE_SIZE)))
+        | rd32(player_field(p, P1_SPHERE_WAIT));
+    wr32(player_field(p, P1_SPHERE), shown);
+    if (!shown) return;
+    const uint32_t wait = rd32(player_field(p, P1_SPHERE_WAIT));
+    if (wait) {
+        wr32(player_field(p, P1_SPHERE_WAIT), wait - 1);
+        if (wait == 1) {
+            wr32(player_field(p, P1_SPHERE_STEP), 4);
+            wr32(player_field(p, P1_SPHERE_END), 0x88);
+            const uint32_t ecx = ECX;
+            WR_REG(R_EBX, 4, 0x4bbc18u);
+            WR_REG(R_ECX, 4, 0);
+            core_call(f_4137f4, 0x417dc5u + f);
+            WR_REG(R_ECX, 4, ecx);
+        }
+    }
+    sphere_model(rd32(player_field(p, P1_SPHERE_SIZE)), player_field(p, P1_SPHERE_ANGLES), 0x417df0u + f);
+    ship_faces(p, 0x47eb54u);
+    const uint32_t size = rd32(player_field(p, P1_SPHERE_SIZE));
+    if (size != rd32(player_field(p, P1_SPHERE_END)))
+        wr32(player_field(p, P1_SPHERE_SIZE), size + rd32(player_field(p, P1_SPHERE_STEP)));
+}
+
+/* The ship type's drawing hook, before (0) and after (1) the ship. */
+static void draw_hook(unsigned p, uint32_t after, uint32_t ret)
+{
+    const uint32_t hook = rd32(player_field(p, P1_DRAW_HOOK));
+    if (!hook) return;
+    wr32(G_HOOK, hook);
+    WR_REG(R_ESI, 4, G_HOOK);
+    WR_REG(R_EAX, 4, after);
+    WR_REG(R_EBX, 4, p);
+    core_callind(hook, ret);
+}
+
+/* 0x417a26 / 0x417bcd: player p's ship: the sphere's back, the hook, the
+ * sprite by tilt (in a silhouette while the gauge blinks or the ship
+ * flashes), a flame burst or the exhaust flames, the hook again, the
+ * sphere's front. */
+static void ship_draw(unsigned p)
+{
+    const uint32_t arena = rd32(G_ARENA_BASE);
+    sphere_back(p);
+    draw_hook(p, 0, 0x417a45u + 0x1a7u * p);
+
+    uint32_t frame = pw(p, P1_TILT_FRAME0);                   /* CX; CL moves by the tilts */
+    if (frame) {
+        const uint8_t steps = pb(p, P1_TILT_STEPS);
+        uint8_t cl = (uint8_t)(frame - div8(pb(p, P1_TILT_RIGHT), steps));
+        cl = (uint8_t)(cl + div8(pb(p, P1_TILT_LEFT), steps));
+        frame = (frame & 0xff00u) | cl;
+    }
+    wr32(player_field(p, P1_FRAME), frame);
+    uint32_t pattern = 0;
+    const uint32_t gauge = rd32(G_GAUGES + 0xc * p);
+    if (gauge && gauge < 0x15 && !(gauge & 2)) pattern = 0xdbdbdbdbu;
+    const uint16_t flash = pw(p, P1_FLASHING);
+    if (flash && !(flash & 7)) pattern = 0xbfbfbfbfu;
+    const uint32_t sprite = rd32(rd32(player_field(p, P1_SPRITES)) + frame * 4) + arena;
+    const uint16_t x = half(pw(p, P1_X)), y = half(pw(p, P1_Y));
+    if (!pattern) {
+        sprite_draw(sprite, x, y, 0x20, 0x24);
+    } else {
+        wr32(G_SILHOUETTE, pattern);
+        sprite_silhouette(sprite, x, y, 0x20, 0x24);
+    }
+
+    uint32_t flame;
+    bool flames = true;
+    const uint16_t burst = pw(p, P1_BURST);
+    if (burst) {
+        pw_set(p, P1_BURST, (uint16_t)(burst - 1));
+        uint32_t step = div8((uint16_t)(burst - 1), pb(p, P1_BURST_RATE));
+        if (step > pw(p, P1_BURST_LAST)) {
+            step = pw(p, P1_BURST_LAST);
+            if (!(rd32(G_GAME_TIME) & 2)) step++;
+        }
+        flame = rd32(G_FLAME_BURSTS + step * 4);
+    } else {
+        flame = rd32(player_field(p, P1_FLAMES));
+        flames = flame != 0;
+        if (flames) {
+            flame += pw(p, P1_FLAME_ROW) * rd32(player_field(p, P1_VERTICAL));
+            flame += rd32(player_field(p, P1_FRAME)) << 3;
+            if (!(div8(rd8(G_GAME_TIME), rd8(0x470046u)) & 1)) flame += 4;   /* the flicker's period */
+            flame = rd32(flame);
+        }
+    }
+    if (flames)
+        sprite_remap(8, flame + arena, (uint16_t)(x + 9), (uint16_t)(y + pw(p, P1_FLAME_Y)), 0xe, 0x17);
+
+    draw_hook(p, 1, 0x417bc7u + 0x1a7u * p);
+    if (rd32(player_field(p, P1_SPHERE))) ship_faces(p, 0x47ea74u);   /* 0x417e92 / 0x417fff */
+}
+
+/* 0x417586 / 0x4177d6: the three pieces of player p's ship flying apart
+ * where it came apart, along the pieces' path until its end. */
+static void parts_draw(unsigned p)
+{
+    const uint32_t at = rd32(player_field(p, P1_PARTS_FLAG));
+    if (!at) return;
+    const uint32_t move = at + G_PARTS_PATH + rd32(G_ARENA_BASE);
+    if (!rd16(move)) {
+        wr32(player_field(p, P1_PARTS_FLAG), 0);
+        return;
+    }
+    const uint32_t type = pb(p, P1_LAST_SHIP);
+    const uint32_t offs = type * 0x20 + G_PART_OFFSETS;
+    const uint32_t heights = (type - 1) * 0x30 + G_PART_HEIGHTS;
+    const uint32_t set = (type - 1) * 0xc + G_PART_SPRITES;
+    wr32(G_PART_SPRITE_SET, set);
+    const uint32_t arena = rd32(G_ARENA_BASE);
+    const uint16_t px = pw(p, P1_PARTS_X), py = pw(p, P1_PARTS_Y);
+    const uint16_t y = (uint16_t)(py + rd16(offs) + rd16(move + 2));
+    const uint16_t h = rd16(heights);
+    sprite_draw(rd32(set) + arena, (uint16_t)(px - rd16(move)), y, 0x10, h);
+    sprite_draw(rd32(set + 4) + arena, (uint16_t)(px + 0x10 + rd16(move)), y, 0x10, h);
+    sprite_draw(rd32(set + 8) + arena, (uint16_t)(px + 8), (uint16_t)(py + rd16(offs + 2) - rd16(move + 4)),
+                0x10, rd16(heights + 0x20));
+    wr32(player_field(p, P1_PARTS_FLAG), at + 6);
+}
+
+/* 0x41767f / 0x4178cf: the special ship being assembled: its three pieces
+ * close in; when they meet the ship is player p's (its record, ship 4's
+ * shield, RAIDEN's music unless the other player has it already). */
+static void assembly_draw(unsigned p)
+{
+    static const rt_func copy_fn[2] = {f_4096ae, f_4096df};
+    const uint16_t spread = pw(p, P1_ASSEMBLY);
+    if (!spread) return;
+    const uint32_t type = pb(p, P1_ASSEMBLING);
+    const uint32_t offs = type * 0x20 + G_PART_OFFSETS;
+    const uint32_t heights = (type - 1) * 0x30 + G_PART_HEIGHTS;
+    const uint32_t set = (type - 1) * 0xc + G_PART_SPRITES;
+    wr32(G_PART_SPRITE_SET, set);
+    const uint32_t arena = rd32(G_ARENA_BASE);
+    const uint16_t px = pw(p, P1_X), py = pw(p, P1_Y);
+    const uint16_t x = half((uint16_t)(px - spread));
+    const uint16_t y = (uint16_t)(half(py) + rd16(offs));
+    const uint16_t h = rd16(heights);
+    sprite_draw(rd32(set) + arena, x, y, 0x10, h);
+    sprite_draw(rd32(set + 4) + arena, (uint16_t)(x + 0x10 + spread), y, 0x10, h);
+    sprite_draw(rd32(set + 8) + arena, half((uint16_t)(px + 0x10)),
+                (uint16_t)(half((uint16_t)(py - spread)) + rd16(offs + 2)), 0x10, rd16(heights + 0x20));
+    const uint16_t left = (uint16_t)(rd16(player_field(p, P1_ASSEMBLY)) - 0x12);
+    pw_set(p, P1_ASSEMBLY, left);
+    if (left) return;
+    pb_set(p, P1_TILT_RIGHT, 0);
+    pb_set(p, P1_TILT_LEFT, 0);
+    pb_set(p, P1_MOVED, 0);
+    pb_set(p, P1_SHIP_TYPE, (uint8_t)type);
+    core_call(copy_fn[p], 0x417799u + 0x250u * p);
+    pw_set(p, P1_AUTO, 0);
+    if (pb(p, P1_ASSEMBLING) == 4) wr32(player_field(p, P1_SHIELD_SIZE), 0x88);
+    if (pb(p, P1_ASSEMBLING) == 9) {
+        pw_set(p, 0x470086u, 0);
+        if (pb(p ^ 1, P1_SHIP_TYPE) != 9) core_call(f_4473eb, 0x4177d5u + 0x250u * p);
+    }
+}
+
+/* Player_DrawShips (0x4174fd): each taking part player's ship (not while it
+ * cannot act, and blinking out every 8th frame when a special ship shows 1
+ * energy), the pieces of a ship that came apart and a ship being assembled. */
+HAND_FN(4174fd)
+{
+    const entry_regs saved = entry_regs_save();
+    for (int p = 1; p >= 0; p--) {
+        if (!(rd32(G_PLAYER_MASK) & (1u << p))) continue;
+        if (!pw(p, P1_DISABLED)
+            && !(pb(p, P1_SHIP_TYPE) && pb(p, P1_SHOWN_ENERGY) == 1 && !(rd32(G_GAME_TIME) & 7)))
+            ship_draw(p);
+        parts_draw(p);
+        assembly_draw(p);
+    }
+    entry_regs_restore(&saved);
+    x86_ret();
+}
+
+/* The drawing hooks (P1_DRAW_HOOK), EAX 0 before the ship, 1 after; EBX the
+ * player. 0x41804e (ship 4): its shield, before as the sphere shrinking by 4
+ * to 4 (back faces), after the front faces. */
+HAND_FN(41804e)
+{
+    const entry_regs saved = entry_regs_save();
+    const unsigned p = EBX != 0;
+    if (!EAX) {
+        sphere_model(rd32(player_field(p, P1_SHIELD_SIZE)), player_field(p, P1_SHIELD_ANGLES), 0x418088u + 0x111u * p);
+        ship_faces(p, 0x47eb04u);
+        const uint32_t size = rd32(player_field(p, P1_SHIELD_SIZE));
+        if (size != 4) wr32(player_field(p, P1_SHIELD_SIZE), size - 4);
+    } else {
+        ship_faces(p, 0x47ea24u);
+    }
+    entry_regs_restore(&saved);
+    x86_ret();
+}
+
+/* 0x418278 (ship 6), after the ship: its charge grows a disc in front of it,
+ * by the charge's steps (at most 4 a frame); past 0x1400 it starts again at
+ * 0x400 with a sound; drawn every other charge. */
+HAND_FN(418278)
+{
+    const entry_regs saved = entry_regs_save();
+    const unsigned p = EBX != 0;
+    if (EAX) {
+        const uint16_t rate = rd16(G_CHARGE_RATE);
+        if (!rate) rt_divide_error();
+        uint16_t steps = (uint16_t)(pw(p, P1_CHARGE) / rate);
+        if (steps) {
+            if (steps > 4) steps = 4;
+            const uint32_t disc = G_CHARGE_DISC + 2 * p;
+            wr16(disc, (uint16_t)(rd16(disc) + (steps << 6)));
+            if (rd16(disc) >= 0x1400) {
+                wr16(disc, 0x400);
+                core_call(f_447355, 0x4182cfu + 0xa1u * p);
+            }
+            if (!(pw(p, P1_CHARGE) & 1)) {
+                const uint16_t size = (uint16_t)(rd16(disc) + 0x9a);
+                const uint32_t colour = size >> 8;
+                wr32(G_DISC_SCALE, colour);
+                wr32(G_DISC_X, (uint32_t)(((int32_t)(int16_t)pw(p, P1_X) >> 1) + 0x10));
+                wr32(G_DISC_COLOURS, rd32(G_DISC_PALETTE + colour * 4));
+                render_disc((uint32_t)(int32_t)(int16_t)(size / 0x133),
+                            (uint32_t)(((int32_t)(int16_t)pw(p, P1_Y) >> 1) + 6));
+            }
+        }
+    }
+    entry_regs_restore(&saved);
+    x86_ret();
+}
+
+/* 0x4183ca (ship 9, RAIDEN), before and after: a sound every 45 frames. */
+HAND_FN(4183ca)
+{
+    const entry_regs saved = entry_regs_save();
+    if (!(rd32(G_GAME_TIME) % 0x2d)) {
+        WR_REG(R_EBX, 4, 0x4bb812u);
+        WR_REG(R_ECX, 4, 0);
+        core_call(f_4137f4, 0x4183ecu);
     }
     entry_regs_restore(&saved);
     x86_ret();

@@ -209,9 +209,9 @@
 004328bc	f	KillAll_Bosses	Part of the destroy-everything sweep: damages each living boss by its whole health.
 004241f2	f	KillAll	Destroy-everything sweep (calls the per-type kill routines); used by the mega bomb and a script opcode.
 004191e1	f	Bomb_Update	Live mega bombs (table 0x51f39c, count 0x4b0e98): KillAll during a bomb's first 8 frames, then shock waves.
-0041b337	f	Bomb_Spawn	Creates a mega bomb (at most 2).
-0041b28f	f	Raiden_Fire	RAIDEN (special ship 9) weapon: a mega bomb when fire is pressed, every 140 frames; empties the energy.
-00418443	f	Player1_Weapon	Calls the weapon handler for player 1's ship type (table 0x4b0894, 10 entries).
+0041b337	f	Bomb_Spawn	Creates a mega bomb (at most 2). Plain C inside the RAIDEN fire handlers.
+0041b28f	f	Raiden_Fire	RAIDEN (special ship 9) weapon: a mega bomb when fire is pressed, every 140 frames; empties the energy. Plain C inside Ship9_Fire1.
+00418443	f	Player1_Weapon	The fire cooldown, the weapon handler for player 1's ship type (table 0x4b0894, 10 entries) and the beam gauge. Plain C inside Player_Weapons.
 004700f2	l	g_ship1Type	Player 1's ship: 0 main ship, 1-9 special ships (ALPHA..RAIDEN).
 004700f3	l	g_ship1Assembling	Special ship being assembled (0x4700f6 counts the animation down).
 0047008c	l	g_ship1Parts	Collected special-ship parts of player 1: 3 bits per ship (ship n: bits 3(n-1)..3(n-1)+2).
@@ -449,4 +449,45 @@
 0041679c	f	Player2_Move	As Player1_Move on player 2's fields. Plain C inside Player_Move.
 004328ef	f	Player1_Contacts_q	Player 1's box (0x470888..) from its position, then its pickups and contacts (Player_CheckContact_q unless 0x4700a8 counts down or 0x4700f6 is set).
 00414884	f	Player_ShipState	The frame's ship state step: the random seed, three sliding values (0x4b1f8c, 0x4b1fba, 0x4b1fd6), ship speeds and lean ranges, timer pairs, shown energy towards energy (a special ship comes apart at 0), energy drain. Plain C.
+004174fd	f	Player_DrawShips	The frame's ship drawing: each taking part player's ship (not while it cannot act, blinking at 1 shown energy), the pieces of a ship that came apart, a ship being assembled. Plain C.
+00417a26	f	Ship1_Draw	Player 1's ship: the sphere's back, the ship type's hook (0x470184), the sprite by tilt (a silhouette while the gauge blinks or the ship flashes), a flame burst or exhaust flames, the hook again, the sphere's front. Plain C inside Player_DrawShips; player 2's is 0x417bcd.
+00417d74	f	Ship1_SphereBack	The sphere around player 1's ship (0x4700c8..): waits, then grows by 4 up to 0x88 with a sound; its back faces. Plain C; player 2's is 0x417ee1, the front faces 0x417e92 / 0x417fff.
+00417586	f	Ship1_DrawParts	The three pieces of player 1's ship that came apart, along the arena's path (0x4700f8). Plain C; player 2's is 0x4177d6.
+0041767f	f	Ship1_DrawAssembly	The special ship being assembled closes in (0x4700f6 down by 0x12); when done it becomes player 1's ship. Plain C; player 2's is 0x4178cf.
+0041804e	f	Ship4_DrawHook	Ship 4's drawing hook: its shield (0x47006c, shrinking to 4), back faces before the ship, front faces after. Plain C.
+00418278	f	Ship6_DrawHook	Ship 6's drawing hook (after the ship): the charge grows a disc in front of it (0x4b0cac per player), restarting past 0x1400 with a sound. Plain C.
+004183ca	f	Ship9_DrawHook	RAIDEN's drawing hook: a sound every 45 frames. Plain C.
+00417bcd	f	Ship2_Draw	Player 2's copy of Ship1_Draw (fields +0x158). Plain C.
+00417ee1	f	Ship2_SphereBack	Player 2's copy of Ship1_SphereBack. Plain C.
+00417e92	f	Ship1_SphereFront	The sphere's front faces while it is shown. Plain C; player 2's is 0x417fff.
+00417fff	f	Ship2_SphereFront	Player 2's copy of Ship1_SphereFront. Plain C.
+004177d6	f	Ship2_DrawParts	Player 2's copy of Ship1_DrawParts. Plain C.
+004178cf	f	Ship2_DrawAssembly	Player 2's copy of Ship1_DrawAssembly. Plain C.
+004183ee	f	Player_Weapons	The frame's weapon step: the shot lists move (falling bombs 0x419589, homing missiles 0x419aa9, satellites 0x41ada2 and the plain lists), then each taking part player's weapon (0x418443, 0x4184b1). Plain C.
+00419589	f	FallingBombs_Step_q	Bombs falling faster until under their floor, dropping small shots every +0x1c frames (Core_FindFreeSlot200) and animating. Plain C inside Player_Weapons.
+00419aa9	f	Missiles_Step	Homing missiles: the targets on screen are listed (0x5274a0, every enemy, boss and part), each missile turns towards the nearest by its turn rate, moves along its angle, leaves a trail every other frame, freed off the playfield. Plain C inside Player_Weapons.
+0041ada2	f	Satellites_Step_q	Satellites circling their centres by phase; ship 6's go back to it while fire is held (handlers 0x41aec5 / 0x41aee4). Plain C inside Player_Weapons.
+004184b1	f	Player2_Weapon	Player 2's copy of Player1_Weapon (handlers from 0x4b08bc). Plain C inside Player_Weapons.
+0041b17b	f	Ship1_BeamGauge	Ship 8's beam gauge for player 1 (0x4b0e04): fire let go before 0x15 cancels it, held it starts on the player's frame of four. Plain C; player 2's is 0x41b205.
+0041b205	f	Ship2_BeamGauge	Player 2's copy of Ship1_BeamGauge (0x4b0e10). Plain C.
+00418471	f	Ship0_Fire1	Fire handler of player 1's main ship (types 0 and 4): the main gun and the second weapon. Plain C; player 2's is 0x4184df.
+004184df	f	Ship0_Fire2	Player 2's copy of Ship0_Fire1. Plain C.
+0041847c	f	Ship1_Fire1	Fire handler of ALPHA (type 1) for player 1. Plain C; player 2's is 0x4184ea.
+004184ea	f	Ship1_Fire2	Player 2's copy of Ship1_Fire1. Plain C.
+00418482	f	Ship2_Fire1	Fire handler of type 2 for player 1: its guns in turn and its homing missiles. Plain C; player 2's is 0x4184f0.
+004184f0	f	Ship2_Fire2	Player 2's copy of Ship2_Fire1. Plain C.
+0041848d	f	Ship3_Fire1	Fire handler of type 3 for player 1. Plain C; player 2's is 0x4184fb.
+004184fb	f	Ship3_Fire2	Player 2's copy of Ship3_Fire1. Plain C.
+00418493	f	Ship5_Fire1	Fire handler of type 5 for player 1. Plain C; player 2's is 0x418501.
+00418501	f	Ship5_Fire2	Player 2's copy of Ship5_Fire1. Plain C.
+00418499	f	Ship6_Fire1	Fire handler of type 6 for player 1: the charge shot on release and the satellites. Plain C; player 2's is 0x418507.
+00418507	f	Ship6_Fire2	Player 2's copy of Ship6_Fire1. Plain C.
+004184a4	f	Ship7_Fire1	Fire handler of type 7 for player 1. Plain C; player 2's is 0x418512.
+00418512	f	Ship7_Fire2	Player 2's copy of Ship7_Fire1. Plain C.
+004184ab	f	Ship9_Fire1	Fire handler of RAIDEN (type 9) for player 1 (Raiden_Fire). Plain C; player 2's is 0x418519.
+00418519	f	Ship9_Fire2	Player 2's copy of Ship9_Fire1. Plain C.
+0041951b	f	Shots_SpawnMain	The main gun's shots by power, from the offsets at 0x4b08ea.. (list 0x51db34). Plain C inside the fire handlers.
+0041978d	f	Shots_SpawnSecond	The second weapon's bombs by level (list 0x51ddea). Plain C inside the fire handlers.
+00419481	f	Player1_MainGun	Player 1's main gun (Player1_CanFire; no fire while the sphere waits). Plain C; player 2's is 0x4194dc.
+00419687	f	Player1_SecondGun	Player 1's second weapon: its delay and the hold timer for repeated presses. Plain C; player 2's is 0x41970a.
 00414d51	f	Ship2_Disassemble	As Ship1_Disassemble for player 2 (its gauge at 0x4b0e10). Plain C inside Player_ShipState.
