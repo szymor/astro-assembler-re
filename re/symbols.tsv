@@ -438,4 +438,8 @@
 004259c0	f	Enemy6_RemoveAll	Every live class-6 record dies through 0x43ba92. Plain C.
 00425ec0	f	Enemy7_Step	Class 7 every frame: follows its path, damage blink, two guns enabled by damage stage (single shots and aimed salvos), exhaust and hull. Plain C.
 00426203	f	Enemy7_RemoveAll	Every live class-7 record dies through 0x43c0cf. Plain C.
+004259eb	f	Enemy8_Step	Class 8 every frame: follows its path with a drift towards the target, damage blink, animation (an effect at one frame, a launched craft at another, a jump to the launch when the target is below), the two guns, hull. Plain C.
+00425e95	f	Enemy8_RemoveAll	Every live class-8 record dies through 0x43c568. Plain C.
+0042622b	f	Enemy9_Step	Class 9 every frame: waits until the target comes near, dives along a path picked by its distance and side (0x426486), flies off and is freed off the playfield; fires. Plain C.
+004264b8	f	Enemy9_RemoveAll	Every live class-9 record dies through 0x43fa69. Plain C.
 004244a8	f	Enemy_StepAll_q	The frame's enemy step: the class drivers, then the collision passes.

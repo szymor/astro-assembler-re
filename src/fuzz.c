@@ -480,11 +480,25 @@ static void in_offset_vectors(void)
     WR_REG(R_EDX, 4, edge32());
     for (uint32_t i = 0; i < 40 * 12; i += 4) wr32(SCRATCH + i, edge32());
 }
+/* The players on the screen and the view within the playfield, as the
+ * enemies' aim expects (Core_PlayerDistance's square root only handles the
+ * distances the game produces; other targets leave these random). */
+static void enemy_world(void)
+{
+    wr32(G_PLAYER_MASK, 1 + below(3));
+    wr16(P1_X, (uint16_t)below(0x120));
+    wr16(P1_Y, (uint16_t)below(0x150));
+    wr16(0x4702bcu, (uint16_t)below(0x120));         /* player 2's x and y */
+    wr16(0x4702beu, (uint16_t)below(0x150));
+    wr16(G_SCROLL_X, (uint16_t)below(0x50));
+}
+
 /* Class 1 (enemies.c): one live record in any of its three states, moving
  * around and off the playfield, with speeds and accelerations past its
  * clamps, a gun, and a one-pixel sprite in scratch memory (every frame). */
 static void in_enemy1(void)
 {
+    enemy_world();
     const uint32_t e = 0x527568, arena = rd32(G_ARENA_BASE);
     for (uint32_t i = 0; i < 0x38; i += 2) wr16(e + i, edge16());
     wr16(e, 1);
@@ -511,11 +525,117 @@ static void in_enemy1(void)
     wr16(e + 0x36, (uint16_t)(4 * below(4)));
     wr16(G_TARGET_X, (uint16_t)below(400));
     wr16(G_TARGET_Y, (uint16_t)below(400));
-    if (chance(20)) {                                /* the target level with it (the side test's 0) */
-        const uint16_t x = (uint16_t)(rd16(G_TARGET_X) + rd16(G_SCROLL_X) + 0x20 - rd16(e + 0x1e));
-        wr16(e + 6, (uint16_t)(x << 5));
+    if (chance(20)) {                                /* player 1, the target, level with it (the */
+        wr32(G_PLAYER_MASK, 1);                      /* side test's 0; the move picks the target) */
+        const uint16_t x = (uint16_t)(rd16(P1_X) + rd16(G_SCROLL_X) + 0x20 - rd16(e + 0x1e));
+        wr16(e + 6, (uint16_t)((x << 5) - rd16(e + 0xa)));
     }
     if (chance(10)) wr16(e + 6, (uint16_t)(-(int16_t)(rd16(e + 0x1e) << 6) - rd16(e + 0xa)));   /* at the left edge */
+}
+/* A one-pixel sprite per frame in scratch memory: a frame table of dwords
+ * (4 bytes apart) at `table`, the sprites from SCRATCH2 (arena offset
+ * returned). */
+static uint32_t enemy_sprites(uint32_t table, uint32_t frames)
+{
+    for (uint32_t i = 0; i < frames; i++) {
+        wr32(table + 4 * i, 8 * i);
+        wr16(SCRATCH2 + 8 * i, 0); wr16(SCRATCH2 + 8 * i + 2, 1); wr8(SCRATCH2 + 8 * i + 4, (uint8_t)(1 + i));
+        wr16(SCRATCH2 + 8 * i + 5, 0xffff);
+    }
+    return SCRATCH2 - rd32(G_ARENA_BASE);
+}
+
+/* Class 8: one bomber on a short path in scratch memory, drifting or not,
+ * its animation near the launch frame with the target sometimes exactly
+ * 50 across; the effect and the launch never fire (they spawn objects). */
+static void in_enemy8(void)
+{
+    enemy_world();
+    const uint32_t e = 0x5298f8, path = SCRATCH + 0x400;
+    for (uint32_t i = 0; i < 0xb6; i += 2) wr16(e + i, edge16());
+    wr16(e, (uint16_t)(1 + below(400)));
+    wr16(e + 2, (uint16_t)(1 + below(100)));
+    wr16(0x495588, 1);
+    wr32(e + 4, chance(50) ? 0 : 1);
+    for (uint32_t i = 0; i < 4; i++) {
+        wr32(path + 8 * i, (below(400) << 16) | (rnd() & 0xffff));
+        wr32(path + 8 * i + 4, (below(200) << 16) | (rnd() & 0xffff));
+    }
+    wr32(path + 32, chance(10) ? 0x80000000u : 0);
+    wr32(e + 8, chance(10) ? path + 32 : path);
+    wr32(e + 0x14, chance(30) ? 2 * below(20) : 0);
+    wr32(e + 0x18, (uint32_t)(int32_t)(below(0x24000) - 0x12000));
+    wr32(e + 0x1c, (uint32_t)(int32_t)(below(0x200000) - 0x100000));
+    wr32(e + 0x24, 4);
+    wr32(e + 0x80, 16);
+    wr32(e + 0x88, 32);
+    wr32(e + 0x84, 4 * below(4));
+    wr32(e + 0x20, chance(50) ? rd32(e + 0x84) : 4 * below(8));
+    wr32(e + 0x28, chance(10) ? 1 : 0);
+    wr16(e + 0xb2, (uint16_t)(1 + below(3)));
+    wr16(e + 0xb4, (uint16_t)(1 + below(3)));
+    wr32(e + 0x9a, 0xfffffff0u);
+    wr32(e + 0x9e, 0xfffffff0u);
+    wr32(e + 0x58, SCRATCH);
+    wr32(e + 0x5c, enemy_sprites(SCRATCH, 8));
+    wr16(e + 0x60, (uint16_t)(1 + below(40)));
+    wr16(e + 0x62, (uint16_t)(1 + below(40)));
+    wr16(e + 0x30, (uint16_t)below(4));              /* the guns within the game's ranges: a few */
+    wr16(e + 0x32, (uint16_t)below(3));              /* bullets at a time (the spawner has no */
+    wr16(e + 0x38, (uint16_t)(1 + below(5)));        /* bound beyond its pool) */
+    wr16(e + 0x3e, (uint16_t)below(5));
+    wr16(e + 0x74, (uint16_t)below(4));
+    wr16(e + 0x78, (uint16_t)below(4));
+    wr16(e + 0x76, (uint16_t)(4 * below(4)));
+    wr16(e + 0x7a, (uint16_t)(4 * below(4)));
+    wr16(G_TARGET_X, (uint16_t)below(400));
+    wr16(G_TARGET_Y, (uint16_t)below(400));
+    if (chance(40)) {                                /* the target below it, 49 to 51 across */
+        const uint32_t at = rd32(e + 8);
+        const uint16_t x = (uint16_t)((rd32(at) + rd32(e + 0x1c)) >> 16), y = (uint16_t)(rd32(at + 4) >> 16);
+        const int16_t across = (int16_t)((chance(50) ? 1 : -1) * (int16_t)(49 + below(3)));
+        wr16(G_TARGET_X, (uint16_t)(x + rd16(e + 0x60) - rd16(G_SCROLL_X) - 0x20 + across));
+        wr16(G_TARGET_Y, (uint16_t)(y + rd16(e + 0x62) + below(20)));
+    }
+}
+
+/* Class 9: one fighter waiting, diving or flying off, the target placed
+ * near it on either side and either axis; its dive paths in scratch memory. */
+static void in_enemy9(void)
+{
+    enemy_world();
+    const uint32_t e = 0x52a2cc, arena = rd32(G_ARENA_BASE), paths = SCRATCH + 0x800;
+    for (uint32_t i = 0; i < 0x4e; i += 2) wr16(e + i, edge16());
+    wr16(e, 1);
+    wr16(0x495db4, 1);
+    wr16(e + 2, (uint16_t)below(3));
+    wr32(e + 4, (uint32_t)(int32_t)((int32_t)below(500) - 50) << 15);
+    wr32(e + 8, (uint32_t)(int32_t)((int32_t)below(300) - 50) << 15);
+    for (uint32_t k = 0; k < 6; k++) {                /* six paths of three steps, then the end */
+        const uint32_t p = paths + 0x40 * k;
+        for (uint32_t i = 0; i < 3; i++) {
+            wr16(p + 10 * i, (uint16_t)(4 * below(4)));
+            wr32(p + 10 * i + 2, (uint32_t)(int32_t)(below(0x40000) - 0x20000));
+            wr32(p + 10 * i + 6, (uint32_t)(int32_t)(below(0x40000) - 0x20000));
+        }
+        wr16(p + 30, 0xffff);
+        wr32(SCRATCH + 0x700 + 4 * k, p - arena);
+    }
+    wr32(e + 0x26, SCRATCH + 0x700 - 0x495db8);
+    wr32(e + 0xc, paths + 0x40 * below(6));
+    wr16(e + 0x4c, (uint16_t)below(2));
+    wr16(e + 0x22, (uint16_t)below(200));
+    wr16(e + 0x24, chance(50) ? 0 : (uint16_t)below(200));
+    wr32(e + 0x1a, chance(30) ? 2 * below(20) : 0);
+    wr32(e + 0x2a, SCRATCH);
+    wr32(e + 0x2e, enemy_sprites(SCRATCH, 4));
+    wr16(e + 0x10, (uint16_t)(4 * below(4)));
+    wr16(e + 0x32, (uint16_t)(1 + below(40)));
+    wr16(e + 0x34, (uint16_t)(1 + below(40)));
+    wr16(e + 0x4a, (uint16_t)(4 * below(4)));
+    const int32_t x = (int32_t)rd32(e + 4) >> 15, y = (int32_t)rd32(e + 8) >> 15;
+    wr16(G_TARGET_X, (uint16_t)(x + (int32_t)below(400) - 200));
+    wr16(G_TARGET_Y, (uint16_t)(y + (int32_t)below(400) - 200));
 }
 static void in_angle(void) { WR_REG(R_ESI, 4, edge32()); }
 
@@ -581,6 +701,8 @@ static const target k_targets[] = {
     {"Render_SpanShape", f_44413a, in_span_shape, 25},
     {"Core_OffsetVectors", f_4435fc, in_offset_vectors, 50},
     {"Enemy1_Step", f_424512, in_enemy1, 25},
+    {"Enemy8_Step", f_4259eb, in_enemy8, 25},
+    {"Enemy9_Step", f_42622b, in_enemy9, 25},
 };
 
 static bool listed(const char *list, const char *name)

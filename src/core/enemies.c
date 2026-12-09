@@ -34,6 +34,8 @@
 /* ---- the shared steps -------------------------------------------------------- */
 
 static int16_t s16(uint32_t va) { return (int16_t)rd16(va); }
+static uint32_t imul(uint32_t a, uint32_t b) { return (uint32_t)((int64_t)(int32_t)a * (int32_t)b); }
+static uint32_t sar(uint32_t a, unsigned n) { return (uint32_t)((int32_t)a >> n); }
 
 /* Core_PickNearerPlayer (0x4422d6) for the point (AX, BX): the target
  * (G_TARGET_*) becomes the nearer player. */
@@ -1157,6 +1159,69 @@ static bool count_on(uint32_t at)
     return v > 1;
 }
 
+/* ---- the guns of classes 7 and 8 ------------------------------------------------
+ * Gun 1 fires single aimed shots; gun 2 aimed salvos (its aim kept from the
+ * salvo's start, the angle stepping per shot). Offsets of their fields in
+ * the record; the shared values (the step, the distance) at `step_at` and
+ * `dist_at`, the damage stage at `stage_at`. */
+typedef struct {
+    uint8_t mode1, type1, count1, delay1, spread1;      /* gun 1 */
+    uint8_t mode2, type2, angle0, angle_step, shots, wait, period, left, angle, gap, gap_period, kept;
+    uint32_t stage_at, step_at, dist_at, ret1, ret2;
+} gun_fields;
+
+static void fire_guns(uint32_t e, const gun_fields *g)
+{
+    if (e7_gun_on(rd16(e + g->mode1), g->stage_at)) {
+        const int16_t left = s16(e + g->count1);
+        wr16(e + g->count1, (uint16_t)(left - rd16(g->step_at)));
+        if (left <= (int16_t)rd16(g->step_at)) {
+            wr16(e + g->count1, rd16(e + g->delay1));
+            wr16(0x46ff40u, rd16(e + g->spread1));
+            wr16(G_SHOT_SPREAD, rd16(e + g->spread1 + 2));
+            wr16(G_SHOT_ANGLE, 0);
+            wr32(G_SHOT_EFFECT, 0);
+            WR_REG(R_EAX, 4, rd16(e + g->mode1));
+            WR_REG(R_EBX, 4, rd32(g->dist_at));
+            WR_REG(R_EDX, 2, rd16(e + g->spread1 + 2));
+            WR_REG(R_EDI, 4, rd16(e + g->type1));
+            WR_REG(R_EBP, 4, e);
+            core_call(f_41b563, g->ret1);
+        }
+    }
+    if (!e7_gun_on(rd16(e + g->mode2), g->stage_at)) return;
+    if (!count_on(e + g->wait)) {
+        wr32(e + g->kept, rd32(G_SHOT_SPEED));
+        wr32(e + g->kept + 4, rd32(G_SHOT_DX));
+        wr32(e + g->kept + 8, rd32(G_SHOT_DY));
+        wr32(e + g->kept + 12, rd32(g->dist_at));
+        wr16(e + g->angle, rd16(e + g->angle0));
+        wr16(e + g->left, rd16(e + g->shots));
+        wr16(e + g->wait, rd16(e + g->period));
+    }
+    if (!rd16(e + g->left) || count_on(e + g->gap)) return;
+    wr32(G_SHOT_SPEED, rd32(e + g->kept));
+    wr32(G_SHOT_DX, rd32(e + g->kept + 4));
+    wr32(G_SHOT_DY, rd32(e + g->kept + 8));
+    wr16(0x46ff40u, 0);
+    wr16(G_SHOT_SPREAD, 0);
+    wr16(G_SHOT_ANGLE, rd16(e + g->angle));
+    wr32(G_SHOT_EFFECT, 0);
+    WR_REG(R_EAX, 4, (rd32(e + g->kept + 8) & 0xffff0000u) | rd16(e + g->angle));
+    WR_REG(R_EBX, 4, rd32(e + g->kept + 12));
+    WR_REG(R_EDI, 4, rd16(e + g->type2));
+    WR_REG(R_EBP, 4, e);
+    core_call(f_41b563, g->ret2);
+    wr16(e + g->gap, rd16(e + g->gap_period));
+    wr16(e + g->left, (uint16_t)(rd16(e + g->left) - 1));
+    wr16(e + g->angle, (uint16_t)(rd16(e + g->angle) - rd16(e + g->angle_step)));
+}
+
+static const gun_fields k_e7_guns = {
+    0x68, 0x6a, 0x10, 0x12, 0x14,
+    0x6c, 0x6e, 0x18, 0x1a, 0x1c, 0x1e, 0x20, 0x22, 0x24, 0x26, 0x28, 0x2a,
+    E7_STAGE, E7_STEP, E7_DIST, 0x42602fu, 0x4260f1u};
+
 static void e7_step(uint32_t e)
 {
     wr16(E7_STAGE, damage_blink(e, E7_BLINK));
@@ -1181,51 +1246,7 @@ static void e7_step(uint32_t e)
         if (speed > rd16(G_SHOT_MAX)) speed = rd16(G_SHOT_MAX);
         wr32(G_SHOT_SPEED, speed);
         wr16(E7_STEP, d < 2 ? 2 : d > 10 ? 10 : d);
-        if (e7_gun_on(rd16(e + 0x68), E7_STAGE)) {               /* gun 1 */
-            const int16_t left = s16(e + 0x10);
-            wr16(e + 0x10, (uint16_t)(left - rd16(E7_STEP)));
-            if (left <= (int16_t)rd16(E7_STEP)) {
-                wr16(e + 0x10, rd16(e + 0x12));
-                wr16(0x46ff40u, rd16(e + 0x14));
-                wr16(G_SHOT_SPREAD, rd16(e + 0x16));
-                wr16(G_SHOT_ANGLE, 0);
-                wr32(G_SHOT_EFFECT, 0);
-                WR_REG(R_EAX, 4, rd16(e + 0x68));
-                WR_REG(R_EBX, 4, rd32(E7_DIST));
-                WR_REG(R_EDX, 2, rd16(e + 0x16));
-                WR_REG(R_EDI, 4, rd16(e + 0x6a));
-                WR_REG(R_EBP, 4, e);
-                core_call(f_41b563, 0x42602fu);
-            }
-        }
-        if (e7_gun_on(rd16(e + 0x6c), E7_STAGE)) {               /* gun 2: salvos */
-            if (!count_on(e + 0x1e)) {
-                wr32(e + 0x2a, rd32(G_SHOT_SPEED));
-                wr32(e + 0x2e, rd32(G_SHOT_DX));
-                wr32(e + 0x32, rd32(G_SHOT_DY));
-                wr32(e + 0x36, rd32(E7_DIST));
-                wr16(e + 0x24, rd16(e + 0x18));
-                wr16(e + 0x22, rd16(e + 0x1c));
-                wr16(e + 0x1e, rd16(e + 0x20));
-            }
-            if (rd16(e + 0x22) && !count_on(e + 0x26)) {
-                wr32(G_SHOT_SPEED, rd32(e + 0x2a));
-                wr32(G_SHOT_DX, rd32(e + 0x2e));
-                wr32(G_SHOT_DY, rd32(e + 0x32));
-                wr16(0x46ff40u, 0);
-                wr16(G_SHOT_SPREAD, 0);
-                wr16(G_SHOT_ANGLE, rd16(e + 0x24));
-                wr32(G_SHOT_EFFECT, 0);
-                WR_REG(R_EAX, 4, (rd32(e + 0x32) & 0xffff0000u) | rd16(e + 0x24));
-                WR_REG(R_EBX, 4, rd32(e + 0x36));
-                WR_REG(R_EDI, 4, rd16(e + 0x6e));
-                WR_REG(R_EBP, 4, e);
-                core_call(f_41b563, 0x4260f1u);
-                wr16(e + 0x26, rd16(e + 0x28));
-                wr16(e + 0x22, (uint16_t)(rd16(e + 0x22) - 1));
-                wr16(e + 0x24, (uint16_t)(rd16(e + 0x24) - rd16(e + 0x1a)));
-            }
-        }
+        fire_guns(e, &k_e7_guns);
     }
 
     const uint16_t sx = (uint16_t)((int16_t)(rd16(e + 0xa) * 2 - rd16(G_SCROLL_X) + rd16(e + 0x3a)) >> 1);
@@ -1278,6 +1299,342 @@ HAND_FN(426203)
 {
     const entry_regs saved = entry_regs_save();
     remove_all(E7_COUNT, E7_BEFORE, E7_STRIDE, f_43c0cf, 0x426224u);
+    entry_regs_restore(&saved);
+    x86_ret();
+}
+
+/* ---- class 8 (table 0x5298f8, 0xb6 bytes): a bomber that launches craft ----------
+ *   +0  word  health (non-zero: in use)   +2 word  health per damage stage
+ *   +4  dword steers across towards the target when non-zero
+ *   +8  dword path position (8-byte entries copied to +c, 0x80000000 ends)
+ *   +c  dword x (16.16, plus the drift +1c), +10 y (16.16)
+ *   +14 dword hit flash (pattern at 0x495598)
+ *   +18 dword drift speed (+-0x400 a frame, within +-0x10000)
+ *   +20 dword frame (byte offset), stepping by +24 every +b2 game frames
+ *             and wrapping within +80; from +80 on by 4 every +b4 frames,
+ *             wrapping to 0 at +88. At +84 with the target below and within
+ *             50 across, it jumps to +80 (the launch); at +9a an effect
+ *             (0x41bea9, 0x44779f), at +9e a craft is launched (a 0x20-byte
+ *             object whose position points at the bomber's, handler +a2,
+ *             fields +a6..+ac) with sound +ae
+ *   +28 dword frames before it appears
+ *   +2c..+52  its guns (as class 7's, at other offsets), +56 the effect's
+ *             spread, +58 dword frames, +5c sprites, +60 width, +62 height,
+ *   +74/+76, +78/+7a the guns' modes and bullet types, +7c/+7e gun x, y,
+ *   +8c/+90 the effect's offset, +94 its kind, +96 its type */
+#define E8_COUNT  0x495588u
+#define E8_BEFORE 0x529842u
+#define E8_STRIDE 0xb6u
+#define E8_STAGE  0x495590u
+#define E8_BLINK  0x49558cu
+#define E8_STEP   0x495592u
+#define E8_DIST   0x495594u
+#define E8_FLASH  0x495598u
+
+static const gun_fields k_e8_guns = {
+    0x74, 0x76, 0x2c, 0x2e, 0x30,
+    0x78, 0x7a, 0x34, 0x36, 0x38, 0x3a, 0x3c, 0x3e, 0x40, 0x42, 0x44, 0x46,
+    E8_STAGE, E8_STEP, E8_DIST, 0x425d46u, 0x425e08u};
+
+/* The animation, the effect and the launch (when the game frame is a
+ * multiple of the period). The calls may leave EBP elsewhere: returns it. */
+static uint32_t e8_animate(uint32_t e)
+{
+    uint32_t step = rd32(e + 0x24), wrap = rd32(e + 0x80);
+    uint16_t period = rd16(e + 0xb2);
+    if (rd32(e + 0x20) >= wrap) {
+        step = 4;
+        wrap = rd32(e + 0x88);
+        period = rd16(e + 0xb4);
+    }
+    if (!period) rt_divide_error();
+    if (rd16(G_GAME_TIME) % period) return e;
+    const int64_t sum = (int64_t)(int32_t)rd32(e + 0x20) + (int32_t)step;   /* ADD; JGE */
+    uint32_t frame = (uint32_t)sum;
+    if (sum < 0) frame += wrap;
+    if (frame >= wrap) frame = 0;
+    wr32(e + 0x20, frame);
+    if (frame == rd32(e + 0x9a)) {
+        wr16(G_SHOT_ANGLE, 0x801);
+        wr16(G_SHOT_SPREAD, rd16(e + 0x56));
+        WR_REG(R_EDI, 4, rd32(e + 0x96));
+        WR_REG(R_EAX, 4, sar(rd32(e + 0x10) + rd32(e + 0x90), 3));
+        WR_REG(R_ECX, 4, sar(rd32(e + 0xc) + rd32(e + 0x8c), 3));
+        WR_REG(R_EDX, 2, rd16(e + 0x94));
+        WR_REG(R_EBX, 4, wrap & 0xffff0000u);
+        WR_REG(R_EBP, 4, e);
+        core_call(f_41bea9, 0x425b1bu);
+        WR_REG(R_ECX, 4, 0x3e8);
+        core_call(f_44779f, 0x425b25u);
+        e = EBP;
+    }
+    if (rd32(e + 0x9e) != rd32(e + 0x20)) return e;
+    WR_REG(R_EAX, 4, e);
+    WR_REG(R_EBP, 4, e);
+    core_call(f_41c27d, 0x425b3cu);
+    if (!flag(R_CF)) {
+        const uint32_t slot = EBP, rec = EAX;
+        wr32(slot, rd32(rec + 0xa2));
+        wr16(slot + 4, 0);
+        wr16(slot + 6, 1);
+        wr16(slot + 8, 2);
+        wr32(slot + 0xa, rec + 0xe);
+        wr32(slot + 0xe, rec + 0x12);
+        for (uint32_t i = 0; i < 4; i++) wr16(slot + 0x12 + 2 * i, rd16(rec + 0xa6 + 2 * i));
+        wr16(slot + 0x1a, 1);
+        wr16(slot + 0x1c, 0);
+        wr8(slot + 0x1e, 1);
+        wr8(slot + 0x1f, 8);
+        wr16(0x4b04c8u, (uint16_t)(rd16(0x4b04c8u) + 1));
+    }
+    if (rd32(e + 0xae)) {
+        WR_REG(R_ECX, 4, 0);
+        WR_REG(R_EBX, 4, rd32(e + 0xae));
+        core_call(f_4137f4, 0x425bc4u);
+    }
+    return e;
+}
+
+static void e8_step(uint32_t e)
+{
+    if (rd32(e + 0x28)) {
+        wr32(e + 0x28, rd32(e + 0x28) - 1);
+        return;
+    }
+    wr16(E8_STAGE, damage_blink(e, E8_BLINK));
+    const uint32_t at = rd32(e + 8);
+    if (rd32(at) == 0x80000000u) {
+        wr16(e, 0);
+        wr16(E8_COUNT, (uint16_t)(rd16(E8_COUNT) - 1));
+        return;
+    }
+    wr32(e + 0xc, rd32(at));
+    wr32(e + 0x10, rd32(at + 4));
+    wr32(e + 8, at + 8);
+    wr32(e + 0xc, rd32(e + 0xc) + rd32(e + 0x1c));
+    e = e8_animate(e);
+
+    const uint16_t bx = (uint16_t)(rd16(e + 0xe) + rd16(e + 0x60) - rd16(G_SCROLL_X));
+    const uint16_t ax = (uint16_t)(rd16(e + 0x12) + rd16(e + 0x62));
+    pick_target(ax, bx, 0x425be1u);
+    const uint16_t cx = (uint16_t)(rd16(G_TARGET_X) + 0x20), dy = (uint16_t)(rd16(G_TARGET_Y) + 0x24);
+    if (rd32(e + 4)) {                                /* the drift towards the target */
+        int32_t v = (int32_t)rd32(e + 0x18) + ((int16_t)(cx - bx) >= 0 ? 0x400 : -0x400);
+        if (v > 0x10000) v = 0x10000;
+        if (v < -0x10000) v = -0x10000;
+        wr32(e + 0x18, (uint32_t)v);
+        wr32(e + 0x1c, rd32(e + 0x1c) + (uint32_t)v);
+    }
+    if (rd32(e + 0x20) == rd32(e + 0x84) && (int16_t)ax < (int16_t)dy) {
+        uint16_t across = (uint16_t)(cx - bx);
+        if ((int16_t)across < 0) across = (uint16_t)-(int16_t)across;
+        if (across <= 0x32) wr32(e + 0x20, rd32(e + 0x80));
+    }
+
+    WR_REG(R_EBX, 2, (uint16_t)(rd16(e + 0xe) + rd16(e + 0x7c)));
+    WR_REG(R_EAX, 2, (uint16_t)(rd16(e + 0x12) + rd16(e + 0x7e)));
+    core_call(f_41b494, 0x425c7au);
+    const uint32_t dist = EBX;
+    if (!flag(R_CF) && dist >= 0x1c0000u) {
+        wr32(E8_DIST, dist);
+        const uint16_t d = (uint16_t)(dist >> 20);
+        uint16_t speed = d;
+        if (speed < rd16(G_SHOT_MIN)) speed = rd16(G_SHOT_MIN);
+        if (speed > rd16(G_SHOT_MAX)) speed = rd16(G_SHOT_MAX);
+        wr32(G_SHOT_SPEED, speed);
+        wr16(E8_STEP, d < 2 ? 2 : d > 10 ? 10 : d);
+        fire_guns(e, &k_e8_guns);
+    }
+
+    uint32_t flash = rd32(e + 0x14), shade = 0;
+    if (flash) {
+        wr32(e + 0x14, flash - 2);
+        shade = rd16(flash + E8_FLASH);
+    }
+    const uint32_t data = rd32(rd32(e + 0x20) + rd32(e + 0x58)) + rd32(e + 0x5c) + rd32(G_ARENA_BASE);
+    const uint16_t x = (uint16_t)((int16_t)(rd16(e + 0xe) - rd16(G_SCROLL_X)) >> 1);
+    const uint16_t y = (uint16_t)(s16(e + 0x12) >> 1), w = rd16(e + 0x60), h = rd16(e + 0x62);
+    if (!shade) {
+        sprite_draw(data, x, y, w, h);
+        return;
+    }
+    wr32(G_SILHOUETTE, 0xababababu);
+    sprite_silhouette(data, x, y, w, h);
+}
+
+/* Enemy8_Step (0x4259eb). */
+HAND_FN(4259eb)
+{
+    const entry_regs saved = entry_regs_save();
+    const uint16_t n = rd16(E8_COUNT);
+    if (n) {
+        wr16(G_LOOP_LEFT, n);
+        uint32_t e = E8_BEFORE;
+        do {
+            do e += E8_STRIDE; while (!rd16(e));
+            e8_step(e);
+            wr16(G_LOOP_LEFT, (uint16_t)(rd16(G_LOOP_LEFT) - 1));
+        } while (rd16(G_LOOP_LEFT));
+    }
+    entry_regs_restore(&saved);
+    x86_ret();
+}
+
+/* Enemy8_RemoveAll (0x425e95): its death routine is 0x43c568. */
+HAND_FN(425e95)
+{
+    const entry_regs saved = entry_regs_save();
+    remove_all(E8_COUNT, E8_BEFORE, E8_STRIDE, f_43c568, 0x425eb9u);
+    entry_regs_restore(&saved);
+    x86_ret();
+}
+
+/* ---- class 9 (table 0x52a2cc, 0x4e bytes): a diving fighter --------------------
+ *   +0  word  in use            +2  word  0 waits, 1 dives along a path,
+ *                                         2 flies off (freed off the playfield)
+ *   +4  dword x, +8 y (17.15)   +c  dword path position (10-byte entries:
+ *             frame, x step, y step; 0xffff ends the dive)
+ *   +10 word  frame             +12 dword x step, +16 y step (times +4c)
+ *   +1a dword hit flash         +1e word frames to the next shot, +20 delay
+ *   +22 word, +24: how near across (or, if +24 is set, how near up and
+ *             down) the target must be for the dive; the distance the other
+ *             way (/ 100, at most 2) and the side pick the path from +26
+ *   +26 dword the dive paths (3 left, 3 right, arena offsets at 0x495db8)
+ *   +2a dword frames, +2e sprites, +32 width, +34 height
+ *   +46 word  gun x, +48 gun y  +4a word bullet type
+ *   +4c word  path speed (entries per frame) */
+#define E9_COUNT  0x495db4u
+#define E9_BEFORE 0x52a27eu
+#define E9_STRIDE 0x4eu
+#define E9_PATHS  0x495db8u
+
+/* 0x426486: the dive along the path picked by the distance (/ 100, at most
+ * 2) from the set at `set`. */
+static void e9_dive(uint32_t e, uint16_t distance, uint32_t set)
+{
+    uint16_t pick = distance / 100;
+    if (pick >= 2) pick = 2;
+    wr32(e + 0xc, rd32((uint32_t)(uint16_t)(pick << 2) + set + E9_PATHS) + rd32(G_ARENA_BASE));
+    wr16(e + 2, 1);
+}
+
+static void e9_step(uint32_t e)
+{
+    const uint32_t speed = rd16(e + 0x4c);
+    if (rd16(e + 2)) {
+        const uint32_t at = rd32(e + 0xc);
+        if (rd16(at) == 0xffff) {
+            wr16(e + 2, 2);
+        } else {
+            for (uint32_t i = 0; i < 10; i++) wr8(e + 0x10 + i, rd8(at + i));
+            wr32(e + 0xc, rd32(e + 0xc) + speed * 10);
+        }
+    }
+    wr32(e + 4, rd32(e + 4) + imul(rd32(e + 0x12), speed));
+    wr32(e + 8, rd32(e + 8) + imul(rd32(e + 0x16), speed));
+    if (!rd16(e + 2)) {                               /* waiting: dive when the target comes near */
+        const uint16_t cx = (uint16_t)((uint16_t)sar(rd32(e + 4), 15) + rd16(e + 0x32) - rd16(G_SCROLL_X));
+        const uint16_t dx = (uint16_t)((uint16_t)sar(rd32(e + 8), 15) + rd16(e + 0x34));
+        pick_target(dx, cx, 0x4262bbu);
+        uint16_t ax = (uint16_t)(rd16(G_TARGET_X) + 0x20), bx = (uint16_t)(rd16(G_TARGET_Y) + 0x24);
+        uint32_t set = rd32(e + 0x26);
+        const uint16_t near_y = rd16(e + 0x24);
+        if (near_y) {
+            bx = (uint16_t)(bx - dx);
+            if ((int16_t)bx < 0) bx = (uint16_t)-(int16_t)bx;
+            if (bx <= near_y) {
+                ax = (uint16_t)(ax - cx);
+                if ((int16_t)ax < 0) {
+                    set += 0xc;
+                    ax = (uint16_t)-(int16_t)ax;
+                }
+                e9_dive(e, ax, set);
+            }
+        } else {
+            ax = (uint16_t)(ax - cx);
+            if ((int16_t)ax < 0) ax = (uint16_t)-(int16_t)ax;
+            if (ax <= rd16(e + 0x22)) {
+                bx = (uint16_t)(bx - dx);
+                if ((int16_t)bx < 0) {
+                    set += 0xc;
+                    bx = (uint16_t)-(int16_t)bx;
+                }
+                e9_dive(e, bx, set);
+            }
+        }
+    }
+    if (rd16(e + 2) == 2) {
+        const int32_t x = (int32_t)rd32(e + 4), y = (int32_t)rd32(e + 8);
+        if (x < (int32_t)0xffb00000 || x > 0x1400000 || y < (int32_t)0xffb00000 || y > 0xc80000) {
+            wr16(e, 0);
+            wr16(E9_COUNT, (uint16_t)(rd16(E9_COUNT) - 1));
+            return;
+        }
+    }
+    WR_REG(R_EBX, 2, (uint16_t)((uint16_t)sar(rd32(e + 4), 15) + rd16(e + 0x46)));
+    WR_REG(R_EAX, 2, (uint16_t)((uint16_t)sar(rd32(e + 8), 15) + rd16(e + 0x48)));
+    core_call(f_41b494, 0x426373u);
+    const uint32_t dist = EBX;
+    if (!flag(R_CF) && dist >= 0x360000u) {
+        const uint16_t d = (uint16_t)(dist >> 20);
+        uint16_t shot = d;
+        if (shot < rd16(G_SHOT_MIN)) shot = rd16(G_SHOT_MIN);
+        if (shot > rd16(G_SHOT_MAX)) shot = rd16(G_SHOT_MAX);
+        wr32(G_SHOT_SPEED, shot);
+        const uint16_t step = d < 2 ? 2 : d > 10 ? 10 : d;
+        const int16_t left = s16(e + 0x1e);
+        wr16(e + 0x1e, (uint16_t)(left - step));
+        if (left <= (int16_t)step) {
+            wr16(e + 0x1e, rd16(e + 0x20));
+            wr16(0x46ff40u, 0);
+            wr16(G_SHOT_SPREAD, 0);
+            wr16(G_SHOT_ANGLE, 0);
+            wr32(G_SHOT_EFFECT, 0);
+            WR_REG(R_EAX, 4, shot);
+            WR_REG(R_EDX, 2, step);
+            WR_REG(R_EDI, 4, rd16(e + 0x4a));
+            WR_REG(R_EBP, 4, e);
+            core_call(f_41b563, 0x4263fcu);
+        }
+    }
+    const uint32_t data = rd32(rd16(e + 0x10) + rd32(e + 0x2a)) + rd32(e + 0x2e) + rd32(G_ARENA_BASE);
+    const uint16_t x = (uint16_t)((int16_t)((uint16_t)sar(rd32(e + 4) + 0x8000, 15) - rd16(G_SCROLL_X)) >> 1);
+    const uint16_t y = (uint16_t)sar(rd32(e + 8) + 0x8000, 16), w = rd16(e + 0x32), h = rd16(e + 0x34);
+    const uint32_t flash = rd32(e + 0x1a);
+    if (flash) {
+        wr32(e + 0x1a, flash - 2);
+        if (rd16(flash + G_FLASH_TABLE)) {
+            wr32(G_SILHOUETTE, 0xababababu);
+            sprite_silhouette(data, x, y, w, h);
+            return;
+        }
+    }
+    sprite_draw(data, x, y, w, h);
+}
+
+/* Enemy9_Step (0x42622b). */
+HAND_FN(42622b)
+{
+    const entry_regs saved = entry_regs_save();
+    const uint16_t n = rd16(E9_COUNT);
+    if (n) {
+        wr16(G_LOOP_LEFT, n);
+        uint32_t e = E9_BEFORE;
+        do {
+            do e += E9_STRIDE; while (!rd16(e));
+            e9_step(e);
+            wr16(G_LOOP_LEFT, (uint16_t)(rd16(G_LOOP_LEFT) - 1));
+        } while (rd16(G_LOOP_LEFT));
+    }
+    entry_regs_restore(&saved);
+    x86_ret();
+}
+
+/* Enemy9_RemoveAll (0x4264b8): its death routine is 0x43fa69. */
+HAND_FN(4264b8)
+{
+    const entry_regs saved = entry_regs_save();
+    remove_all(E9_COUNT, E9_BEFORE, E9_STRIDE, f_43fa69, 0x4264d9u);
     entry_regs_restore(&saved);
     x86_ret();
 }

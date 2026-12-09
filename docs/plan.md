@@ -158,7 +158,7 @@ Three stages; the first two are done, the third is the way to plain C.
           return (EDX after `Math_RotateVertices`, EBP after the angle and
           vector helpers, the flags after `Core_NormaliseVectors`), so they
           go with those callers
-  - [ ] The nine enemy classes (update, collision, drawing): each class's
+  - [x] The nine enemy classes (update, collision, drawing): each class's
         drivers (called every frame from `0x4244a8`, the 3D ones also from
         `0x42677a`) and its "remove all" (from `KillAll`) in
         `src/core/enemies.c`. What the classes share stays register-level
@@ -171,7 +171,11 @@ Three stages; the first two are done, the third is the way to plain C.
         script
     - [x] Classes 1-7 (`0x424512`, `0x4247d5`/`0x424828`, `0x424b55`/
           `0x424bb7`, `0x424ff8`, `0x425219`, `0x425403`, `0x425ec0`)
-    - [ ] Classes 8 and 9 (`0x4259eb`, `0x42622b`)
+    - [x] Classes 8 and 9 (`0x4259eb`, `0x42622b`); class 8's effect, sound
+          and launch slot calls (`0x41bea9`, `0x44779f`, `0x41c27d`,
+          `0x4137f4`) stay register-level too
+    - [ ] Collision and spawning (see above), and the other objects the
+          frame's enemy step drives (`0x4264e0`, table `0x52a760`)
   - [ ] Player: controls, movement, weapons, special ships, assembling, hits,
         lives and the two-player rules
   - [ ] Bosses of levels 1-6
