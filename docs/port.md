@@ -128,7 +128,7 @@ music; the Linux one uses its bundled SDL3.
 | `src/scale.c` | 4:3 rectangle and the software scaler (sharp/nearest/smooth) |
 | `src/replay.c` | Input recording and playback (`ASTRO_RECORD`, `ASTRO_REPLAY`) |
 | `src/core/` | Hand-written replacements of recompiled core functions (`replaced.h`; see recompiler.md) |
-| `src/frontend/*.c` | SDL3, SDL2, SDL1 and headless frontends; `bot.c`: astro-bot |
+| `src/frontend/*.c` | SDL3, SDL2, SDL1 and headless frontends; `bot.c` and `bot_goals.c`: astro-bot (search and goals) |
 
 ## Emulated memory
 
@@ -364,8 +364,32 @@ ASTRO_KEYS="800:39,1100:1c" ASTRO_BOT_OUT=run.keys build/cmake/astro-bot assets
 ASTRO_KEYS_FILE=run.keys ASTRO_FRAMES=<frames it printed> ASTRO_RECORD=run.rec build/cmake/astro-headless assets
 ```
 
+What the search plays for is its goal (`src/frontend/bot_goals.c`, the
+search itself is `bot.c`): a goal adds its terms to the fitness of a rollout
+that survived (on top of the level, lives, score and hits), says when the
+"assemble" action is offered, and reports its progress.
+
+- `full` (default): the whole game. Rewards RAIDEN's parts and energy,
+  penalises other ships' parts, offers "assemble" at the final boss (below).
+- `ships`, or `ships:<n>[,<n>...]` for a chosen set (1-9): flies special
+  ships one after another, for test coverage of their weapons (by default
+  1-8; RAIDEN at the final boss is the full game's). Rewards the most parts
+  of a ship not flown yet (starting another set would wipe them), the energy
+  that ship needs and every flight (counted when the ship appears), plus
+  staying in a target ship; penalises parts of ships already flown or not
+  targeted, and offers "assemble" as soon as a target can be assembled. When
+  every target has flown, they all count as not flown again. A ship's
+  weight stays below a life's, so the search never trades a life for one.
+  Which ship a capsule's part goes to is the game's choice (modules.md,
+  "Special-ship parts"), so a goal steers by taking or leaving capsules:
+  `ships` gets 1, 3, 4, 5, 6 and the sets of 7 and 8 in one run (their
+  24 energy each runs out); `ships:2` leaves level 1's first capsule so
+  that the next one can start SEEKER, when the frame counter picks its
+  choice; `ships:7,8` leaves everything before level 3.
+
 | Variable | Default | |
 |---|---|---|
+| `ASTRO_BOT_GOAL` | `full` | the goal: `full`, `ships` or `ships:<n>[,<n>...]` |
 | `ASTRO_BOT_OUT` | | output script (also written at every level change) |
 | `ASTRO_BOT_LEVEL` | 6 | stop when this level is done |
 | `ASTRO_BOT_FRAMES` | | stop at this frame |
@@ -425,7 +449,7 @@ ctest --test-dir build/cmake -j8 --output-on-failure
 | `replay-two-players` | TWO PLAYERS chosen in Options > Controls, then a two-player game: player 1 runs out of ships first, player 2 plays on, game over |
 | `replay-level2-start` … `replay-level6-start` | 70 s of each later level started with `ASTRO_LEVEL` (no state from earlier levels; on level 6 no player ship appears) |
 | `replay-ending` | the ending sequence to the game's own quit |
-| `replay-full-<name>` | every `tests/replays/full/*.rec`, labelled `long` (`ctest -LE long` skips them); `bot-full-game` is astro-bot's playthrough of the whole game, the ending and a hall of fame entry |
+| `replay-full-<name>` | every `tests/replays/full/*.rec`, labelled `long` (`ctest -LE long` skips them); `bot-full-game` is astro-bot's playthrough of the whole game, the ending and a hall of fame entry; `bot-ships-13456` and `bot-ships-278` are its special-ship runs through level 5 (goals `ships`, and `ships:2` continued with `ships:7,8`), which between them fly ships 1-8 |
 
 Menu keys for writing `ASTRO_KEYS` scripts: Q/A (`10`/`1e`) move up/down,
 Enter (`1c`) selects, O/P (`18`/`19`) change a value; Space (`39`) skips the

@@ -193,6 +193,29 @@ skipped. Collecting a part (`Part_Collect`) wipes every other incomplete
 set, so a ship's three parts must be collected without another ship's part
 in between.
 
+The choice is made when the script creates the capsule (`Script_Run` at
+`0x41f84b`): the ships of the mask are taken in order 1-9; a set already
+complete (the third part sets its bit in `0x470090`, which assembling does
+not clear) or full is skipped; the first one with parts gets its highest
+missing part and ends the search; otherwise the last one with no part gets
+its first part. Both players' parts count (`0x47008c | 0x4701e4`). With no
+eligible ship the contents are `0x8000`. The part capsules in the level
+scripts (the same in all three difficulties), in order:
+
+| Level | Masks (ships) |
+|---|---|
+| 1 | 1; one of 12, 13, 14 (by the frame counter); 1234 ×5 |
+| 2 | 1234 ×2, 12345 ×2, 123456 ×2, 12346, 123456 ×2 |
+| 3 | 1234568 ×5, 12345678 ×5 |
+| 4 | 123456789 ×5 |
+| 5, 6 | none |
+
+So the ships come in a fixed order when every capsule is taken: 1 and 4
+(and 3's first part) in level 1, 3, 5, 6 (and 2's first part) in level 2,
+2, 8 and 7 in level 3, RAIDEN in level 4. Levels 1 and 2 have no capsule to
+spare; a missed one shifts the rest (a lower ship then only gets parts once
+the higher ones of its masks are complete).
+
 **Assembling.** Fire 2 (`Ship1_SelectOrAssemble`) opens the ship window with
 the first complete ship selected (left/right move the cursor); fire 2 again
 closes it and, if the selected set is complete and the energy suffices

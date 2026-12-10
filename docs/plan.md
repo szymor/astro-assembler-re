@@ -34,12 +34,10 @@ Ground rules:
       command and callback interface
 - [x] Module map in [`docs/modules.md`](modules.md); names in `re/symbols.tsv`
 
-Open questions carried forward:
-
-- Target tick rate (speed follows the display refresh rate)
-- Does the core really write to its own code (code range made RWX)?
-- Is FLAC NN = CD track NN+1? Check against the `0xF3` script opcode uses
-- `MCI_PLAY` without an end position: music runs on into the next tracks
+Questions carried forward, all since answered: the tick rate (60 Hz, see
+"Other tasks"), the self-modifying code (~35 patched immediates, see the
+survey below), FLAC NN = CD track NN+1 (phase 2), and the music running on
+into the next tracks (reproduced, port.md, "Audio").
 
 ## Phase 2 — Data formats (in progress, see [formats.md](formats.md))
 
@@ -53,6 +51,10 @@ Open questions carried forward:
 - [ ] Sprite descriptor tables (sizes, hotspots), collision masks
 - [ ] Non-sprite regions of the level files, GAME.DAT animation directories
 - [ ] `Menu.dat` format
+
+The three open items no longer block anything: the DATs ship byte-identical
+(below), so each format is worked out when the code reading it is rewritten
+(stage C), not as a task of its own.
 - [x] WAV resources → sound ids, voices and sets (`sounds.json`)
 - [x] Packaging script `tools/package_assets.py`: CD image + FLACs →
       standalone `assets/` directory (verified: DATs identical, PNGs
@@ -92,6 +94,24 @@ Three stages; the first two are done, the third is the way to plain C.
 
 ### Stage C tasks
 
+Where it stands (2026-12-10, default build): 216 functions hand-written (79
+game-state entries, 136 register-exact from stage B, 1 unchecked), 104
+generated functions dropped by the linker, 952 generated functions still
+linked (~1.86 MB of generated C; ~0.47 MB of it the unreachable 16/24/32 bpp
+blitters).
+
+Order from here:
+
+1. The player's last item: the shots against the enemies
+2. Unreachable code, starting with the blitters (a quarter of what is left)
+3. The shared register-level helpers, as a library
+4. The frame loop
+5. Coverage: two-player playthroughs and the other missing recordings,
+   before the bosses and the script
+6. Enemy collision and spawning together with the level script, then the
+   rest of the subsystems; milestone: all gameplay in C
+7. Embedded data, C structs, the build without the recompiler
+
 - [x] **Game-state check mode** in the differential harness (`HAND_STATE`):
       memory only (no registers or flags) after a subsystem call, scratch and
       the stack excluded; the registers and flags are poisoned afterwards, so a
@@ -102,11 +122,31 @@ Three stages; the first two are done, the third is the way to plain C.
       a reading aid) and the poisoning (the test); each subsystem is audited
       when it is rewritten (where a register is used, it becomes the
       subsystem's return value)
+- [ ] **Unreachable code**: functions that cannot run in the port are not
+      rewritten; each is confirmed unreachable and listed with the reason.
+      First the 16/24/32 bpp blitters (`Core_Cmd10`..`Core_Cmd21`, ~0.47 MB
+      of generated C), kept in the default build only because their
+      addresses are in the command table; then their set-up, the DOS VGA
+      palette path, the debug routine `0x40b866`, ... How their table
+      entries are stubbed is agreed on before it is done
+- [ ] **Shared register-level helpers**, as a library like the renderer:
+      what the rewritten subsystems still call through `core_call` because
+      callers all over the core use their registers. The 3D transforms and
+      vector helpers (`Math_RotateVertices`, the angle helpers,
+      `Core_NormaliseVectors`, `Core_SortDescending`), sounds and music, the
+      timer pairs, the free slots, the record copy, the target and distance
+      (`0x4422d6`, `0x41b494`), the bullet spawner `0x41b563`, the enemies'
+      death and hit routines. Most of them are stage B's register-exact
+      functions; each gets a plain C core that the rewritten subsystems call
+      directly, and keeps a register-level entry only while generated
+      callers remain
 - [ ] **Frame loop in C**: the level's per-frame loop (`Core_RunLevel`)
       rewritten, still calling the generated per-frame steps
-- [ ] **Subsystems**, roughly in this order (each: rewrite, game-state check
-      on all recordings, delete its entries from `replaced.h` and its
-      generated functions from the default build):
+- [ ] **Subsystems**, roughly in this order. Each: rewrite, game-state check
+      on all recordings plus the fuzz check, and remove the register-exact
+      functions it supersedes. Its own entries stay in `replaced.h` (as
+      `HAND_STATE`) while generated code calls them; its generated
+      functions leave the default build through the linker
   - [x] Background and scrolling, from `Level_ScrollAndDraw` (`0x41cf84`):
         the first one, to prove the approach. 14 generated functions (2 853
         instructions) plus 13 already hand-written; `Script_Run` is the one
@@ -216,20 +256,24 @@ Three stages; the first two are done, the third is the way to plain C.
           and bosses' hit routines stay register-level
     - [ ] The shots against the enemies (`0x413f32`, `0x4140b8`), which
           also call the player's hit
+  - [ ] Level script interpreter (`Script_Run`, the largest generated
+        function left) and the wave spawner, together with the enemies'
+        spawning above
   - [ ] Bosses of levels 1-6
   - [ ] Capsules, ship parts, items and other pickups
-  - [ ] Level script interpreter (`Script_Run`) and the wave spawner
   - [ ] HUD, score, lives, hall of fame
+  - [ ] **Milestone: all gameplay in C** (menus and set-up still generated)
   - [ ] Commands outside gameplay: logos, title, menu and options, ending
   - [ ] Start-up and per-level set-up commands
-- [ ] **Coverage**: more recordings, since a check only covers what is played:
-      two-player playthroughs, the menus and every option, all control
-      layouts (four keyboard sets, joysticks), difficulty settings, rare
-      situations (the bot can produce many of these)
-- [ ] **Unreachable code**: functions that cannot run in the port are not
-      rewritten; each is confirmed unreachable and listed with the reason
-      (the 16/24/32 bpp blitters and their set-up, the DOS VGA palette path,
-      the debug routine `0x40b866`, ...)
+- [ ] **Coverage**: more recordings, since a check only covers what is played,
+      and the comparison ends with the generated code. Done: the special
+      ships 1-8 (astro-bot's ship goals, two long recordings; until then no
+      recording flew ships 1-8, so their weapons were checked only by the
+      fuzz check). Before the bosses and the script: two-player playthroughs (player 2's copies are covered
+      only by the fuzz check and one two-player replay so far), then the
+      menus and every option, all control layouts (four keyboard sets,
+      joysticks), difficulty settings, rare situations (the bot can produce
+      many of these)
 - [ ] **Embedded data**: jump tables and the constants the game patches into
       its own code become C tables and variables, so the code image
       (`ASTRO_TEXT.BIN`) is no longer needed
@@ -324,7 +368,7 @@ Options then:
       entry is a test (`replay-full-bot-full-game`)
 - [x] The final boss: only RAIDEN's mega bomb hurts it (modules.md, "Game
       logic: special ships and bosses")
-- [ ] Two-player playthroughs
+- [ ] Two-player playthroughs (tracked under phase 3, "Coverage")
 - [x] Side-by-side runs against Wine: menus and attract mode identical (RGB565),
       level 1 gameplay the same frame sequence (see port.md, "Checking against
       the original"); timing not comparable (unpaced under Wine)

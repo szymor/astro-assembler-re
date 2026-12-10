@@ -182,7 +182,7 @@ if(ASTRO_HEADLESS)
 endif()
 
 if(ASTRO_BOT AND UNIX)
-    astro_frontend(astro-bot src/frontend/bot.c)
+    astro_frontend(astro-bot "src/frontend/bot.c;src/frontend/bot_goals.c")
 endif()
 
 # Packaging (tools/make_package.py): on Windows the game is a GUI program (no

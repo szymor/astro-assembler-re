@@ -21,6 +21,12 @@
  * it back with ASTRO_KEYS_FILE (it soon exceeds the 128 KiB a single
  * environment string may have).
  *
+ * What a playthrough is for is its goal (bot_goals.c): ASTRO_BOT_GOAL=full
+ * (the default) plays the whole game with RAIDEN for the final boss;
+ * ASTRO_BOT_GOAL=ships (or ships:<n>[,<n>...]) collects and flies special
+ * ships one after another, for test coverage of their weapons.
+ *
+ *   ASTRO_BOT_GOAL=<goal>    full, ships or ships:<n>[,<n>...] (see above)
  *   ASTRO_BOT_OUT=<file>     the key script (written at each level and at the end)
  *   ASTRO_BOT_LEVEL=<n>      stop after level n (default 6: play to the ending)
  *   ASTRO_BOT_FRAMES=<n>     stop at this frame (default: no limit)
@@ -44,19 +50,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "../astro.h"
-
-#define VA_LIVES   0x47004fu
-#define VA_INGAME  0x46ffe4u
-#define VA_SCORE   0x470050u
-#define VA_BOSS    0x4a9774u   /* final boss health (level 6 dome; only RAIDEN's mega bomb hurts it) */
-#define VA_BOSS_SHIELD 0x4b1f94u
-#define VA_PARTS   0x47008cu   /* special-ship parts, 3 bits per ship; RAIDEN = bits 24-26 */
-#define VA_COMPLETE 0x470090u  /* sets completed (kept after assembling) */
-#define VA_ENERGY  0x47004eu
-#define VA_SHIP    0x4700f2u   /* 0 main ship, 9 RAIDEN */
-#define VA_WINDOW  0x470089u   /* ship window open */
-#define VA_RESPAWN 0x4700a4u   /* respawn invulnerability: fire 2 is ignored */
+#include "bot.h"
 
 #define MAX_HORIZON 32
 #define MAX_CP      64
@@ -79,6 +73,7 @@ static int g_target_level = 6;
 static unsigned long g_frame_limit, g_from;
 static const char *g_out;
 static uint64_t g_rng = 0x9e3779b97f4a7c15ull;
+static const bot_goal *g_goal;
 
 static enum { MAIN, ROLLOUT } g_mode = MAIN;
 static uint8_t g_action;                       /* held now */
@@ -96,9 +91,6 @@ static unsigned long g_start_impacts;
 /* Hits: plays of Impacto01-04 (sound ids 28-31). Hits on bosses give no score
  * until the boss dies, so the search needs them to aim at all. */
 #define IMPACT_WEIGHT 150.0
-#define RAIDEN_PART_WEIGHT 3e8      /* less than a ship (1e9), more than any score */
-#define OTHER_PART_WEIGHT 2e8
-#define ENERGY_WEIGHT 2000.0        /* RAIDEN needs 24 */
 static unsigned long impacts(void)
 {
     return sound_play_count[28] + sound_play_count[29] + sound_play_count[30] + sound_play_count[31];
@@ -128,28 +120,6 @@ static uint64_t rnd(void)
 static int lives(void) { return mem[VA_LIVES]; }
 static int ingame(void) { return (int)rd32(VA_INGAME); }
 static uint32_t score(void) { return rd32(VA_SCORE); }
-
-static int popcount(uint32_t x) { int n = 0; while (x) { n += x & 1; x >>= 1; } return n; }
-
-/* RAIDEN (special ship 9) is the only way to hurt the final boss: its mega
- * bomb. Progress towards it: parts collected (3 once completed; assembling
- * uses the parts up but the completed set stays recorded). Any other ship's
- * part blocks it: capsules offer the next part of a started set first, and a
- * new set wipes the others. */
-static int raiden_parts(void)
-{
-    if ((rd32(VA_COMPLETE) >> 24 & 7) == 7) return 3;
-    return popcount(rd32(VA_PARTS) >> 24 & 7);
-}
-static int other_parts(void) { return popcount(rd32(VA_PARTS) & 0x00ffffffu); }
-
-/* Assembling RAIDEN can work now: the dome is alive and can be hit. */
-static bool raiden_ready(void)
-{
-    return shell_current_level == 6 && (int32_t)rd32(VA_BOSS) > 0 && MEM_RD(VA_BOSS_SHIELD, 2) == 0 &&
-           (rd32(VA_PARTS) >> 24 & 7) == 7 && mem[VA_ENERGY] >= 24 && mem[VA_SHIP] == 0 &&
-           mem[VA_WINDOW] == 0 && MEM_RD(VA_RESPAWN, 2) == 0;
-}
 
 static uint8_t random_action(uint8_t prev)
 {
@@ -267,10 +237,9 @@ static void finish(const char *why, int status)
 static double fitness(bool dead, unsigned long survived)
 {
     if (dead) return -1e15 + (double)survived * 1e6 + score();
+    /* all terms are whole numbers below 2^53: the sum is exact in any order */
     return (double)shell_current_level * 1e12 + (double)lives() * 1e9 + score() +
-           IMPACT_WEIGHT * (double)(impacts() - g_start_impacts) +
-           RAIDEN_PART_WEIGHT * raiden_parts() - OTHER_PART_WEIGHT * other_parts() +
-           ENERGY_WEIGHT * mem[VA_ENERGY];
+           IMPACT_WEIGHT * (double)(impacts() - g_start_impacts) + g_goal->value();
 }
 
 static void report(bool dead)
@@ -303,14 +272,14 @@ static bool run_rollouts(unsigned long f, uint8_t best[MAX_HORIZON], double *bes
     int n = g_rollouts * (1 + g_escalation);
     if (n > 256) n = 256;
     static uint8_t plans[256][MAX_HORIZON];
-    const bool ready = raiden_ready();
+    const bool ready = g_goal->assemble_ready();
     for (int i = 0; i < n; i++) {
         uint8_t prev = g_action;
         for (int s = 0; s < g_horizon; s++) {
             if (i == 0) plans[i][s] = s + 1 < g_horizon ? g_warm[s + 1] : random_action(g_warm[s]);
             else if (i == 1) plans[i][s] = g_action;
             else plans[i][s] = prev = random_action(prev);
-            /* assembling RAIDEN: first segment of a quarter of the plans */
+            /* assembling (when the goal offers it): first segment of a quarter of the plans */
             if (ready && s == 0 && i >= 2 && i % 4 == 0) plans[i][s] = prev = (uint8_t)((plans[i][s] & 0x0f) | A_ASSEMBLE | 0x10);
         }
     }
@@ -448,9 +417,11 @@ static void progress(unsigned long f)
     if (f - last < 1200) return;
     last = f;
     write_script(f);
-    fprintf(stderr, "bot: frame %lu level %d score %u lives %d energy %d raiden %d other %d boss %d hits %lu | %lu rollouts, %lu backtracks, %lu deaths, %lds\n",
-            f, shell_current_level, score(), lives(), mem[VA_ENERGY], raiden_parts(), other_parts(), (int)rd32(VA_BOSS),
-            impacts(), g_stat_rollouts, g_stat_backtracks, g_stat_deaths, (long)(time(NULL) - g_t0));
+    char goal[160];
+    g_goal->describe(goal, sizeof goal);
+    fprintf(stderr, "bot: frame %lu level %d score %u lives %d %s hits %lu | %lu rollouts, %lu backtracks, %lu deaths, %lds\n",
+            f, shell_current_level, score(), lives(), goal, impacts(), g_stat_rollouts, g_stat_backtracks,
+            g_stat_deaths, (long)(time(NULL) - g_t0));
 }
 
 static void main_frame(unsigned long f)
@@ -564,6 +535,11 @@ bool plat_init(const char *title)
     g_frame_limit = (unsigned long)env_int("ASTRO_BOT_FRAMES", 0, 0, 0x7fffffff);
     g_from = (unsigned long)env_int("ASTRO_BOT_FROM", 0, 0, 0x7fffffff);
     g_out = getenv("ASTRO_BOT_OUT");
+    g_goal = bot_goal_select(getenv("ASTRO_BOT_GOAL"));
+    if (!g_goal) {
+        astro_log("astro-bot: unknown ASTRO_BOT_GOAL \"%s\" (full, ships or ships:<n>[,<n>...])", getenv("ASTRO_BOT_GOAL"));
+        return false;
+    }
     const char *seed = getenv("ASTRO_BOT_SEED");
     if (seed) g_rng = strtoull(seed, NULL, 0) | 1;
     if (getenv("ASTRO_RECORD") || getenv("ASTRO_REPLAY")) {
@@ -586,6 +562,7 @@ void plat_error(const char *message) { astro_log("%s", message); }
 void plat_present(const uint32_t *xrgb, int w, int h)
 {
     unsigned long f = video_frame_count();
+    if (g_goal->frame) g_goal->frame();
     if (g_mode == ROLLOUT) rollout_frame(f);
     else main_frame(f);
 }
