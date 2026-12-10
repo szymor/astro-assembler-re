@@ -12,6 +12,7 @@
  * (0x41c033), which returns its slot in EBP.
  */
 #include "core.h"
+#include "render.h"
 
 #define G_LOOP_LEFT     0x46ffa4u   /* word: records still to step */
 #define G_SLOTS_USED    0x4accceu   /* word: the 200-slot list's live entries */
@@ -506,6 +507,183 @@ HAND_FN(4183ee)
     core_call(f_41b026, 0x418420u);
     if (rd32(G_PLAYER_MASK) & 1) weapon(0);
     if (rd32(G_PLAYER_MASK) & 2) weapon(1);
+    entry_regs_restore(&saved);
+    x86_ret();
+}
+
+/* ---- the beams drawn (Player_DrawBeams, 0x41897e) --------------------------------- */
+
+#define G_BEAMS_PLAYED  0x4b0e20u   /* dword: G_BEAMS_FIRED when the music last followed it */
+#define G_BEAM_COLOURS  0x4b0e24u   /* dwords: the charging disc's colours by gauge / 2 */
+#define G_BEAM_FIRING   0x4b0e50u   /* dwords: the frames drawn as it starts (gauge 0x16..0x1b), */
+#define G_BEAM_LOOP     0x4b0e68u   /* while it fires (by gauge / 4, six in turn) */
+#define G_BEAM_FADE     0x4b0e80u   /* and as it ends (gauge 0xc1..0xcc) */
+#define G_DISC_SCALE    0x46ff5cu
+#define G_DISC_COLOURS  0x46ff74u
+#define G_DISC_X        0x46ff78u
+
+/* A beam frame (0x418cb7..0x41919a, by the tables above): from the ship's
+ * position (EDX, EBX: x and y halved), a head sprite at an offset, then a
+ * column of `count` pieces going up from its top, a cap above them, and a
+ * sound cue. Sprites are arena offsets. */
+typedef struct {
+    int8_t dx, dy;
+    uint8_t w, h;
+    uint32_t head;
+    int8_t cdx;
+    uint8_t cw, ch, count;
+    uint32_t column;
+    uint8_t cap_h;
+    uint32_t cap, cue_ret;
+} beam_frame;
+
+static void beam_frame_draw(const beam_frame *f)
+{
+    const uint32_t arena = rd32(G_ARENA_BASE);
+    const uint32_t x = EDX + (uint32_t)(int32_t)f->dx;
+    uint32_t y = EBX + (uint32_t)(int32_t)f->dy;
+    sprite_draw(f->head + arena, (uint16_t)x, (uint16_t)y, f->w, f->h);
+    if (f->count) {
+        const uint32_t cx = x + (uint32_t)(int32_t)f->cdx;
+        for (unsigned i = 0; i < f->count; i++) {                 /* 0x418ca0 */
+            y -= f->ch;
+            sprite_draw(f->column + arena, (uint16_t)cx, (uint16_t)y, f->cw, f->ch);
+        }
+        if (f->cap_h) {
+            y -= f->cap_h;
+            sprite_draw(f->cap + arena, (uint16_t)cx, (uint16_t)y, f->cw, f->cap_h);
+        }
+    }
+    if (f->cue_ret) {
+        const uint32_t ecx = ECX;
+        WR_REG(R_EBX, 4, 0x4bc67du);
+        WR_REG(R_ECX, 4, 0);
+        core_call(f_4137f4, f->cue_ret);
+        WR_REG(R_ECX, 4, ecx);
+    }
+}
+
+#define BEAM_FRAME(addr, ...)                                               \
+    HAND_FN(addr)                                                           \
+    {                                                                       \
+        static const beam_frame k = {__VA_ARGS__};                          \
+        const entry_regs saved = entry_regs_save();                         \
+        beam_frame_draw(&k);                                                \
+        entry_regs_restore(&saved);                                         \
+        x86_ret();                                                          \
+    }
+
+/*         addr    dx     dy     w     h     head      cdx  cw    ch    n     column    cap_h cap       cue */
+BEAM_FRAME(418cb7, -0x1f, -0x4a, 0x5f, 0x70, 0x1e096a, 0, 0,    0,    0,    0,        0,    0,        0)
+BEAM_FRAME(418cd8, -0x1a, -0x58, 0x55, 0x7d, 0x1e2ab8, 0, 0,    0,    0,    0,        0,    0,        0)
+BEAM_FRAME(418cf9, -0x17, -0x28, 0x4f, 0x4d, 0x1e56be, 8, 0x3f, 0x09, 3,    0x1e5451, 0x22, 0x1e4cf5, 0)
+BEAM_FRAME(418d57, -0x15, -0x25, 0x4b, 0x4a, 0x1e75c0, 7, 0x3d, 0x09, 5,    0x1e7365, 0x24, 0x1e6bc7, 0)
+BEAM_FRAME(418db5, -0x13, -0x1e, 0x47, 0x43, 0x1e91ab, 6, 0x3b, 0x09, 9,    0x1e8f62, 0x21, 0x1e88cf, 0)
+BEAM_FRAME(418e13, -0x12, -0x1f, 0x45, 0x44, 0x1ea41f, 6, 0x39, 0x09, 0x16, 0x1ea1e8, 0,    0,        0)
+BEAM_FRAME(418e5a, -0x11, -0x19, 0x43, 0x3e, 0x1ec486, 6, 0x37, 0x17, 8,    0x1eb415, 0,    0,        0x418eb0)
+BEAM_FRAME(418eb2, -0x10, -0x19, 0x41, 0x3e, 0x1ed296, 5, 0x37, 0x17, 8,    0x1eb990, 0,    0,        0)
+BEAM_FRAME(418ef9, -0x11, -0x19, 0x43, 0x3e, 0x1ee04c, 6, 0x37, 0x17, 8,    0x1ebf0b, 0,    0,        0x418f4f)
+BEAM_FRAME(418f51, -0x10, -0x19, 0x41, 0x3e, 0x1eee5c, 5, 0x37, 0x17, 8,    0x1eb415, 0,    0,        0)
+BEAM_FRAME(418f98, -0x11, -0x19, 0x43, 0x3e, 0x1efc12, 6, 0x37, 0x17, 8,    0x1eb990, 0,    0,        0x418fee)
+BEAM_FRAME(418ff0, -0x10, -0x19, 0x41, 0x3e, 0x1f0a22, 5, 0x37, 0x17, 8,    0x1ebf0b, 0,    0,        0)
+BEAM_FRAME(419037, -0x0d, -0x17, 0x3b, 0x3b, 0x1f19c7, 5, 0x31, 0x09, 0x16, 0x1f17d8, 0,    0,        0)
+BEAM_FRAME(41907e, -0x0a, -0x13, 0x34, 0x36, 0x1f2767, 5, 0x2a, 0x09, 0x16, 0x1f25b7, 0,    0,        0)
+BEAM_FRAME(4190c5, -0x07, -0x11, 0x2e, 0x34, 0x1f329d, 5, 0x24, 0x09, 0x16, 0x1f3123, 0,    0,        0)
+BEAM_FRAME(41910c, -0x03, -0x10, 0x26, 0x32, 0x1f3c3b, 5, 0x1c, 0x09, 0x16, 0x1f3b09, 0,    0,        0)
+BEAM_FRAME(419153, 0x01,  -0x0b, 0x1e, 0x2d, 0x1f442d, 4, 0x16, 0x09, 0x16, 0x1f4331, 0,    0,        0)
+BEAM_FRAME(41919a, 0x02,  -0x09, 0x1c, 0x2b, 0x1f4a2d, 6, 0x10, 0x09, 0x16, 0x1f4967, 0,    0,        0)
+
+/* A beam frame from its table, at player p's ship (0x418af5 / 0x418c6b). */
+static void beam_call(unsigned p, uint32_t entry, uint32_t ret)
+{
+    const uint32_t frame = rd32(entry);
+    wr32(G_HANDLER, frame);
+    WR_REG(R_ESI, 4, G_HANDLER);
+    WR_REG(R_EAX, 4, frame);
+    WR_REG(R_EDX, 4, (uint32_t)((int32_t)(int16_t)rd16(player_field(p, P1_X)) >> 1));
+    WR_REG(R_EBX, 4, (uint32_t)((int32_t)(int16_t)rd16(player_field(p, P1_Y)) >> 1));
+    core_callind(frame, ret);
+}
+
+/* 0x418b08 / 0x418c7e: a firing beam uses an energy point every 0x8c frames. */
+static void beam_drain(unsigned p)
+{
+    const uint32_t d = G_GAUGES + 0xc * p + 8;
+    wr32(d, rd32(d) - 1);
+    if ((int32_t)rd32(d) > 0) return;
+    wr32(d, 0x8c);
+    const uint32_t energy = player_field(p, P1_ENERGY);
+    if (rd8(energy)) wr8(energy, (uint8_t)(rd8(energy) - 1));
+}
+
+/* 0x4189b4 / 0x418b2a: player p's beam by its gauge: charging (to 0x14, a
+ * sound at 0x14), a disc growing on the ship (every other frame); then the
+ * beam's frames starting, firing (every other pair of frames) and fading;
+ * past 0xcc it is over: a beam less, the gauge back to its start. */
+static void beam_draw(unsigned p)
+{
+    const uint32_t g = G_GAUGES + 0xc * p, gauge = rd32(g);
+    const uint32_t base = p ? 0x418b2au : 0x4189b4u;          /* the copies are 0x176 apart */
+    if (!gauge) return;
+    if (gauge <= 0x14) {
+        if (gauge == 0x14) {
+            const uint32_t ecx = ECX;
+            WR_REG(R_EBX, 4, 0x4bc646u);
+            WR_REG(R_ECX, 4, 0);
+            core_call(f_4137f4, base + 0x21);
+            WR_REG(R_ECX, 4, ecx);
+        }
+        wr32(g + 4, rd32(g + 4) + 0x200);
+        if (gauge & 1) return;
+        wr32(G_DISC_COLOURS, rd32(G_BEAM_COLOURS + (gauge >> 1) * 4));
+        const int32_t size = (int32_t)rd32(g + 4);
+        const uint32_t r = (uint32_t)((int32_t)((uint32_t)size * 0xd5 + 0x8000) >> 16);
+        wr32(G_DISC_SCALE, (uint32_t)((int32_t)((uint32_t)size + 0x80) >> 8));
+        wr32(G_DISC_X, (uint32_t)(((int32_t)(int16_t)rd16(player_field(p, P1_X)) >> 1) + 0x10));
+        render_disc(r, (uint32_t)(((int32_t)(int16_t)rd16(player_field(p, P1_Y)) >> 1) + 2));
+        return;
+    }
+    if (gauge == 0x15) return;
+    if (gauge <= 0x1b) {
+        beam_call(p, (gauge - 0x16) * 4 + G_BEAM_FIRING, base + 0xad);
+        beam_drain(p);
+        return;
+    }
+    if (gauge <= 0xc0) {
+        const uint32_t e = gauge - 0x1c;
+        if (!(e & 2)) beam_call(p, ((e >> 2) % 6) * 4 + G_BEAM_LOOP, base + 0xe8);
+        beam_drain(p);
+        return;
+    }
+    if (gauge <= 0xcc) {
+        const uint32_t e = gauge - 0xc1;
+        if (e & 1) beam_call(p, (e >> 1) * 4 + G_BEAM_FADE, base + 0x11b);
+        return;
+    }
+    wr32(G_BEAMS_FIRED, rd32(G_BEAMS_FIRED) - 1);
+    wr32(g, 0);
+    wr32(g + 4, 0x400);
+    wr32(g + 8, 0x8c);
+}
+
+/* Player_DrawBeams (0x41897e): both players' beams (player 2's first); the
+ * music follows the beams firing at full charge (0x4473a3 while any, back
+ * to track 9 when none). */
+HAND_FN(41897e)
+{
+    const entry_regs saved = entry_regs_save();
+    beam_draw(1);
+    beam_draw(0);
+    const uint32_t fired = rd32(G_BEAMS_FIRED);
+    if (fired != rd32(G_BEAMS_PLAYED)) {
+        wr32(G_BEAMS_PLAYED, fired);
+        if ((int32_t)(fired - 1) >= 0) {
+            core_call(f_4473a3, 0x4189a2u);
+        } else {
+            wr32(0x556aecu, 9);
+            core_call(f_4470f4, 0x4189b3u);
+        }
+    }
     entry_regs_restore(&saved);
     x86_ret();
 }

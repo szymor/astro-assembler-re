@@ -207,7 +207,15 @@ Three stages; the first two are done, the third is the way to plain C.
           `0x4b0894`): both players' guns, special ship weapons, missiles,
           charge shot, satellites and RAIDEN's bomb. Sounds stay
           register-level
-    - [ ] Drawing (`0x41897e`), hits and the contact checks
+    - [x] Drawing (`Player_DrawBeams`, `0x41897e`): ship 8's beams and
+          their 18 frames
+    - [x] Contacts and hits (`contacts.c`): `Player1_Contacts` /
+          `Player2_Contacts` (`0x4328ef`, `0x432974`) with the pickups,
+          the floating part, the contact scan (`0x4329f9`) and the
+          player's hit and explosion (`0x433bd3`, `0x433d4d`). The enemies'
+          and bosses' hit routines stay register-level
+    - [ ] The shots against the enemies (`0x413f32`, `0x4140b8`), which
+          also call the player's hit
   - [ ] Bosses of levels 1-6
   - [ ] Capsules, ship parts, items and other pickups
   - [ ] Level script interpreter (`Script_Run`) and the wave spawner
