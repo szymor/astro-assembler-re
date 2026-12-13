@@ -269,11 +269,14 @@ Order from here:
       and the comparison ends with the generated code. Done: the special
       ships 1-8 (astro-bot's ship goals, two long recordings; until then no
       recording flew ships 1-8, so their weapons were checked only by the
-      fuzz check). Before the bosses and the script: two-player playthroughs (player 2's copies are covered
-      only by the fuzz check and one two-player replay so far), then the
-      menus and every option, all control layouts (four keyboard sets,
-      joysticks), difficulty settings, rare situations (the bot can produce
-      many of these)
+      fuzz check); every options screen, the keyboard schemes and a key
+      redefinition, the title's attract cycle (`replay-menus`). Before the
+      bosses and the script: two-player playthroughs (player 2's copies are
+      covered only by the fuzz check and two short two-player games so far),
+      the joystick schemes (their readers `0x416c81`, `0x416ca5`, `0x416cc9`
+      need a recording with a joystick, made in the SDL3 frontend),
+      difficulty settings in full games, rare situations (the bot can
+      produce many of these)
 - [ ] **Embedded data**: jump tables and the constants the game patches into
       its own code become C tables and variables, so the code image
       (`ASTRO_TEXT.BIN`) is no longer needed

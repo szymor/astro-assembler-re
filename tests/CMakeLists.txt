@@ -40,6 +40,11 @@ astro_regression(replay-level1-gamepad REPLAY level1-gamepad-sdl3.rec)
 astro_regression(replay-hall-of-fame REPLAY hall-of-fame.rec)
 astro_regression(replay-two-players REPLAY two-players.rec)
 
+# Every options screen (both players' control schemes, a key redefinition,
+# display, sound, difficulty), the title's attract cycle, then a short
+# two-player game on the changed controls, abandoned, and quitting.
+astro_regression(replay-menus REPLAY menus.rec)
+
 # Each later level started directly (ASTRO_LEVEL in the recording), and the ending.
 foreach(n 2 3 4 5 6)
     astro_regression(replay-level${n}-start REPLAY level${n}-start.rec)
