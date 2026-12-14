@@ -94,15 +94,16 @@ Three stages; the first two are done, the third is the way to plain C.
 
 ### Stage C tasks
 
-Where it stands (2026-12-10, default build): 216 functions hand-written (79
-game-state entries, 136 register-exact from stage B, 1 unchecked), 104
-generated functions dropped by the linker, 952 generated functions still
-linked (~1.86 MB of generated C; ~0.47 MB of it the unreachable 16/24/32 bpp
-blitters).
+Where it stands (2026-12-14, default build): 217 functions hand-written (80
+game-state entries, 136 register-exact from stage B, 1 unchecked), 11
+unreachable ones stubbed (`re/unreachable.tsv`), 108 generated functions
+dropped by the linker, 936 generated functions still linked (~1.4 MB of
+compiled code; the 11 stubbed ones were ~0.48 MB of it before).
 
 Order from here:
 
-1. Unreachable code, starting with the blitters (a quarter of what is left)
+1. Unreachable code: the blitters are done; their set-up, the DOS VGA
+   palette path, the debug routine `0x40b866`, ...
 2. The shared register-level helpers, as a library
 3. The frame loop
 4. Coverage: the joystick schemes and the other missing recordings,
@@ -122,12 +123,19 @@ Order from here:
       when it is rewritten (where a register is used, it becomes the
       subsystem's return value)
 - [ ] **Unreachable code**: functions that cannot run in the port are not
-      rewritten; each is confirmed unreachable and listed with the reason.
-      First the 16/24/32 bpp blitters (`Core_Cmd10`..`Core_Cmd21`, ~0.47 MB
-      of generated C), kept in the default build only because their
-      addresses are in the command table; then their set-up, the DOS VGA
-      palette path, the debug routine `0x40b866`, ... How their table
-      entries are stubbed is agreed on before it is done
+      rewritten; each is confirmed unreachable and listed with the reason in
+      `re/unreachable.tsv`. The recompiler (`--unreachable`) generates each
+      listed function as a stub that aborts (`rt_unreachable`), so its row in
+      the function table stays and any test that reaches it fails; the
+      functions only it called leave the default build through the linker
+      (recompiler.md, "Unreachable functions")
+  - [x] The core commands the port never issues: the 16/24/32 bpp blitters
+        and Direct3D texture uploads (commands 10-12, 16-21), the 16 bpp
+        set-up (13) and the 8 bpp palette upload (14). Their addresses are
+        stored only in the command table, and only the shell, which the port
+        replaces, writes the command index. ~0.48 MB of compiled code
+  - [ ] Their set-up, the DOS VGA palette path, the debug routine
+        `0x40b866`, ...
 - [ ] **Shared register-level helpers**, as a library like the renderer:
       what the rewritten subsystems still call through `core_call` because
       callers all over the core use their registers. The 3D transforms and

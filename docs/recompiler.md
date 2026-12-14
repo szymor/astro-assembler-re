@@ -138,6 +138,14 @@ build, fuzz check, coverage and profiling builds) carries over.
   data table, and the players' movement, ship drawing, weapons, fire
   handlers, beams and contacts). On 64-bit Windows the generated code is compiled without
   unwind tables, whose entries would otherwise keep every function.
+- **Unreachable functions**: functions that cannot run in the port are
+  listed in `re/unreachable.tsv` (address, name, and why: e.g. a core command
+  the port never issues, whose handler's address is stored only in the
+  command table). `recomp.py --unreachable` generates each as
+  `f_<hex>(void) { rt_unreachable(0x<hex>u); }`, which aborts with the
+  address: the table row stays valid, any test that reaches the function
+  fails, and the functions only it called leave the default build through
+  the linker. A function cannot be both replaced and unreachable.
 - **What it must do**: leave exactly what the original instructions left:
   registers (including the halves it does not use), the flags of the last
   flag-setting instruction (in p-code semantics: additions do not set AF),

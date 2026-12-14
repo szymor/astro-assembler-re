@@ -92,7 +92,7 @@ From direct calls only (`re/scripts/core_callgraph.py`):
 | Menu (cmd 9) | 63 funcs, 10 KB | Draws straight into the 640×480 primary surface |
 | Ending (cmd 15) | 20 funcs, 3.4 KB | 640×480, plays CD track 16 |
 | Post-mode init (cmd 22) | 18 funcs, 2.3 KB | 640×480 |
-| Blitters (cmds 10–21) | 1 func each, ~5 KB | Unrolled pixel-format conversion |
+| Blitters (cmds 10–21) | 1 func each, ~5 KB | Unrolled pixel-format conversion; never run in the port (`re/unreachable.tsv`) |
 
 705 of 1241 core functions are reachable through direct calls. The rest are
 reached through the ~450 code pointers stored in `.data`, most likely entity

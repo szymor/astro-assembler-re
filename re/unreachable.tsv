@@ -1,0 +1,24 @@
+# Core functions that cannot run in the port. The recompiler generates each as a
+# stub that aborts (re/recomp/recomp.py --unreachable), keeping its row in the
+# function table; the linker then drops the functions only these called.
+# Columns: address, name (re/symbols.tsv), why it cannot run. Each is reached
+# only as stated; the stub makes every test fail if that ever stops holding.
+#
+# Core commands the port never issues. Their handlers' addresses are stored
+# only in the command table (0x408c59 + 4 * command); the command index
+# 0x556ae4 is read in the core only by Core_Dispatch, and written only by the
+# shell, which the port replaces (core_command in src/shell.c issues 0-7, 9,
+# 15 and 22). The port always presents the 8 bpp frame through its platform
+# layer, so the 16/24/32 bpp conversions, the Direct3D texture uploads and
+# the 8 bpp palette upload of the original shell never run.
+40b8d5	Core_Cmd10_Blit16	command 10 (16 bpp surface) is never issued
+40cd0f	Core_Cmd11_Blit16TexA	command 11 (16 bpp Direct3D texture A) is never issued
+40dd09	Core_Cmd12_Blit16TexB	command 12 (16 bpp Direct3D texture B) is never issued
+408fd2	Core_Cmd13_Init16bpp_q	command 13 (set-up after entering a 16 bpp game mode) is never issued
+413797	Core_Cmd14_Present8	command 14 (palette upload in 8 bpp modes) is never issued: the platform layer presents the frame
+41103c	Core_Cmd16_Blit32	command 16 (32 bpp surface) is never issued
+412249	Core_Cmd17_Blit32TexA	command 17 (32 bpp Direct3D texture A) is never issued
+41308d	Core_Cmd18_Blit32TexB	command 18 (32 bpp Direct3D texture B) is never issued
+40e24d	Core_Cmd19_Blit24	command 19 (24 bpp surface) is never issued
+40f8ba	Core_Cmd20_Blit24TexA	command 20 (24 bpp Direct3D texture A) is never issued
+410a70	Core_Cmd21_Blit24TexB	command 21 (24 bpp Direct3D texture B) is never issued

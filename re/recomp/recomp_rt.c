@@ -78,6 +78,14 @@ void rt_jumpind(uint32_t target)
     abort();
 }
 
+/* A function that cannot run in the port (re/unreachable.tsv) was reached:
+ * the reason given there no longer holds. */
+_Noreturn void rt_unreachable(uint32_t addr)
+{
+    fprintf(stderr, "recomp: function %08x is listed as unreachable (re/unreachable.tsv) but was called\n", addr);
+    abort();
+}
+
 void rt_callother(unsigned kind, uint32_t at, ...)
 {
     fprintf(stderr, "recomp: special instruction (CALLOTHER %#x) at %08x\n", kind, at);

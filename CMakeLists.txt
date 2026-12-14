@@ -48,10 +48,12 @@ if(EXISTS "${ASTRO_PCODE}" AND EXISTS "${ASTRO_ENTRIES}" AND EXISTS "${ASTRO_TEX
                 --smc "${CMAKE_SOURCE_DIR}/re/smc_fields.txt" --tables "${CMAKE_SOURCE_DIR}/re/inline_tables.txt"
                 --text "${ASTRO_TEXT_IMAGE}" --data "${ASTRO_DATA_IMAGE}"
                 --replaced "${CMAKE_SOURCE_DIR}/src/core/replaced.h"
+                --unreachable "${CMAKE_SOURCE_DIR}/re/unreachable.tsv"
         COMMAND "${CMAKE_COMMAND}" -E touch "${CMAKE_CURRENT_BINARY_DIR}/recomp.stamp"
         DEPENDS "${CMAKE_SOURCE_DIR}/re/recomp/recomp.py" "${CMAKE_SOURCE_DIR}/src/core/replaced.h"
                 "${ASTRO_PCODE}" "${ASTRO_ENTRIES}" "${ASTRO_TEXT_IMAGE}" "${ASTRO_DATA_IMAGE}"
                 "${CMAKE_SOURCE_DIR}/re/smc_fields.txt" "${CMAKE_SOURCE_DIR}/re/inline_tables.txt"
+                "${CMAKE_SOURCE_DIR}/re/unreachable.tsv"
         COMMENT "Regenerating the recompiled core"
         VERBATIM)
     set(ASTRO_GEN_STAMP "${CMAKE_CURRENT_BINARY_DIR}/recomp.stamp")

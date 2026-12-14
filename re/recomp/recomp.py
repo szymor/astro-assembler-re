@@ -424,6 +424,9 @@ def _s32(v: int) -> int:
 
 
 REPLACED: dict[int, str] = {}
+# Functions that cannot run in the port (re/unreachable.tsv): generated as a
+# stub that aborts, so their table rows (stored addresses) stay valid.
+UNREACHABLE: dict[int, str] = {}
 
 
 def write_if_changed(path: Path, text: str) -> None:
@@ -438,6 +441,19 @@ def load_replaced(path: Path) -> dict[int, str]:
     out = {}
     for m in re.finditer(r"^\s*HAND(?:_UNCHECKED|_STATE)?\(\s*([0-9a-fA-F]+)\s*,\s*(\w+)\s*\)", path.read_text(), re.M):
         out[int(m.group(1), 16)] = m.group(2)
+    return out
+
+
+def load_unreachable(path: Path) -> dict[int, str]:
+    """<hex> <TAB> <name> <TAB> <reason> rows of re/unreachable.tsv."""
+    out = {}
+    for line in path.read_text().split("\n"):
+        if not line.strip() or line.startswith("#"):
+            continue
+        p = line.split("\t")
+        if len(p) < 3 or not p[2].strip():
+            raise SystemExit(f"unreachable: row without a reason: {line!r}")
+        out[int(p[0], 16)] = p[1]
     return out
 
 
@@ -457,9 +473,17 @@ def main(argv=None) -> int:
                     "limits the default build's function table to functions whose address the images hold")
     ap.add_argument("--replaced", type=Path,
                     help="functions rewritten by hand (src/core/replaced.h): generated as ref_<addr>")
+    ap.add_argument("--unreachable", type=Path,
+                    help="functions that cannot run in the port (re/unreachable.tsv): generated as aborting stubs")
     args = ap.parse_args(argv)
     if args.replaced:
         REPLACED.update(load_replaced(args.replaced))
+    if args.unreachable:
+        UNREACHABLE.update(load_unreachable(args.unreachable))
+        both = sorted(set(UNREACHABLE) & set(REPLACED))
+        if both:
+            print("functions both replaced and unreachable: " + ", ".join(f"{a:x}" for a in both))
+            return 1
 
     names, insns = load_pcode(args.pcode)
     if args.smc:
@@ -506,6 +530,13 @@ def main(argv=None) -> int:
         if e in gens:
             continue
         g = FuncGen(e, insns, entries, names)
+        if e in UNREACHABLE:
+            # Its callees stay entries (every direct call target is one); the
+            # linker drops those that only this function called.
+            g.code = (f"/* {UNREACHABLE[e]}: cannot run in the port (re/unreachable.tsv) */\n"
+                      f"void f_{e:x}(void) {{ rt_unreachable(0x{e:x}u); }}\n")
+            gens[e] = g
+            continue
         g.code = g.generate()
         gens[e] = g
         for c in g.calls:
@@ -514,6 +545,10 @@ def main(argv=None) -> int:
 
     args.out.mkdir(parents=True, exist_ok=True)
     order = sorted(gens)
+    absent = sorted(set(UNREACHABLE) - set(order))
+    if absent:
+        print("unreachable functions that are not core functions: " + ", ".join(f"{a:x}" for a in absent))
+        return 1
     missing = sorted(set(REPLACED) - set(order))
     if missing:
         print("replaced functions that are not core functions: " + ", ".join(f"{a:x}" for a in missing))
@@ -562,7 +597,9 @@ def main(argv=None) -> int:
         write_if_changed(args.out / f"gen_{k:02d}.c", "\n".join(src))
 
     problems = [(e, p) for e, g in gens.items() for p in g.problems]
-    ninsn = sum(len(g.body()) for g in gens.values())
+    ninsn = sum(len(g.body()) for e, g in gens.items() if e not in UNREACHABLE)
+    if UNREACHABLE:
+        print(f"unreachable: {len(UNREACHABLE)} functions generated as aborting stubs")
     print(f"generated {len(gens)} functions ({ninsn} instructions incl. duplicates) into {args.out}")
     cnt = collections.Counter(p.split(" 0x")[0] for _e, p in problems)
     for k, v in cnt.most_common(10):

@@ -151,6 +151,7 @@ void rt_profile_enter(uint32_t addr);
 void rt_callind(uint32_t target, uint32_t ret);     /* computed call      */
 void rt_jumpind(uint32_t target);                   /* unknown computed jump */
 void rt_callother(unsigned kind, uint32_t at, ...); /* special instructions */
+_Noreturn void rt_unreachable(uint32_t addr);       /* function listed in re/unreachable.tsv */
 rt_func rt_lookup(uint32_t addr);
 
 /* Differential check of a hand-written function (RT_DIFF builds): runs the
