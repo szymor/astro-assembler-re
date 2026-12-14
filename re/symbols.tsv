@@ -503,3 +503,21 @@
 00414007	f	Movers_FindFreeSlot	A free moving-object record (100) in EBP, CF set when full; called by Script_Run.
 00435c2e	f	Movers_ScanObjects	Each boxed moving object against the other objects' lists through 0x435cd4 with the handlers at 0x470d94.
 00435cd4	f	Core_ScanObjectBoxes	The box at 0x470888 against eleven object lists (0x51db34.., the players' beams last), calling the list's handler from the table at ESI for each overlap; NZ when a handler ends the scan. Shared with the beams' collision code.
+0040b866	f	Debug_CycleUpgrades	Leftover cheat, never called: keys cycle the ship speed (2-4), the main weapon power (1-3) and the second weapon (0-4).
+00413965	f	Core_PlotSetsEmpty	Starfield way 0 (table 0x4a9a80): plots the four star sets on empty pixels only.
+00413a06	f	Core_RemapSets	Starfield way 1: plots the four star sets blended with the pixel through the blend table.
+00414754	f	Movers_HitPlayer1	A moving object hits player 1 (DL 8, CX 0x10): Player_Hit.
+0041476a	f	Movers_HitPlayer2	As Movers_HitPlayer1 for player 2.
+00414780	f	Movers_HitEnemy1	A moving object hits a class 1 enemy (EDI): its hit routine with 0x4000 damage (also 0x41479a.. for classes 4, 5, 9, 6, 8, 7, 2, 3 and 0x41486a for the objects).
+00414836	f	Movers_HitEnemy2	See Movers_HitEnemy1.
+00414850	f	Movers_HitEnemy3	See Movers_HitEnemy1.
+0041479a	f	Movers_HitEnemy4	See Movers_HitEnemy1.
+004147b4	f	Movers_HitEnemy5	See Movers_HitEnemy1.
+004147e8	f	Movers_HitEnemy6	See Movers_HitEnemy1.
+0041481c	f	Movers_HitEnemy7	See Movers_HitEnemy1.
+00414802	f	Movers_HitEnemy8	See Movers_HitEnemy1.
+004147ce	f	Movers_HitEnemy9	See Movers_HitEnemy1.
+0041486a	f	Movers_HitObject	See Movers_HitEnemy1.
+0042469a	f	Enemy1_Fire	Class 1 state: the gun; fires at a target in range, the distance picking the bullet speed.
+00424567	f	Enemy1_Steer	Class 1 state: fires and steers across towards the target.
+004245b7	f	Enemy1_Swoop	Class 1 state: comes down until the target is within 2/3 of its height below.

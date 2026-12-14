@@ -95,22 +95,20 @@ Three stages; the first two are done, the third is the way to plain C.
 ### Stage C tasks
 
 Where it stands (2026-12-14, default build): 217 functions hand-written (80
-game-state entries, 136 register-exact from stage B, 1 unchecked), 11
-unreachable ones stubbed (`re/unreachable.tsv`), 108 generated functions
-dropped by the linker, 936 generated functions still linked (~1.4 MB of
-compiled code; the 11 stubbed ones were ~0.48 MB of it before).
+game-state entries, 136 register-exact from stage B, 1 unchecked), 32
+unreachable ones stubbed (`re/unreachable.tsv`), 117 generated functions
+dropped by the linker, 906 generated functions still linked (~1.38 MB of
+compiled code; the stubbed ones and what left with them were ~0.51 MB).
 
 Order from here:
 
-1. Unreachable code: the blitters are done; their set-up, the DOS VGA
-   palette path, the debug routine `0x40b866`, ...
-2. The shared register-level helpers, as a library
-3. The frame loop
-4. Coverage: the joystick schemes and the other missing recordings,
+1. The shared register-level helpers, as a library
+2. The frame loop
+3. Coverage: the joystick schemes and the other missing recordings,
    before the bosses and the script
-5. Enemy collision and spawning together with the level script, then the
+4. Enemy collision and spawning together with the level script, then the
    rest of the subsystems; milestone: all gameplay in C
-6. Embedded data, C structs, the build without the recompiler
+5. Embedded data, C structs, the build without the recompiler
 
 - [x] **Game-state check mode** in the differential harness (`HAND_STATE`):
       memory only (no registers or flags) after a subsystem call, scratch and
@@ -122,20 +120,33 @@ Order from here:
       a reading aid) and the poisoning (the test); each subsystem is audited
       when it is rewritten (where a register is used, it becomes the
       subsystem's return value)
-- [ ] **Unreachable code**: functions that cannot run in the port are not
+- [x] **Unreachable code**: functions that cannot run in the port are not
       rewritten; each is confirmed unreachable and listed with the reason in
       `re/unreachable.tsv`. The recompiler (`--unreachable`) generates each
-      listed function as a stub that aborts (`rt_unreachable`), so its row in
-      the function table stays and any test that reaches it fails; the
-      functions only it called leave the default build through the linker
-      (recompiler.md, "Unreachable functions")
+      listed function as a stub that aborts (`rt_unreachable`) outside the
+      differential build, so its row in the function table stays and any
+      test that reaches it fails; the functions only it called leave the
+      default build through the linker (recompiler.md, "Unreachable
+      functions")
   - [x] The core commands the port never issues: the 16/24/32 bpp blitters
         and Direct3D texture uploads (commands 10-12, 16-21), the 16 bpp
         set-up (13) and the 8 bpp palette upload (14). Their addresses are
         stored only in the command table, and only the shell, which the port
         replaces, writes the command index. ~0.48 MB of compiled code
-  - [ ] Their set-up, the DOS VGA palette path, the debug routine
-        `0x40b866`, ...
+  - [x] Triage of the generated functions no recording runs (profile build,
+        all 21 recordings, 2026-12-14): 200 of the 936 still linked. 21 are
+        superseded by the hand-written C (the moving objects' 12 hit
+        handlers, the starfield's 5 plotting ways, class 1's 3 state
+        handlers: their addresses are stored only where nothing but the
+        replaced code reads them) and 1 is never called (the leftover cheat
+        `0x40b866`, whose "address" is the bytes of a `MOV AX,0x40`); all 22
+        are stubbed, and 9 more left with them (`Player_Hit`, `Ship_Explode`,
+        the remap helpers). The other 170 are reachable code the recordings
+        miss: see Coverage. The plan's other candidates were not: the routine
+        with the 16 bpp palette conversion (`0x413616`) runs every frame (only
+        its patched-encoding instructions are dead, and trap), and the DOS VGA
+        palette writes (`OUT`, `0x4137cf`..) are in command 14's handler,
+        stubbed above
 - [ ] **Shared register-level helpers**, as a library like the renderer:
       what the rewritten subsystems still call through `core_call` because
       callers all over the core use their registers. The 3D transforms and
@@ -294,7 +305,24 @@ Order from here:
       script: the joystick schemes (their readers `0x416c81`, `0x416ca5`, `0x416cc9`
       need a recording with a joystick, made in the SDL3 frontend),
       difficulty settings in full games, rare situations (the bot can
-      produce many of these)
+      produce many of these). The generated functions no recording runs
+      (triage of 2026-12-14, 170 functions, ~0.1 MB of compiled code):
+  - [ ] The enemy collision passes' handler tables (`0x47094c`-`0x4709e4`
+        and `0x4709ec`-`0x470dbc`, read by `0x434e68`..`0x4357e6`): 135
+        handlers never run, combinations of weapon or object and enemy type
+        that no recording produced. Some may be impossible; that is decided
+        when the enemy collision is rewritten
+  - [ ] Script entries 27, 40 and 60 (`0x424172`, `0x424305`, `0x424451`,
+        table `0x471014`): run by no recording; a scan of the level scripts
+        tells whether any level uses them
+  - [ ] The joystick schemes' readers (above)
+  - [ ] Branches no recording takes in functions that run:
+        `Ship1_Disassemble` / `Ship2_Disassemble` (from
+        `Ship1_SelectOrAssemble` and `0x41714c`), `0x41c55f` (from
+        `0x41c4b9`, `0x41c4f1`), `0x442049` / `0x442248` (from `0x439e27`,
+        `0x439f14`), `0x42d529`, `0x4375d6`, `0x43760d` (from `0x4363d2`),
+        `0x446011`, `0x44604c` (from `0x445c73`), and the functions only
+        these call
 - [ ] **Embedded data**: jump tables and the constants the game patches into
       its own code become C tables and variables, so the code image
       (`ASTRO_TEXT.BIN`) is no longer needed

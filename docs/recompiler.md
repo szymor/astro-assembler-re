@@ -145,7 +145,10 @@ build, fuzz check, coverage and profiling builds) carries over.
   `f_<hex>(void) { rt_unreachable(0x<hex>u); }`, which aborts with the
   address: the table row stays valid, any test that reaches the function
   fails, and the functions only it called leave the default build through
-  the linker. A function cannot be both replaced and unreachable.
+  the linker. The differential build keeps the generated code, since the
+  generated reference versions of hand-written functions may still call a
+  function the C has superseded (e.g. the moving objects' hit handlers). A
+  function cannot be both replaced and unreachable.
 - **What it must do**: leave exactly what the original instructions left:
   registers (including the halves it does not use), the flags of the last
   flag-setting instruction (in p-code semantics: additions do not set AF),

@@ -530,14 +530,16 @@ def main(argv=None) -> int:
         if e in gens:
             continue
         g = FuncGen(e, insns, entries, names)
-        if e in UNREACHABLE:
-            # Its callees stay entries (every direct call target is one); the
-            # linker drops those that only this function called.
-            g.code = (f"/* {UNREACHABLE[e]}: cannot run in the port (re/unreachable.tsv) */\n"
-                      f"void f_{e:x}(void) {{ rt_unreachable(0x{e:x}u); }}\n")
-            gens[e] = g
-            continue
         g.code = g.generate()
+        if e in UNREACHABLE:
+            # The differential build keeps the generated code: the generated
+            # reference versions of hand-written functions may still reach a
+            # function the C has superseded. Its callees stay entries (every
+            # direct call target is one); in the default build the linker
+            # drops those that only this function called.
+            g.code = (f"/* {UNREACHABLE[e]}: cannot run in the port (re/unreachable.tsv) */\n"
+                      f"#ifdef RT_DIFF\n{g.code}\n#else\n"
+                      f"void f_{e:x}(void) {{ rt_unreachable(0x{e:x}u); }}\n#endif\n")
         gens[e] = g
         for c in g.calls:
             if c not in gens:
@@ -597,9 +599,9 @@ def main(argv=None) -> int:
         write_if_changed(args.out / f"gen_{k:02d}.c", "\n".join(src))
 
     problems = [(e, p) for e, g in gens.items() for p in g.problems]
-    ninsn = sum(len(g.body()) for e, g in gens.items() if e not in UNREACHABLE)
+    ninsn = sum(len(g.body()) for g in gens.values())
     if UNREACHABLE:
-        print(f"unreachable: {len(UNREACHABLE)} functions generated as aborting stubs")
+        print(f"unreachable: {len(UNREACHABLE)} functions generated as aborting stubs (outside the differential build)")
     print(f"generated {len(gens)} functions ({ninsn} instructions incl. duplicates) into {args.out}")
     cnt = collections.Counter(p.split(" 0x")[0] for _e, p in problems)
     for k, v in cnt.most_common(10):

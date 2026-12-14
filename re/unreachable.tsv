@@ -22,3 +22,40 @@
 40e24d	Core_Cmd19_Blit24	command 19 (24 bpp surface) is never issued
 40f8ba	Core_Cmd20_Blit24TexA	command 20 (24 bpp Direct3D texture A) is never issued
 410a70	Core_Cmd21_Blit24TexB	command 21 (24 bpp Direct3D texture B) is never issued
+#
+# No caller at all. Its address is in the code image only by coincidence: the
+# bytes of MOV AX,0x40 at 0x41fc57.
+40b866	Debug_CycleUpgrades	a leftover cheat (keys cycle the speed, the main weapon and the second weapon): nothing calls it
+#
+# Superseded by the hand-written C, which does their work itself; their
+# addresses are stored only where nothing but the replaced code reads them.
+# The differential build keeps their generated code, which the generated
+# reference versions still call.
+#   The script's moving objects (src/core/movers.c): the hit handlers, whose
+#   addresses only the generated Movers_Test (0x414697) stores at 0x46ffbc and
+#   calls; the C calls the player's hit and the enemies' hit routines directly.
+#   Player_Hit and Ship_Explode, plain C in contacts.c, go with the first two.
+414754	Movers_HitPlayer1	superseded by movers.c (only the generated Movers_Test calls it)
+41476a	Movers_HitPlayer2	superseded by movers.c (only the generated Movers_Test calls it)
+414780	Movers_HitEnemy1	superseded by movers.c (only the generated Movers_Test calls it)
+41479a	Movers_HitEnemy4	superseded by movers.c (only the generated Movers_Test calls it)
+4147b4	Movers_HitEnemy5	superseded by movers.c (only the generated Movers_Test calls it)
+4147ce	Movers_HitEnemy9	superseded by movers.c (only the generated Movers_Test calls it)
+4147e8	Movers_HitEnemy6	superseded by movers.c (only the generated Movers_Test calls it)
+414802	Movers_HitEnemy8	superseded by movers.c (only the generated Movers_Test calls it)
+41481c	Movers_HitEnemy7	superseded by movers.c (only the generated Movers_Test calls it)
+414836	Movers_HitEnemy2	superseded by movers.c (only the generated Movers_Test calls it)
+414850	Movers_HitEnemy3	superseded by movers.c (only the generated Movers_Test calls it)
+41486a	Movers_HitObject	superseded by movers.c (only the generated Movers_Test calls it)
+#   The starfield's five plotting ways (the table at 0x4a9a80), which only the
+#   generated starfield 0x413887 calls; background.c plots all five itself.
+413965	Core_PlotSetsEmpty	superseded by background.c (only the generated starfield calls it)
+413a06	Core_RemapSets	superseded by background.c (only the generated starfield calls it)
+413ab7	Core_RemapSetsMask400	superseded by background.c (only the generated starfield calls it)
+413bc2	Core_RemapSetsMaskAnd	superseded by background.c (only the generated starfield calls it)
+413cee	Core_RemapSetsMask320	superseded by background.c (only the generated starfield calls it)
+#   Class 1's own state handlers (the table at 0x4711ec), which Enemy1_Step
+#   (enemies.c) runs as C; it calls only the other entries register-level.
+42469a	Enemy1_Fire	superseded by enemies.c (Enemy1_Step runs it as C)
+424567	Enemy1_Steer	superseded by enemies.c (Enemy1_Step runs it as C)
+4245b7	Enemy1_Swoop	superseded by enemies.c (Enemy1_Step runs it as C)
