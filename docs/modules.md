@@ -232,6 +232,18 @@ energy, assemble it at the boss and fire. The dome is worth 100 000 points;
 the station's core that follows (`0x4a9990`) takes normal hits (500 000
 points).
 
+**The script's moving objects** (`Movers_Step`, `0x413f32`, one of the
+frame's steps): sprites the level script sends (`Script_Run` takes a slot
+through `0x414007`; 100 records of 0x46 bytes from `0x51bfa2`, the count at
+`0x4aa27c`) in a straight line to a target point, where they go. They
+animate as they move and destroy what they touch: a player is hit as by an
+enemy (8 energy from a special ship, else the ship), an enemy takes 0x4000
+damage scored to a dummy (`0x46fff8`), so nobody gets the points. Each one
+is tested by an outline (a polygon whose every edge must cross the other's
+box, `Core_Cross4`) or, when flagged, by a box; boxed ones also go through
+the shared box scan `0x435cd4` against the other objects' lists. Record
+layout in `src/core/movers.c`.
+
 ## Rebuilding the database
 
 1. `python3 tools/extract_assets.py img/Astro_Assembler.cue`

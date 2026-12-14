@@ -172,7 +172,7 @@ static void explode(uint16_t x, uint16_t y)
  * (each unless kept by the script), its second weapon slows, it explodes and
  * is invulnerable for 0x8c frames, its fire and swapped controls let go:
  * CF set, which ends the contact scan. */
-static bool hit_player(void)
+bool hit_player(void)
 {
     const unsigned p = rd32(G_SHOT_OWNER) ? 1 : 0;
     const uint32_t f = PLAYER_STRIDE * p;

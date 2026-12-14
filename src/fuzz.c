@@ -1263,6 +1263,77 @@ static void in_contacts(void)
     (void)arena;
     WR_REG(R_EBP, 4, 0x520000 + below(0x10000));             /* the slot searches keep EBP's upper half */
 }
+
+/* The level script's moving objects (Movers_Step) in the contacts' world:
+ * one to three, outlined (a few points around it, sometimes a single edge)
+ * or boxed, near the players and the enemies, some at their target (they
+ * go), their animation stepping either way past its ends; records in two of
+ * the other objects' lists for the boxed ones' scan, and the players' beams
+ * sometimes in range. */
+static void in_movers(void)
+{
+    in_contacts();
+    const uint32_t arena = rd32(G_ARENA_BASE);
+    wr32(G_PLAYER_MASK, 1 + below(3));
+    for (unsigned p = 0; p < 2; p++) wr16(player_field(p, P1_INVULNERABLE), chance(80) ? 0 : 1);
+    const uint32_t frames = SCRATCH + 0x1700, outlines = SCRATCH + 0x1800, points = SCRATCH + 0x1900;
+    const uint32_t sprites = enemy_sprites(frames, 4);
+    for (uint32_t i = 0; i < 4; i++) wr32(outlines + 4 * i, 0);
+    const uint16_t n = (uint16_t)(chance(10) ? 1 : 3 + below(4));
+    wr16(points, n);
+    for (uint32_t i = 0; i < n; i++) {
+        const double a = 6.283185307179586 * i / n;
+        const int r = 4 + (int)below(0x20);
+        wr16(points + 2 + 4 * i, (uint16_t)(int16_t)(r * cos(a)));
+        wr16(points + 4 + 4 * i, (uint16_t)(int16_t)(r * sin(a)));
+    }
+    for (uint32_t k = 0; k < 6 * 0x46; k += 2) wr16(0x51bfa2 + k, 0);
+    uint16_t live = 0;
+    for (uint32_t s = 1; s <= 5; s++) {
+        if (!chance(s == 1 ? 90 : 25)) continue;
+        const uint32_t m = 0x51bfa2 + 0x46 * s;
+        live++;
+        wr32(m, chance(10) ? 0x10000 : 1 + below(0x40));          /* (its low word 0: the scan skips it) */
+        const uint32_t sx = below(0x110), sy = below(0xb0);
+        wr32(m + 4, ((2 * sx + rd16(G_SCROLL_X)) << 15) + (chance(50) ? below(0x8000) : 0));
+        wr32(m + 8, (sy << 16) + (chance(50) ? below(0x10000) : 0));
+        wr32(m + 0xc, chance(30) ? 0 : (uint32_t)((int32_t)below(0x40000) - 0x20000));
+        wr32(m + 0x10, chance(30) ? 0 : (uint32_t)((int32_t)below(0x40000) - 0x20000));
+        const bool there = chance(20);
+        wr32(m + 0x3c, there ? rd32(m + 4) : rnd());
+        wr32(m + 0x40, there ? rd32(m + 8) : rnd());
+        wr32(m + 0x14, 4 * below(4));
+        wr32(m + 0x18, 12);
+        wr32(m + 0x30, chance(50) ? 4 : (uint32_t)-4);
+        wr32(m + 0x2c, 1 + below(3));
+        wr32(m + 0x1c, sprites);
+        wr32(m + 0x20, frames);
+        wr32(m + 0x34, 1);
+        wr32(m + 0x38, 1);
+        if (chance(50)) {                                              /* boxed */
+            wr16(m + 0x44, (uint16_t)(1 + below(2)));
+            wr16(m + 0x24, (uint16_t)(below(0x20) - 0x10));
+            wr16(m + 0x26, (uint16_t)(below(0x20) - 0x10));
+            wr16(m + 0x28, (uint16_t)below(0x40));
+            wr16(m + 0x2a, (uint16_t)below(0x40));
+        } else {
+            wr16(m + 0x44, 0);
+            wr32(m + 0x24, outlines);
+            wr32(m + 0x28, points - arena);
+        }
+    }
+    wr16(0x4aa27c, live);
+    /* the other objects' lists (0x435cd4): a record in the two whose
+     * handlers (0x43ffd6; 0x43ffec and 0x43ffe1) follow no pointers of the
+     * record (the others' are reached by the recordings) */
+    static const struct { uint32_t count, base, stride; } objects[] = {
+        {0x4b0d80, 0x51f0ca, 0x1a}, {0x4b0ca8, 0x51ef10, 0x24},
+    };
+    for (unsigned i = 0; i < sizeof objects / sizeof objects[0]; i++) one_record(objects[i].count, objects[i].base, objects[i].stride, 40);
+    wr32(0x51ef10 + 0x24 + 0x1c, below(4));                         /* its type (0x441ce3's table index) */
+    wr32(0x4b0e04, chance(20) ? 0x1b + below(0xa6) : 0);
+    wr32(0x4b0e10, chance(20) ? 0x1b + below(0xa6) : 0);
+}
 static void in_angle(void) { WR_REG(R_ESI, 4, edge32()); }
 
 /* ---- the run ---------------------------------------------------------------- */
@@ -1336,6 +1407,7 @@ static const target k_targets[] = {
     {"Player_DrawBeams", f_41897e, in_beams, 25},
     {"Player1_Contacts", f_4328ef, in_contacts, 25},
     {"Player2_Contacts", f_432974, in_contacts, 25},
+    {"Movers_Step", f_413f32, in_movers, 25},
     {"Ship0_Fire1", f_418471, in_fire, 10},
     {"Ship0_Fire2", f_4184df, in_fire, 10},
     {"Ship1_Fire1", f_41847c, in_fire, 10},

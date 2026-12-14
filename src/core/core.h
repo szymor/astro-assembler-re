@@ -366,6 +366,11 @@ static inline void core_call(rt_func fn, uint32_t ret)
 /* Core_Random (0x408f8c) for plain C (random.c): advances the seed, returns it. */
 uint16_t core_random(void);
 
+/* The player's hit (0x433bd3) in plain C (contacts.c): the player that
+ * 0x46ff80 names (0 or 4) is hit by DL, CX for the spark; EBP's upper half
+ * as the original leaves it. True (CF) when it cost the main ship. */
+bool hit_player(void);
+
 /* The same through a pointer (a handler table or a record's handler field):
  * the target may be a core function or a shell callback (rt_callind). */
 static inline void core_callind(uint32_t target, uint32_t ret)

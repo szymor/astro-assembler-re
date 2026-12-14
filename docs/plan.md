@@ -102,15 +102,14 @@ blitters).
 
 Order from here:
 
-1. The player's last item: the shots against the enemies
-2. Unreachable code, starting with the blitters (a quarter of what is left)
-3. The shared register-level helpers, as a library
-4. The frame loop
-5. Coverage: the joystick schemes and the other missing recordings,
+1. Unreachable code, starting with the blitters (a quarter of what is left)
+2. The shared register-level helpers, as a library
+3. The frame loop
+4. Coverage: the joystick schemes and the other missing recordings,
    before the bosses and the script
-6. Enemy collision and spawning together with the level script, then the
+5. Enemy collision and spawning together with the level script, then the
    rest of the subsystems; milestone: all gameplay in C
-7. Embedded data, C structs, the build without the recompiler
+6. Embedded data, C structs, the build without the recompiler
 
 - [x] **Game-state check mode** in the differential harness (`HAND_STATE`):
       memory only (no registers or flags) after a subsystem call, scratch and
@@ -206,9 +205,10 @@ Order from here:
         (`0x4422d6`, `0x41b494`), the bullet spawner `0x41b563`, the 3D
         helpers, the death routines (also used by the collision code) and
         class 6's turret aim and volley. Collision (`Player_CheckContact_q`,
-        the shots `0x4140b8`, the beams `0x4350f4`..) and spawning (the level
-        script's handlers at `0x438xxx`) go with the player's weapons and the
-        script
+        and the collision passes the enemy step runs, `0x434c32`..`0x435bd6`
+        from `0x4350f4` on, which test boxes against the object lists through
+        the shared scan `0x435cd4`) and spawning (the level script's
+        handlers at `0x438xxx`) go with the script
     - [x] Classes 1-7 (`0x424512`, `0x4247d5`/`0x424828`, `0x424b55`/
           `0x424bb7`, `0x424ff8`, `0x425219`, `0x425403`, `0x425ec0`)
     - [x] Classes 8 and 9 (`0x4259eb`, `0x42622b`); class 8's effect, sound
@@ -216,12 +216,12 @@ Order from here:
           `0x4137f4`) stay register-level too
     - [ ] Collision and spawning (see above), and the other objects the
           frame's enemy step drives (`0x4264e0`, table `0x52a760`)
-  - [ ] Player: controls, movement, weapons, special ships, assembling, hits,
+  - [x] Player: controls, movement, weapons, special ships, assembling, hits,
         lives and the two-player rules. Each player has its own copy of most
         routines (player 2's on its fields, +0x158). The frame's steps:
         movement `0x4162a4`, the ship state `0x414884`, the weapons and shot
         lists `0x4183ee` (with `0x419aa9`), the ships drawn `0x4174fd`,
-        drawing `0x41897e`, the shots against the enemies `0x413f32`
+        drawing `0x41897e`, the level script's moving objects `0x413f32`
     - [x] Movement (`src/core/player.c`): `Player_Move` (`0x4162a4`) with
           both players' controls and moves (`0x416397`, `0x41679c`), the
           autopilot, swapped controls, the ship window's cursor, the tilt and
@@ -254,8 +254,16 @@ Order from here:
           the floating part, the contact scan (`0x4329f9`) and the
           player's hit and explosion (`0x433bd3`, `0x433d4d`). The enemies'
           and bosses' hit routines stay register-level
-    - [ ] The shots against the enemies (`0x413f32`, `0x4140b8`), which
-          also call the player's hit
+    - [x] The level script's moving objects (`movers.c`, `Movers_Step`
+          `0x413f32`; listed earlier as the shots against the enemies, which
+          they are not): sprites the script sends to a target point
+          (`0x51bfa2`), moved, animated and drawn (`0x413f42`), tested by
+          outline or box against both players (the player's hit, shared
+          with `contacts.c`) and every enemy list (0x4000 damage for nobody's
+          score) (`0x4140b8`, `0x414697` and the hit handlers), and the boxed
+          ones against the other objects (`0x435c2e`). The shared box scan
+          `0x435cd4` stays register-level (the enemy step's collision passes
+          use it too)
   - [ ] Level script interpreter (`Script_Run`, the largest generated
         function left) and the wave spawner, together with the enemies'
         spawning above
