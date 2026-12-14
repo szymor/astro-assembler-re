@@ -106,7 +106,7 @@ Order from here:
 2. Unreachable code, starting with the blitters (a quarter of what is left)
 3. The shared register-level helpers, as a library
 4. The frame loop
-5. Coverage: player 2's special ships and the other missing recordings,
+5. Coverage: the joystick schemes and the other missing recordings,
    before the bosses and the script
 6. Enemy collision and spawning together with the level script, then the
    rest of the subsystems; milestone: all gameplay in C
@@ -272,10 +272,10 @@ Order from here:
       fuzz check); every options screen, the keyboard schemes and a key
       redefinition, the title's attract cycle (`replay-menus`); a
       two-player playthrough to the ending (`replay-full-bot-two-players`:
-      player 2's main ship and capsule items). Before the bosses and the
-      script: player 2's special ships (its fire handlers `Ship1_Fire2`...
-      from `0x4184ea` are reached only by the fuzz check: astro-bot keeps
-      player 2 away from parts), the joystick schemes (their readers `0x416c81`, `0x416ca5`, `0x416cc9`
+      player 2's main ship and capsule items) and player 2 flying ships 1-8
+      (`replay-full-bot-two-players-ships`) and RAIDEN at the final boss
+      (`replay-full-bot-two-players-raiden`). Before the bosses and the
+      script: the joystick schemes (their readers `0x416c81`, `0x416ca5`, `0x416cc9`
       need a recording with a joystick, made in the SDL3 frontend),
       difficulty settings in full games, rare situations (the bot can
       produce many of these)
@@ -374,7 +374,8 @@ Options then:
 - [x] The final boss: only RAIDEN's mega bomb hurts it (modules.md, "Game
       logic: special ships and bosses")
 - [x] A two-player playthrough to the ending (`replay-full-bot-two-players`);
-      player 2's special ships are tracked under phase 3, "Coverage"
+      and two with player 2 as the pilot (ships 1-8; RAIDEN at the final
+      boss)
 - [x] Side-by-side runs against Wine: menus and attract mode identical (RGB565),
       level 1 gameplay the same frame sequence (see port.md, "Checking against
       the original"); timing not comparable (unpaced under Wine)

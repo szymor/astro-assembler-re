@@ -68,6 +68,11 @@ set_tests_properties(fuzz-core PROPERTIES SKIP_RETURN_CODE 77 LABELS regression)
 # all eight ships 1-8 (114 663 and 111 419 frames). bot-two-players:
 # astro-bot's two-player game (ASTRO_BOT_PLAYERS=2) through the ending, both
 # players' hall of fame entries ("TWO", "BOT") and quitting (123 028 frames).
+# bot-two-players-ships: the same with player 2 as the pilot of the ships
+# goal (ASTRO_BOT_PILOT=2), levels 1-5, then ships:8 in level 6: player 2
+# flies ships 1-8 (120 000 frames). bot-two-players-raiden: the full goal
+# with player 2 as the pilot: player 2 assembles RAIDEN at the dome; the
+# ending, both hall of fame entries and quitting (128 828 frames).
 file(GLOB _full RELATIVE "${_dir}/replays" CONFIGURE_DEPENDS "${_dir}/replays/full/*.rec")
 foreach(r IN LISTS _full)
     get_filename_component(n "${r}" NAME_WE)

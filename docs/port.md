@@ -390,8 +390,9 @@ that survived (on top of the level, lives, score and hits), says when the
 Two players (`ASTRO_BOT_PLAYERS=2`): each decision holds a move for each
 player (player 2 on keyboard set 2: the arrows, Right Shift, Keypad 0), drawn
 independently; lives and scores count both players, and a rollout fails when
-either player loses a ship or leaves the game. The goals look at player 1's
-parts and ships; every part player 2 holds counts against them, because a
+either player loses a ship or leaves the game. The goals look at one
+player's parts and ships, the pilot's (`ASTRO_BOT_PILOT`, player 1 by
+default); every part the other player holds counts against them, because a
 capsule's part depends on both players' parts together (left free, player 2
 took 8 parts by level 5 and RAIDEN never came; a RAIDEN set split between
 the players is lost to both). A rollout still running after 30 s (seen
@@ -403,6 +404,7 @@ by the menu keys, e.g. the start of `tests/replays/two-players.rec`:
 |---|---|---|
 | `ASTRO_BOT_GOAL` | `full` | the goal: `full`, `ships` or `ships:<n>[,<n>...]` |
 | `ASTRO_BOT_PLAYERS` | 1 | 2: play both players of a two-player game (set up in the menus through `ASTRO_KEYS`); player 2 on keyboard set 2 |
+| `ASTRO_BOT_PILOT` | 1 | the player the goal is about (2 only in a two-player game): its parts, energy and ships, and its fire 2 assembles |
 | `ASTRO_BOT_OUT` | | output script (also written at every level change) |
 | `ASTRO_BOT_LEVEL` | 6 | stop when this level is done |
 | `ASTRO_BOT_FRAMES` | | stop at this frame |
@@ -460,6 +462,8 @@ ctest --test-dir build/cmake -j8 --output-on-failure
 | `replay-level1-gamepad` | recorded in the SDL3 frontend with a (virtual) gamepad |
 | `replay-hall-of-fame` | game over, then a hall of fame name entry ("ACE"); the recording starts from a made-up table of low scores so a 750-point game qualifies |
 | `replay-full-bot-two-players` | (long) astro-bot's two-player game through the ending (player 1 assembles RAIDEN for the dome), both players' hall of fame entries ("TWO" first, "BOT" second) and quitting, 123 028 frames; reaches player 2's capsule-item handlers (table `0x471090`) |
+| `replay-full-bot-two-players-ships` | (long) astro-bot's two-player game with player 2 as the pilot (`ASTRO_BOT_PILOT=2`): goal `ships` through level 5, then `ships:8` in level 6; player 2 assembles and flies ships 1-8 (120 000 frames) |
+| `replay-full-bot-two-players-raiden` | (long) astro-bot's two-player game through the ending with player 2 as the pilot of the full goal: player 2 collects RAIDEN's parts and assembles it at the dome; both hall of fame entries and quitting (128 828 frames) |
 | `replay-two-players` | TWO PLAYERS chosen in Options > Controls, then a two-player game: player 1 runs out of ships first, player 2 plays on, game over |
 | `replay-menus` | the title's attract cycle, every options screen (both players' schemes, a key redefinition, display, sound volumes, difficulty), a short two-player game on the changed controls with pause, abandoned with Escape, and Escape on the title to quit |
 | `replay-level2-start` … `replay-level6-start` | 70 s of each later level started with `ASTRO_LEVEL` (no state from earlier levels; on level 6 no player ship appears) |

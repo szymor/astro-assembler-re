@@ -19,12 +19,17 @@
 
 static int popcount(uint32_t x) { int n = 0; while (x) { n += x & 1; x >>= 1; } return n; }
 
-static int parts_of(int ship) { return popcount(rd32(VA_PARTS) >> (3 * (ship - 1)) & 7); }
-static int parts_except(int ship) { return popcount(rd32(VA_PARTS) & 0x07ffffffu & ~(7u << (3 * (ship - 1)))); }
-/* Player 2's parts, all of them a hindrance: a capsule's part depends on
- * both players' parts together (OR'd), so any of player 2's steers the
- * capsules to that ship (its next part, or a part player 1 then can't get). */
-static int parts_p2(void) { return g_players == 2 ? popcount(rd32(VA_PARTS + PLAYER2) & 0x07ffffffu) : 0; }
+/* The pilot's parts (bot.h, PILOT). */
+static int parts_of(int ship) { return popcount(rd32(PILOT(VA_PARTS)) >> (3 * (ship - 1)) & 7); }
+static int parts_except(int ship) { return popcount(rd32(PILOT(VA_PARTS)) & 0x07ffffffu & ~(7u << (3 * (ship - 1)))); }
+/* The other player's parts, all of them a hindrance: a capsule's part
+ * depends on both players' parts together (OR'd), so any of the other
+ * player's steers the capsules to that ship (its next part, or a part the
+ * pilot then can't get). */
+static int parts_partner(void)
+{
+    return g_players == 2 ? popcount(rd32(VA_PARTS + (uint32_t)(1 - g_pilot) * PLAYER2) & 0x07ffffffu) : 0;
+}
 static int energy_needed(int ship) { return ship <= 3 ? 8 : ship <= 6 ? 16 : 24; }
 
 /* Assembling can start: the set is complete, the energy suffices, the main
@@ -32,8 +37,8 @@ static int energy_needed(int ship) { return ship <= 3 ? 8 : ship <= 6 ? 16 : 24;
 static bool can_assemble(int ship)
 {
     return shell_current_level >= 1 && shell_current_level <= 6 && parts_of(ship) == 3 &&
-           mem[VA_ENERGY] >= energy_needed(ship) && mem[VA_SHIP] == 0 && mem[VA_WINDOW] == 0 &&
-           MEM_RD(VA_RESPAWN, 2) == 0;
+           mem[PILOT(VA_ENERGY)] >= energy_needed(ship) && mem[PILOT(VA_SHIP)] == 0 && mem[PILOT(VA_WINDOW)] == 0 &&
+           MEM_RD(PILOT(VA_RESPAWN), 2) == 0;
 }
 
 /* ---- full: the whole game ------------------------------------------------ */
@@ -48,14 +53,14 @@ static bool can_assemble(int ship)
 
 static int raiden_parts(void)
 {
-    if ((rd32(VA_COMPLETE) >> 24 & 7) == 7) return 3;
+    if ((rd32(PILOT(VA_COMPLETE)) >> 24 & 7) == 7) return 3;
     return parts_of(9);
 }
 
 static double full_value(void)
 {
-    return RAIDEN_PART_WEIGHT * raiden_parts() - OTHER_PART_WEIGHT * (parts_except(9) + parts_p2()) +
-           ENERGY_WEIGHT * mem[VA_ENERGY];
+    return RAIDEN_PART_WEIGHT * raiden_parts() - OTHER_PART_WEIGHT * (parts_except(9) + parts_partner()) +
+           ENERGY_WEIGHT * mem[PILOT(VA_ENERGY)];
 }
 
 /* Only at the dome, while it is alive and can be hit. */
@@ -67,8 +72,8 @@ static bool full_assemble_ready(void)
 
 static void full_describe(char *buf, size_t size)
 {
-    snprintf(buf, size, "energy %d raiden %d other %d p2 %d boss %d", mem[VA_ENERGY], raiden_parts(), parts_except(9),
-             parts_p2(), (int)rd32(VA_BOSS));
+    snprintf(buf, size, "energy %d raiden %d other %d partner %d boss %d", mem[PILOT(VA_ENERGY)], raiden_parts(), parts_except(9),
+             parts_partner(), (int)rd32(VA_BOSS));
 }
 
 static const bot_goal k_full = {"full", full_value, full_assemble_ready, full_describe, NULL};
@@ -104,7 +109,7 @@ static uint32_t unflown(void)
 static void ships_frame(void)
 {
     static int prev;
-    const int s = mem[VA_SHIP], was = prev;
+    const int s = mem[PILOT(VA_SHIP)], was = prev;
     prev = s;
     if (s != was && shell_current_level >= 1 && shell_current_level <= 6 && s >= 1 && s <= 9 && (g_targets >> s & 1)) {
         g_flown |= 1u << s;
@@ -115,7 +120,7 @@ static void ships_frame(void)
 static double ships_value(void)
 {
     const uint32_t u = unflown();
-    int mine = 0, other = parts_p2(), need = 0;
+    int mine = 0, other = parts_partner(), need = 0;
     for (int s = 1; s <= 9; s++) {
         if (u >> s & 1) {
             mine += parts_of(s);
@@ -124,7 +129,7 @@ static double ships_value(void)
             other += parts_of(s);
         }
     }
-    const int ship = mem[VA_SHIP], e = mem[VA_ENERGY];
+    const int ship = mem[PILOT(VA_SHIP)], e = mem[PILOT(VA_ENERGY)];
     const int flights = g_rounds * popcount(g_targets) + popcount(g_flown);
     return FLOWN_WEIGHT * flights + IN_SHIP_WEIGHT * (ship >= 1 && ship <= 9 && (g_targets >> ship & 1)) +
            SHIP_PART_WEIGHT * mine - OTHER_PART_WEIGHT * other + ENERGY_WEIGHT * (e < need ? e : need);
@@ -143,7 +148,7 @@ static void ships_describe(char *buf, size_t size)
     char parts[10];
     for (int s = 1; s <= 9; s++) parts[s - 1] = (char)('0' + parts_of(s));
     parts[9] = 0;
-    snprintf(buf, size, "energy %d ship %d parts %s flown %03x round %d", mem[VA_ENERGY], mem[VA_SHIP], parts,
+    snprintf(buf, size, "energy %d ship %d parts %s flown %03x round %d", mem[PILOT(VA_ENERGY)], mem[PILOT(VA_SHIP)], parts,
              g_flown >> 1, g_rounds);
 }
 

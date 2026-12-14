@@ -33,6 +33,8 @@
  *
  *   ASTRO_BOT_GOAL=<goal>    full, ships or ships:<n>[,<n>...] (see above)
  *   ASTRO_BOT_PLAYERS=<n>    1 (default) or 2
+ *   ASTRO_BOT_PILOT=<n>      the player the goal is about: 1 (default), or 2
+ *                            in a two-player game
  *   ASTRO_BOT_OUT=<file>     the key script (written at each level and at the end)
  *   ASTRO_BOT_LEVEL=<n>      stop after level n (default 6: play to the ending)
  *   ASTRO_BOT_FRAMES=<n>     stop at this frame (default: no limit)
@@ -78,7 +80,7 @@ typedef uint16_t bot_action;
 #define TAP_PERIOD 8
 #define TAP_DOWN 3
 static const uint8_t k_keys[2][6] = {{0x18, 0x19, 0x10, 0x1e, 0x39, 0x1c}, {0xcb, 0xcd, 0xc8, 0xd0, 0x36, 0x52}};
-int g_players = 1;                              /* bot.h */
+int g_players = 1, g_pilot = 0;                 /* bot.h */
 
 static int g_seg = 20, g_horizon = 6, g_rollouts = 24, g_cp_every = 2, g_jobs = 8;
 static int g_target_level = 6;
@@ -320,7 +322,11 @@ static bool run_rollouts(unsigned long f, bot_action best[MAX_HORIZON], double *
             else if (i == 1) plans[i][s] = g_action;
             else plans[i][s] = prev = random_action(prev);
             /* assembling (when the goal offers it): first segment of a quarter of the plans */
-            if (ready && s == 0 && i >= 2 && i % 4 == 0) plans[i][s] = prev = (bot_action)((plans[i][s] & 0xff00) | (plans[i][s] & 0x0f) | A_ASSEMBLE | 0x10);
+            if (ready && s == 0 && i >= 2 && i % 4 == 0) {
+                const int sh = 8 * g_pilot;           /* the pilot's byte: its move kept, fire 2 pressed */
+                const bot_action mine = (bot_action)(((plans[i][s] >> sh & 0x0f) | A_ASSEMBLE | 0x10) << sh);
+                plans[i][s] = prev = (bot_action)((plans[i][s] & ~(0xff << sh)) | mine);
+            }
         }
     }
     struct { pid_t pid; int fd, idx; } run[MAX_JOBS];
@@ -583,6 +589,7 @@ bool plat_init(const char *title)
     g_frame_limit = (unsigned long)env_int("ASTRO_BOT_FRAMES", 0, 0, 0x7fffffff);
     g_from = (unsigned long)env_int("ASTRO_BOT_FROM", 0, 0, 0x7fffffff);
     g_players = env_int("ASTRO_BOT_PLAYERS", 1, 1, 2);
+    g_pilot = env_int("ASTRO_BOT_PILOT", 1, 1, g_players) - 1;
     g_out = getenv("ASTRO_BOT_OUT");
     g_goal = bot_goal_select(getenv("ASTRO_BOT_GOAL"));
     if (!g_goal) {

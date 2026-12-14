@@ -25,9 +25,12 @@
 #define VA_RESPAWN 0x4700a4u   /* respawn invulnerability: fire 2 is ignored */
 #define PLAYER2    0x158u      /* player 2's fields: player 1's plus this */
 
-/* ASTRO_BOT_PLAYERS: 1, or 2 for a two-player game (the goals are player
- * 1's; player 2 only plays along). */
-extern int g_players;
+/* ASTRO_BOT_PLAYERS: 1, or 2 for a two-player game. ASTRO_BOT_PILOT: the
+ * player whose parts and ships the goal is about (0 player 1, 1 player 2);
+ * the other one only plays along. PILOT(va): that player's copy of a player
+ * 1 field. */
+extern int g_players, g_pilot;
+#define PILOT(va) ((va) + (uint32_t)g_pilot * PLAYER2)
 
 typedef struct {
     const char *name;
