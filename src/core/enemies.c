@@ -276,29 +276,16 @@ static void e2_model(uint32_t e)
 {
     const uint32_t n = rd16(e + 0x62);
     wr16(G_LOOP_LEFT, (uint16_t)n);
-    WR_REG(R_ESI, 4, rd32(e + 0x5e));
-    WR_REG(R_EDI, 4, G_VERTS);
-    WR_REG(R_EBP, 4, e + 0x3a);
-    core_call(f_4431db, 0x42489bu);
+    rotate_vertices(rd32(e + 0x5e), G_VERTS, e + 0x3a);
     uint32_t at = G_VERTS + n * 12;
     for (int i = 0; i < 3; i++, at += 4) wr32(at, 0);
     for (uint32_t f = 0x66; f <= 0x7a; f += 4, at += 4) wr32(at, rd32(e + f));
-    WR_REG(R_ESI, 4, G_VERTS);
-    WR_REG(R_ECX, 4, n + 3);
-    WR_REG(R_EAX, 4, rd32(e + 0xa));
-    WR_REG(R_EDX, 4, rd32(e + 0xe));
-    WR_REG(R_EBX, 4, rd32(e + 0x12));
-    core_call(f_4435ec, 0x4248dau);
-    WR_REG(R_EBX, 4, n + 3);
-    WR_REG(R_ESI, 4, G_VERTS);
-    WR_REG(R_EDI, 4, G_SCREEN_XY);
-    WR_REG(R_EBP, 4, G_DEPTHS);
-    core_call(f_443554, 0x4248f5u);
+    add_vectors(G_VERTS, n + 3, rd32(e + 0xa), rd32(e + 0x12), rd32(e + 0xe));
+    normalise_vectors(G_VERTS, n + 3, G_SCREEN_XY, G_DEPTHS);
     static const uint8_t field[6] = {0x2, 0x4, 0x4e, 0x50, 0x52, 0x54};
     for (int i = 0; i < 6; i++)
         wr16(e + field[i], (uint16_t)((s16(G_SCREEN_XY + n * 4 + 2 * i) >> 2) + (i & 1 ? 0x64 : 0xa0)));
-    WR_REG(R_ESI, 4, e + 0x3a);
-    core_call(f_44359c, 0x424963u);
+    step_angles(e + 0x3a);
     uint32_t state = rd32(e + 0x56);
     if (state) {
         wr32(e + 0x56, state - 2);
@@ -473,11 +460,7 @@ static void e3_sort(uint16_t n)
     } while (--n);
     const uint32_t last = rd16(E3_COUNT) - 1u;
     if ((int32_t)last <= 0) return;
-    WR_REG(R_EBX, 4, 0);
-    WR_REG(R_ECX, 4, last << 2);
-    WR_REG(R_EBP, 4, E3_DEPTHS);
-    WR_REG(R_EAX, 4, E3_ORDER);
-    core_call(f_4438bc, 0x424c4bu);
+    sort_descending(E3_DEPTHS, E3_ORDER, 0, last << 2);
 }
 
 /* 0x424c6c: the model turned by its spin angles (which step) or by the next
@@ -491,8 +474,7 @@ static void e3_model(uint32_t e)
     uint32_t angles = 0;
     if (rd32(e + 0x6c) | rd32(e + 0x70) | rd32(e + 0x74)) {
         angles = e + 0x6c;
-        WR_REG(R_ESI, 4, angles);
-        core_call(f_44359c, 0x424c94u);
+        step_angles(angles);
     } else if (rd32(e + 0x1e)) {
         const uint32_t at = rd32(e + 0x1e) + rd32(G_ARENA_BASE);
         if (rd16(at) != 0x8000) {
@@ -504,11 +486,9 @@ static void e3_model(uint32_t e)
         }
     }
     if (angles) {
-        WR_REG(R_ESI, 4, rd32(G_MODEL));
-        WR_REG(R_EDI, 4, G_SCALED);
+        const uint32_t model = rd32(G_MODEL);
         wr32(G_MODEL, G_SCALED);
-        WR_REG(R_EBP, 4, angles);
-        core_call(f_44334b, 0x424cdfu);
+        rotate_vertices_scaled(model, G_SCALED, angles);
     }
     const uint32_t point = rd32(e + 0x1a) + rd32(G_ARENA_BASE);
     if (rd32(point) == 0x80000000u) {
@@ -525,24 +505,12 @@ static void e3_model(uint32_t e)
 
     const uint32_t n = rd16(e + 0x3a);
     wr16(G_LOOP_LEFT, (uint16_t)n);
-    WR_REG(R_ESI, 4, rd32(G_MODEL));
-    WR_REG(R_EDI, 4, G_VERTS);
-    WR_REG(R_EBP, 4, E3_ANGLES);
-    core_call(f_4431db, 0x424d4au);
+    rotate_vertices(rd32(G_MODEL), G_VERTS, E3_ANGLES);
     uint32_t at = G_VERTS + n * 12;
     for (int i = 0; i < 3; i++, at += 4) wr32(at, 0);
     for (uint32_t f = 0x3e; f <= 0x52; f += 4, at += 4) wr32(at, rd32(e + f));
-    WR_REG(R_ESI, 4, G_VERTS);
-    WR_REG(R_ECX, 4, n + 3);
-    WR_REG(R_EAX, 4, rd32(E3_POINT));
-    WR_REG(R_EDX, 4, rd32(E3_POINT + 4));
-    WR_REG(R_EBX, 4, rd32(E3_POINT + 8));
-    core_call(f_4435ec, 0x424d91u);
-    WR_REG(R_EBX, 4, n + 3);
-    WR_REG(R_ESI, 4, G_VERTS);
-    WR_REG(R_EDI, 4, G_SCREEN_XY);
-    WR_REG(R_EBP, 4, G_DEPTHS);
-    core_call(f_443554, 0x424dacu);
+    add_vectors(G_VERTS, n + 3, rd32(E3_POINT), rd32(E3_POINT + 8), rd32(E3_POINT + 4));
+    normalise_vectors(G_VERTS, n + 3, G_SCREEN_XY, G_DEPTHS);
     static const uint8_t field[6] = {0x2, 0x4, 0x2a, 0x2c, 0x2e, 0x30};
     for (int i = 0; i < 6; i++)
         wr16(e + field[i], (uint16_t)((s16(G_SCREEN_XY + n * 4 + 2 * i) >> 1) + (i & 1 ? 0xc8 : 0x190)));

@@ -232,7 +232,11 @@ build, fuzz check, coverage and profiling builds) carries over.
   the original caller left set. Plain C that still hands such a stale
   register to a register-level callee then fails the game-state check
   instead of passing by chance; the wrappers overwrite the poison with the
-  exact values.
+  exact values. Where the entry runs the same worker on the CPU's registers
+  rather than calling the core, the core is called from plain C only and
+  poisons the argument registers too. Plain C that stands for a routine
+  which keeps the registers (`draw_faces` for `Render_DrawFaces`) saves and
+  restores them around the poisoning cores it calls.
 - **Limits**: a function nobody calls in any recording cannot be checked, so
   it is not kept unless the fuzz check below calls it (`0x40b866`, `0x4422c2`, and 15 of the 18 one-store setters
   in the `0x4240xx`-`0x4244xx` range).

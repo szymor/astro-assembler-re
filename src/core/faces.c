@@ -39,40 +39,6 @@ static uint32_t imul(uint32_t a, uint32_t b) { return (uint32_t)((int64_t)(int32
 static uint32_t sar(uint32_t a, unsigned n) { return (uint32_t)((int32_t)a >> n); }
 static int32_t sxw(uint32_t va) { return (int16_t)rd16(va); }
 
-/*
- * Core_SortDescending (0x4438bc) as the renderer calls it: a quicksort of the
- * dwords at `keys` from byte offset lo to hi into descending order
- * (unsigned), moving the dwords at `vals` along. The original goes on after
- * each recursive call with the registers that call left, so the test for the
- * right part uses the left part's final position: this returns its own final
- * (ESI, EDI).
- */
-typedef struct { uint32_t esi, edi; } sort_end;
-static sort_end sort_descending(uint32_t keys, uint32_t vals, uint32_t lo, uint32_t hi)
-{
-    const uint32_t pivot = rd32(keys + ((lo + hi) >> 1 & ~3u));
-    uint32_t i = lo, j = hi;
-    for (;;) {
-        while (rd32(keys + i) > pivot) i += 4;
-        while (rd32(keys + j) < pivot) j -= 4;
-        if ((int32_t)i > (int32_t)j) break;
-        uint32_t a = rd32(keys + i), b = rd32(keys + j);
-        wr32(keys + j, a);
-        wr32(keys + i, b);
-        a = rd32(vals + i);
-        b = rd32(vals + j);
-        wr32(vals + j, a);
-        wr32(vals + i, b);
-        i += 4;
-        j -= 4;
-        if ((int32_t)i > (int32_t)j) break;
-    }
-    sort_end e = {i, j};
-    if ((int32_t)lo < (int32_t)e.edi) e = sort_descending(keys, vals, lo, e.edi);
-    if ((int32_t)hi > (int32_t)e.esi) e = sort_descending(keys, vals, e.esi, hi);
-    return e;
-}
-
 /* The face's vertices onto the screen (x and y / 4, plus the view's centre)
  * as polygon points at 0x4b9444; returns their count. */
 static uint32_t project(uint32_t face)
@@ -143,7 +109,7 @@ static uint32_t shade(uint32_t face)
     return rd32(rd32(face + 0x10) + (uint32_t)level * 4);
 }
 
-void draw_faces(uint32_t faces)
+static void draw_faces_body(uint32_t faces)
 {
     wr16(G_FACE_COUNT, 0);
     wr32(G_FACE_END, 0xfffffffcu);
@@ -180,6 +146,16 @@ void draw_faces(uint32_t faces)
         at += 4;
         wr16(G_FACE_COUNT, (uint16_t)(rd16(G_FACE_COUNT) - 1));
     } while (rd16(G_FACE_COUNT));
+}
+
+/* The original keeps every register and flag (PUSHAD ... POPAD around the
+ * sort's register results), and so does this: in the differential build the
+ * sort poisons what its register-level call would have left. */
+void draw_faces(uint32_t faces)
+{
+    const entry_regs saved = entry_regs_save();
+    draw_faces_body(faces);
+    entry_regs_restore(&saved);
 }
 
 /* Render_DrawFaces (0x44360c): the 0x46ffa4 faces at ESI. */

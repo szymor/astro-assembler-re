@@ -10,16 +10,33 @@
  * (EAX, EBX, EDX) added. ESI ends after the last one, ECX at 0 (a count of
  * 0 would run 2^32 times, as in the original).
  */
+static void add_vectors_r(regs32 *r)
+{
+    do {
+        wr32(r->esi, rd32(r->esi) + r->eax);
+        wr32(r->esi + 4, rd32(r->esi + 4) + r->ebx);
+        wr32(r->esi + 8, rd32(r->esi + 8) + r->edx);
+        r->esi = add32(r->esi, 0xc);
+        r->ecx = dec32(r->ecx);
+    } while (!flag(R_ZF));
+}
+
+void add_vectors(uint32_t at, uint32_t n, uint32_t x, uint32_t y, uint32_t z)
+{
+    regs32 r = {.eax = x, .ebx = y, .edx = z, .ecx = n, .esi = at};
+    add_vectors_r(&r);
+    DIFF_POISON(R_EAX, 4);                         /* the arguments, left set */
+    DIFF_POISON(R_EBX, 4);
+    DIFF_POISON(R_EDX, 4);
+    DIFF_POISON(R_ESI, 4);
+    DIFF_POISON(R_ECX, 4);
+    DIFF_POISON_FLAGS();
+}
+
 HAND_FN(4435ec)
 {
     regs32 r = regs_load();
-    do {
-        wr32(r.esi, rd32(r.esi) + r.eax);
-        wr32(r.esi + 4, rd32(r.esi + 4) + r.ebx);
-        wr32(r.esi + 8, rd32(r.esi + 8) + r.edx);
-        r.esi = add32(r.esi, 0xc);
-        r.ecx = dec32(r.ecx);
-    } while (!flag(R_ZF));
+    add_vectors_r(&r);
     regs_store(&r);
     x86_ret();
 }
@@ -29,19 +46,34 @@ HAND_FN(4435ec)
  * steps are the words after them) advance by their step and wrap into
  * [0, 0xb40) (0xb40 = 2880 = 360 * 8). CX = 0xb40; AX = the last angle.
  */
-HAND_FN(44359c)
+static uint16_t step_angles_r(uint32_t at)
 {
     const uint16_t period = 0xb40;
     uint16_t ax = 0;
     for (unsigned i = 0; i < 3; i++) {
-        const uint32_t a = ESI + 4 * i;
+        const uint32_t a = at + 4 * i;
         ax = add16(rd16(a), rd16(a + 2));
         if (ax & 0x8000) ax = add16(ax, period);         /* JNS not taken */
         cmp16(ax, period);
         if (!cond_l()) ax = sub16(ax, period);
         wr16(a, ax);
     }
-    WR_REG(R_ECX, 2, period);
+    return ax;
+}
+
+void step_angles(uint32_t at)
+{
+    step_angles_r(at);
+    DIFF_POISON(R_ESI, 4);                         /* the argument, left set */
+    DIFF_POISON(R_EAX, 2);
+    DIFF_POISON(R_ECX, 2);
+    DIFF_POISON_FLAGS();
+}
+
+HAND_FN(44359c)
+{
+    const uint16_t ax = step_angles_r(ESI);
+    WR_REG(R_ECX, 2, 0xb40);
     set_ax(ax);
     x86_ret();
 }
@@ -53,9 +85,9 @@ HAND_FN(44359c)
  * n = that sum >> 6, the words x / n and z / n * 0xd5 >> 8 go to EDI (y is
  * skipped). The registers keep the last vector's intermediate values.
  */
-HAND_FN(443554)
+static void normalise_vectors_r(regs32 *rp)
 {
-    regs32 r = regs_load();
+    regs32 r = *rp;
     do {
         uint64_t p = (uint64_t)((int64_t)(int32_t)rd32(r.esi) * (int32_t)rd32(r.esi));
         r.eax = (uint32_t)p; r.edx = (uint32_t)(p >> 32); r.esi += 4;
@@ -81,6 +113,27 @@ HAND_FN(443554)
         r.edi = add32(r.edi, 2);
         r.ebx = dec32(r.ebx);
     } while (!flag(R_ZF));
+    *rp = r;
+}
+
+void normalise_vectors(uint32_t from, uint32_t n, uint32_t to, uint32_t lengths)
+{
+    regs32 r = {.esi = from, .ebx = n, .edi = to, .ebp = lengths};
+    normalise_vectors_r(&r);
+    DIFF_POISON(R_EAX, 4);
+    DIFF_POISON(R_ECX, 4);
+    DIFF_POISON(R_EDX, 4);
+    DIFF_POISON(R_EBX, 4);
+    DIFF_POISON(R_EBP, 4);
+    DIFF_POISON(R_ESI, 4);
+    DIFF_POISON(R_EDI, 4);
+    DIFF_POISON_FLAGS();
+}
+
+HAND_FN(443554)
+{
+    regs32 r = regs_load();
+    normalise_vectors_r(&r);
     regs_store(&r);
     x86_ret();
 }
@@ -332,12 +385,12 @@ HAND_FN(42e495)
  * is set). ESI is preserved; EDI ends after the input. Flags: those of the DEC CX
  * (CF of the last ESI addition).
  */
-HAND_FN(41be2a)
+static void project_points_r(regs32 *r)
 {
-    uint32_t esi = 0x4b1b2au, edi = EDI;
-    const uint32_t ebp = EBP;
-    uint16_t cx = (uint16_t)ECX;
-    uint32_t eax = EAX, ebx = EBX, ecx = ECX, edx = EDX;
+    uint32_t esi = 0x4b1b2au, edi = r->edi;
+    const uint32_t ebp = r->ebp;
+    uint16_t cx = (uint16_t)r->ecx;
+    uint32_t eax = r->eax, ebx = r->ebx, ecx = r->ecx, edx = r->edx;
     do {
         uint16_t bx = add16(rd16(edi + 2), rd16(ebp + 0x12));
         if (!(!flag(R_ZF) && flag(R_SF) == flag(R_OF))) bx = 0;       /* not JG */
@@ -373,8 +426,27 @@ HAND_FN(41be2a)
         ecx = (ecx & 0xffff0000u) | cx;
         cx = dec16(cx);
     } while (!flag(R_ZF));
-    WR_REG(R_EAX, 4, eax); WR_REG(R_EBX, 4, ebx); WR_REG(R_ECX, 4, (ecx & 0xffff0000u) | cx);
-    WR_REG(R_EDX, 4, edx); WR_REG(R_EDI, 4, edi);
+    r->eax = eax; r->ebx = ebx; r->ecx = (ecx & 0xffff0000u) | cx; r->edx = edx; r->edi = edi;
+}
+
+void project_points(uint32_t points, uint16_t n, uint32_t obj)
+{
+    regs32 r = {.edi = points, .ecx = n, .ebp = obj};
+    project_points_r(&r);
+    DIFF_POISON(R_EBP, 4);                         /* the argument, left set */
+    DIFF_POISON(R_EAX, 4);
+    DIFF_POISON(R_EBX, 4);
+    DIFF_POISON(R_ECX, 4);
+    DIFF_POISON(R_EDX, 4);
+    DIFF_POISON(R_EDI, 4);
+    DIFF_POISON_FLAGS();
+}
+
+HAND_FN(41be2a)
+{
+    regs32 r = regs_load();
+    project_points_r(&r);
+    regs_store(&r);
     x86_ret();
 }
 

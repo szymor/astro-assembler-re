@@ -461,28 +461,14 @@ static uint16_t half(uint16_t v) { return (uint16_t)((int16_t)v >> 1); }
 
 /* The model at G_SPHERE_MODELS + `size` rotated by `angles` (Math_RotateVertices,
  * 12 vertices), moved by the eye (Core_AddVectors) and projected
- * (Core_NormaliseVectors); the angles step. `ret` is the first call's return;
- * the others follow at the same distances in every copy. */
-static void sphere_model(uint32_t size, uint32_t angles, uint32_t ret)
+ * (Core_NormaliseVectors); the angles step. */
+static void sphere_model(uint32_t size, uint32_t angles)
 {
-    WR_REG(R_ESI, 4, rd32(size + G_SPHERE_MODELS) + rd32(G_ARENA_BASE));
-    WR_REG(R_EDI, 4, G_VERTICES);
-    WR_REG(R_EBP, 4, angles);
     wr16(G_FACE_COUNT, 0xc);
-    core_call(f_4431db, ret);
-    WR_REG(R_EAX, 4, rd32(G_EYE));
-    WR_REG(R_EDX, 4, rd32(G_EYE + 4));
-    WR_REG(R_EBX, 4, rd32(G_EYE + 8));
-    WR_REG(R_ESI, 4, G_VERTICES);
-    WR_REG(R_ECX, 4, 0xc);
-    core_call(f_4435ec, ret + 0x20);
-    WR_REG(R_ESI, 4, G_VERTICES);
-    WR_REG(R_EDI, 4, G_PROJECTED);
-    WR_REG(R_EBP, 4, G_LENGTHS);
-    WR_REG(R_EBX, 4, 0xc);
-    core_call(f_443554, ret + 0x39);
-    WR_REG(R_ESI, 4, angles);
-    core_call(f_44359c, ret + 0x43);
+    rotate_vertices(rd32(size + G_SPHERE_MODELS) + rd32(G_ARENA_BASE), G_VERTICES, angles);
+    add_vectors(G_VERTICES, 0xc, rd32(G_EYE), rd32(G_EYE + 8), rd32(G_EYE + 4));
+    normalise_vectors(G_VERTICES, 0xc, G_PROJECTED, G_LENGTHS);
+    step_angles(angles);
 }
 
 /* Four faces of the projected model, centred on player p's ship. */
@@ -500,7 +486,6 @@ static void ship_faces(unsigned p, uint32_t faces)
  * up to 0x88, with a sound; its back faces are drawn. */
 static void sphere_back(unsigned p)
 {
-    const uint32_t f = 0x16du * p;
     const uint32_t shown = (rd32(player_field(p, P1_SPHERE_END)) - rd32(player_field(p, P1_SPHERE_SIZE)))
         | rd32(player_field(p, P1_SPHERE_WAIT));
     wr32(player_field(p, P1_SPHERE), shown);
@@ -514,7 +499,7 @@ static void sphere_back(unsigned p)
             cue(0x4bbc18u);
         }
     }
-    sphere_model(rd32(player_field(p, P1_SPHERE_SIZE)), player_field(p, P1_SPHERE_ANGLES), 0x417df0u + f);
+    sphere_model(rd32(player_field(p, P1_SPHERE_SIZE)), player_field(p, P1_SPHERE_ANGLES));
     ship_faces(p, 0x47eb54u);
     const uint32_t size = rd32(player_field(p, P1_SPHERE_SIZE));
     if (size != rd32(player_field(p, P1_SPHERE_END)))
@@ -684,7 +669,7 @@ HAND_FN(41804e)
     const entry_regs saved = entry_regs_save();
     const unsigned p = EBX != 0;
     if (!EAX) {
-        sphere_model(rd32(player_field(p, P1_SHIELD_SIZE)), player_field(p, P1_SHIELD_ANGLES), 0x418088u + 0x111u * p);
+        sphere_model(rd32(player_field(p, P1_SHIELD_SIZE)), player_field(p, P1_SHIELD_ANGLES));
         ship_faces(p, 0x47eb04u);
         const uint32_t size = rd32(player_field(p, P1_SHIELD_SIZE));
         if (size != 4) wr32(player_field(p, P1_SHIELD_SIZE), size - 4);

@@ -1359,6 +1359,79 @@ static void in_movers(void)
 }
 static void in_angle(void) { WR_REG(R_ESI, 4, edge32()); }
 
+/* The 3D helpers. Angles are byte offsets into the sine/cosine pairs, below
+ * 0xb40 and multiples of 4 (as Core_StepAngles keeps them). */
+static void angles_at(uint32_t at)
+{
+    for (int i = 0; i < 3; i++) wr32(at + 4 * i, 4 * below(0x2d0));
+}
+static void in_rotate(void)
+{
+    const uint16_t n = (uint16_t)(1 + below(40));
+    wr16(0x46ffa4, n);
+    for (uint32_t i = 0; i < 3u * n; i++) wr32(SCRATCH + 4 * i, chance(20) ? edge32() : (uint32_t)(int32_t)(int16_t)rnd());
+    angles_at(SCRATCH + 0x1000);
+    WR_REG(R_ESI, 4, SCRATCH);
+    WR_REG(R_EDI, 4, chance(20) ? SCRATCH : SCRATCH2);       /* in place, too */
+    WR_REG(R_EBP, 4, SCRATCH + 0x1000);
+}
+static void in_add_vectors(void)
+{
+    const uint32_t n = 1 + below(40);
+    rand_bytes(SCRATCH, 12 * n);
+    WR_REG(R_ESI, 4, SCRATCH);
+    WR_REG(R_ECX, 4, n);
+    WR_REG(R_EAX, 4, edge32());
+    WR_REG(R_EBX, 4, edge32());
+    WR_REG(R_EDX, 4, edge32());
+}
+/* Lengths of at least 2^19 per component, so the divisor (the squared length
+ * >> 6) is never 0, as in every real model. */
+static void in_normalise(void)
+{
+    const uint32_t n = 1 + below(20);
+    for (uint32_t i = 0; i < 3 * n; i++) {
+        const uint32_t v = 0x80000u + below(0x4000000u);
+        wr32(SCRATCH + 4 * i, chance(50) ? v : (uint32_t)-(int32_t)v);
+    }
+    WR_REG(R_ESI, 4, SCRATCH);
+    WR_REG(R_EBX, 4, n);
+    WR_REG(R_EDI, 4, SCRATCH2);
+    WR_REG(R_EBP, 4, SCRATCH2 + 0x1000);
+}
+static void in_step_angles(void)
+{
+    for (int i = 0; i < 3; i++) {
+        wr16(SCRATCH + 4 * i, (uint16_t)(4 * below(0x2d0)));
+        wr16(SCRATCH + 4 * i + 2, (uint16_t)(chance(20) ? edge16() : 4 * below(0x2d0) - 0xb40 / 2));
+    }
+    WR_REG(R_ESI, 4, SCRATCH);
+}
+/* Keys with repeats (few distinct values half the time), a sub-range. */
+static void in_sort(void)
+{
+    const uint32_t n = 2 + below(60), distinct = chance(50) ? 1 + below(4) : 0;
+    for (uint32_t i = 0; i < n; i++) {
+        wr32(SCRATCH + 4 * i, distinct ? below(distinct) : (chance(20) ? edge32() : rnd()));
+        wr32(SCRATCH2 + 4 * i, i);
+    }
+    const uint32_t lo = below(n - 1), hi = lo + 1 + below(n - 1 - lo);
+    WR_REG(R_EBP, 4, SCRATCH);
+    WR_REG(R_EAX, 4, SCRATCH2);
+    WR_REG(R_EBX, 4, 4 * lo);
+    WR_REG(R_ECX, 4, 4 * hi);
+}
+static void in_project(void)
+{
+    const uint16_t n = (uint16_t)(1 + below(8));
+    for (uint32_t i = 0; i < 2u * n; i++) wr16(SCRATCH + 2 * i, chance(20) ? edge16() : (uint16_t)(rnd() % 0x400 - 0x200));
+    rand_bytes(SCRATCH + 0x800, 0x1c);
+    wr8(SCRATCH + 0x800 + 0x1a, (uint8_t)below(2));
+    WR_REG(R_EDI, 4, SCRATCH);
+    WR_REG(R_ECX, 4, (edge32() & 0xffff0000u) | n);
+    WR_REG(R_EBP, 4, SCRATCH + 0x800);
+}
+
 /* ---- the run ---------------------------------------------------------------- */
 typedef struct {
     const char *name;
@@ -1385,6 +1458,13 @@ static const target k_targets[] = {
     {"Input_KeyboardP2_Layout4", f_416c14, in_bind_keys, 10},
     {"Core_InsertRank", f_444a7c, in_insert_rank, 100},
     {"Core_AddEntry8", f_4137f4, in_cue, 50},
+    {"Math_RotateVertices", f_4431db, in_rotate, 20},
+    {"Math_RotateVerticesScaled", f_44334b, in_rotate, 20},
+    {"Core_AddVectors", f_4435ec, in_add_vectors, 20},
+    {"Core_NormaliseVectors", f_443554, in_normalise, 20},
+    {"Core_StepAngles", f_44359c, in_step_angles, 20},
+    {"Core_SortDescending", f_4438bc, in_sort, 20},
+    {"Core_ProjectPoints", f_41be2a, in_project, 20},
     {"Core_PickNearerPlayer", f_4422d6, in_pick_nearer, 50},
     {"Core_FindFreeSlot200", f_41c033, in_slot200, 50},
     {"Core_FindFreeSlot30", f_41cb30, in_slot30, 50},

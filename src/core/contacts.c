@@ -578,12 +578,8 @@ static bool shapes(void)
         do ebp += 0x1c; while (!rd32(ebp));
         set32(R_EBP, ebp);
         if ((int16_t)rd16(ebp + 0x12) >= 0x14) {
-            const uint32_t t = rd32(rd16(ebp + 0x18) + 0x4b1b7cu);
-            set32(R_ESI, t);
-            set32(R_EDI, rd32(t + 8));
-            set32(R_ECX, 4);
-            core_call(f_41be2a, 0x4338a8u);
-            const uint32_t esi = ESI;
+            const uint32_t esi = rd32(rd16(ebp + 0x18) + 0x4b1b7cu);
+            project_points(rd32(esi + 8), 4, ebp);
             set32(R_ESI, 0x4b1b2a);
             if (cross(0, 2, 4, 6, 0x4338be) && cross(4, 6, 8, 0xa, 0x4338d5) && cross(8, 0xa, 0xc, 0xe, 0x4338ec)
                 && cross(0xc, 0xe, 0, 2, 0x433902)) {

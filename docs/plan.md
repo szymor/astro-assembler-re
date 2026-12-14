@@ -165,8 +165,16 @@ Order from here:
         random fillers `0x41cd6f` / `0x41cae3` (they take the new slot),
         `Core_Random` and `Core_PickNearerPlayer`; their 33 call sites in
         contacts, fire, player, weapons and enemies call the cores
-  - [ ] The 3D transforms and vector helpers, `Core_SortDescending`,
-        `Core_ProjectPoints`
+  - [x] The 3D transforms and vector helpers (`Math_RotateVertices`,
+        `Math_RotateVerticesScaled`, `Core_AddVectors`,
+        `Core_NormaliseVectors`, `Core_StepAngles`), `Core_SortDescending`
+        and `Core_ProjectPoints`: one worker each on a register set, which
+        the core runs on locals and the register-level entry on the CPU's
+        registers (the sort's entry stays a translation, its registers
+        depending on every level of the recursion; the plain sort moved
+        from `faces.c`). The enemies' models, the player's spheres and the
+        outline test call the cores; `draw_faces` keeps the registers, as
+        `Render_DrawFaces` does. Fuzz inputs for all seven entries
   - [ ] The entry steppers and clearers (`Core_StepEntries*`,
         `Core_ClearFinished*`), the timer pairs, `Core_LookupSigned`,
         `Core_CopyRows`, `Core_StartObject28`

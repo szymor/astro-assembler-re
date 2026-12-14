@@ -118,6 +118,54 @@ HAND_FN(42aab2)
 }
 
 /*
+ * Core_SortDescending (0x4438bc) in plain C: a quicksort of the dwords at
+ * `keys` from byte offset lo to hi into descending order (unsigned), moving
+ * the dwords at `vals` along. The original goes on after each recursive call
+ * with the registers that call left, so the test for the right part uses the
+ * left part's final position: each level returns its own final (ESI, EDI).
+ * The register-level entry below stays a translation of its own, since its
+ * register results depend on every level of the recursion.
+ */
+typedef struct { uint32_t esi, edi; } sort_end;
+static sort_end sort_part(uint32_t keys, uint32_t vals, uint32_t lo, uint32_t hi)
+{
+    const uint32_t pivot = rd32(keys + ((lo + hi) >> 1 & ~3u));
+    uint32_t i = lo, j = hi;
+    for (;;) {
+        while (rd32(keys + i) > pivot) i += 4;
+        while (rd32(keys + j) < pivot) j -= 4;
+        if ((int32_t)i > (int32_t)j) break;
+        uint32_t a = rd32(keys + i), b = rd32(keys + j);
+        wr32(keys + j, a);
+        wr32(keys + i, b);
+        a = rd32(vals + i);
+        b = rd32(vals + j);
+        wr32(vals + j, a);
+        wr32(vals + i, b);
+        i += 4;
+        j -= 4;
+        if ((int32_t)i > (int32_t)j) break;
+    }
+    sort_end e = {i, j};
+    if ((int32_t)lo < (int32_t)e.edi) e = sort_part(keys, vals, lo, e.edi);
+    if ((int32_t)hi > (int32_t)e.esi) e = sort_part(keys, vals, e.esi, hi);
+    return e;
+}
+
+void sort_descending(uint32_t keys, uint32_t vals, uint32_t lo, uint32_t hi)
+{
+    sort_part(keys, vals, lo, hi);
+    DIFF_POISON(R_EAX, 4);                         /* the arguments, left set */
+    DIFF_POISON(R_EBX, 4);
+    DIFF_POISON(R_ECX, 4);
+    DIFF_POISON(R_EBP, 4);
+    DIFF_POISON(R_EDX, 4);
+    DIFF_POISON(R_ESI, 4);
+    DIFF_POISON(R_EDI, 4);
+    DIFF_POISON_FLAGS();
+}
+
+/*
  * Core_SortDescending (0x4438bc): quicksort of the dwords at EBP from byte
  * offset EBX to ECX (both inclusive, multiples of 4) into descending order
  * (unsigned), moving the dwords at EAX along with them (the 3D renderer
@@ -198,11 +246,10 @@ static int32_t sxw(uint32_t va) { return (int16_t)rd16(va); }        /* MOVSX r3
  */
 typedef struct { uint32_t setup[9], loop[9]; bool shift; } rotate_code;
 
-static void rotate_vertices(const rotate_code *k)
+static void rotate_vertices_r(const rotate_code *k, regs32 *rp)
 {
-    regs32 r = regs_load();
-    x86_push(r.esi);
-    x86_push(r.edi);
+    regs32 r = *rp;
+    const uint32_t from = r.esi, to = r.edi;                          /* PUSH ESI, EDI */
     r.edx = rd32(G_ARENA_BASE);
     const uint32_t a = r.ebp;
     r.esi = rd16(a); r.edi = rd16(a + 8); r.ebp = rd16(a + 4);
@@ -224,8 +271,8 @@ static void rotate_vertices(const rotate_code *k)
     r.ebx = sar32(imul32(r.ebx, r.edx), 0xe); wr32(k->setup[6], r.ebx);
     r.edi = sar32(imul32(r.edi, r.edx), 0xe); wr32(k->setup[7], r.edi);
     r.edx = sar32(imul32(r.edx, r.esi), 0xe); wr32(k->setup[8], r.edx);
-    r.edi = x86_pop();
-    r.esi = x86_pop();
+    r.edi = to;                                                       /* POP */
+    r.esi = from;
     r.ecx = rd16(0x46ffa4u);
     do {
         for (unsigned row = 0; row < 3; row++) {
@@ -241,20 +288,38 @@ static void rotate_vertices(const rotate_code *k)
         r.edi = add32(r.edi, 0xc);
         r.ecx = dec32(r.ecx);
     } while (!flag(R_ZF));
+    *rp = r;
+}
+
+static const rotate_code k_rotate = {
+    {0x443338, 0x4432fa, 0x443303, 0x44332f, 0x44330d, 0x443314, 0x44331d, 0x4432f3, 0x443328},
+    {0x4432f3, 0x4432fa, 0x443303, 0x44330d, 0x443314, 0x44331d, 0x443328, 0x44332f, 0x443338}, false};
+static const rotate_code k_rotate_scaled = {
+    {0x4434ae, 0x44346a, 0x443473, 0x4434a5, 0x443480, 0x443487, 0x443490, 0x443463, 0x44349e},
+    {0x443463, 0x44346a, 0x443473, 0x443480, 0x443487, 0x443490, 0x44349e, 0x4434a5, 0x4434ae}, true};
+
+static void rotate_core(const rotate_code *k, uint32_t from, uint32_t to, uint32_t angles)
+{
+    regs32 r = {.esi = from, .edi = to, .ebp = angles};
+    rotate_vertices_r(k, &r);
+    DIFF_POISON(R_EAX, 4);
+    DIFF_POISON(R_ECX, 4);
+    DIFF_POISON(R_EDX, 4);
+    DIFF_POISON(R_EBX, 4);
+    DIFF_POISON(R_EBP, 4);
+    DIFF_POISON(R_ESI, 4);
+    DIFF_POISON(R_EDI, 4);
+    DIFF_POISON_FLAGS();
+}
+void rotate_vertices(uint32_t from, uint32_t to, uint32_t angles) { rotate_core(&k_rotate, from, to, angles); }
+void rotate_vertices_scaled(uint32_t from, uint32_t to, uint32_t angles) { rotate_core(&k_rotate_scaled, from, to, angles); }
+
+static void rotate_entry(const rotate_code *k)
+{
+    regs32 r = regs_load();
+    rotate_vertices_r(k, &r);
     regs_store(&r);
     x86_ret();
 }
-HAND_FN(4431db)
-{
-    static const rotate_code k = {
-        {0x443338, 0x4432fa, 0x443303, 0x44332f, 0x44330d, 0x443314, 0x44331d, 0x4432f3, 0x443328},
-        {0x4432f3, 0x4432fa, 0x443303, 0x44330d, 0x443314, 0x44331d, 0x443328, 0x44332f, 0x443338}, false};
-    rotate_vertices(&k);
-}
-HAND_FN(44334b)
-{
-    static const rotate_code k = {
-        {0x4434ae, 0x44346a, 0x443473, 0x4434a5, 0x443480, 0x443487, 0x443490, 0x443463, 0x44349e},
-        {0x443463, 0x44346a, 0x443473, 0x443480, 0x443487, 0x443490, 0x44349e, 0x4434a5, 0x4434ae}, true};
-    rotate_vertices(&k);
-}
+HAND_FN(4431db) { rotate_entry(&k_rotate); }
+HAND_FN(44334b) { rotate_entry(&k_rotate_scaled); }

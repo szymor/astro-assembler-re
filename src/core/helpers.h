@@ -37,3 +37,32 @@ void fill_random_flags(uint32_t rec, uint16_t dx);
  * 0x46ffc0, its position and record) for the point y, x (the original: AX,
  * BX; the nearer one when both play). */
 void pick_nearer_player(uint16_t y, uint16_t x);
+
+/* The 3D helpers (math.c, vectors.c). Their register-level entries run the
+ * same worker on the CPU's registers, so these cores are only called from
+ * plain C: in the differential build they also poison the argument registers
+ * the original callers set. */
+/* Math_RotateVertices (0x4431db) and Math_RotateVerticesScaled (0x44334b):
+ * the word at 0x46ffa4 vertices (three dwords each) from `from` rotated by
+ * the three angles at `angles` into `to` (the original: ESI, EDI, EBP); the
+ * scaled variant scales the results back by 2^14. */
+void rotate_vertices(uint32_t from, uint32_t to, uint32_t angles);
+void rotate_vertices_scaled(uint32_t from, uint32_t to, uint32_t angles);
+/* Core_AddVectors (0x4435ec): (x, y, z) added to the n vectors at `at` (the
+ * original: ESI, ECX, EAX, EBX, EDX; n = 0 runs 2^32 times). */
+void add_vectors(uint32_t at, uint32_t n, uint32_t x, uint32_t y, uint32_t z);
+/* Core_NormaliseVectors (0x443554): the n vectors at `from` projected to
+ * word pairs at `to`, their squared lengths as dwords at `lengths` (the
+ * original: ESI, EBX, EDI, EBP). */
+void normalise_vectors(uint32_t from, uint32_t n, uint32_t to, uint32_t lengths);
+/* Core_StepAngles (0x44359c): the three angles at `at` advance by their steps,
+ * wrapped into [0, 0xb40) (the original: ESI). */
+void step_angles(uint32_t at);
+/* Core_SortDescending (0x4438bc): the dwords at `keys` from byte offset lo to
+ * hi sorted descending, the dwords at `vals` moved along (the original: EBP,
+ * EAX, EBX, ECX). */
+void sort_descending(uint32_t keys, uint32_t vals, uint32_t lo, uint32_t hi);
+/* Core_ProjectPoints (0x41be2a): n word pairs at `points` transformed by the
+ * object at `obj` into the screen table at 0x4b1b2a (the original: EDI, CX,
+ * EBP). */
+void project_points(uint32_t points, uint16_t n, uint32_t obj);
