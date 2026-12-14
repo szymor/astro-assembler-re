@@ -106,7 +106,7 @@ Order from here:
 2. Unreachable code, starting with the blitters (a quarter of what is left)
 3. The shared register-level helpers, as a library
 4. The frame loop
-5. Coverage: two-player playthroughs and the other missing recordings,
+5. Coverage: player 2's special ships and the other missing recordings,
    before the bosses and the script
 6. Enemy collision and spawning together with the level script, then the
    rest of the subsystems; milestone: all gameplay in C
@@ -270,10 +270,12 @@ Order from here:
       ships 1-8 (astro-bot's ship goals, two long recordings; until then no
       recording flew ships 1-8, so their weapons were checked only by the
       fuzz check); every options screen, the keyboard schemes and a key
-      redefinition, the title's attract cycle (`replay-menus`). Before the
-      bosses and the script: two-player playthroughs (player 2's copies are
-      covered only by the fuzz check and two short two-player games so far),
-      the joystick schemes (their readers `0x416c81`, `0x416ca5`, `0x416cc9`
+      redefinition, the title's attract cycle (`replay-menus`); a
+      two-player playthrough to the ending (`replay-full-bot-two-players`:
+      player 2's main ship and capsule items). Before the bosses and the
+      script: player 2's special ships (its fire handlers `Ship1_Fire2`...
+      from `0x4184ea` are reached only by the fuzz check: astro-bot keeps
+      player 2 away from parts), the joystick schemes (their readers `0x416c81`, `0x416ca5`, `0x416cc9`
       need a recording with a joystick, made in the SDL3 frontend),
       difficulty settings in full games, rare situations (the bot can
       produce many of these)
@@ -371,7 +373,8 @@ Options then:
       entry is a test (`replay-full-bot-full-game`)
 - [x] The final boss: only RAIDEN's mega bomb hurts it (modules.md, "Game
       logic: special ships and bosses")
-- [ ] Two-player playthroughs (tracked under phase 3, "Coverage")
+- [x] A two-player playthrough to the ending (`replay-full-bot-two-players`);
+      player 2's special ships are tracked under phase 3, "Coverage"
 - [x] Side-by-side runs against Wine: menus and attract mode identical (RGB565),
       level 1 gameplay the same frame sequence (see port.md, "Checking against
       the original"); timing not comparable (unpaced under Wine)

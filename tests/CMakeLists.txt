@@ -65,7 +65,9 @@ set_tests_properties(fuzz-core PROPERTIES SKIP_RETURN_CODE 77 LABELS regression)
 # quitting (137 158 frames). bot-ships-13456 and bot-ships-278: astro-bot's
 # special-ship goals (ASTRO_BOT_GOAL=ships, and ships:2 for level 1
 # continued with ships:7,8), levels 1-5, which between them assemble and fly
-# all eight ships 1-8 (114 663 and 111 419 frames).
+# all eight ships 1-8 (114 663 and 111 419 frames). bot-two-players:
+# astro-bot's two-player game (ASTRO_BOT_PLAYERS=2) through the ending, both
+# players' hall of fame entries ("TWO", "BOT") and quitting (123 028 frames).
 file(GLOB _full RELATIVE "${_dir}/replays" CONFIGURE_DEPENDS "${_dir}/replays/full/*.rec")
 foreach(r IN LISTS _full)
     get_filename_component(n "${r}" NAME_WE)

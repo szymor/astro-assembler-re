@@ -373,9 +373,9 @@ that survived (on top of the level, lives, score and hits), says when the
   penalises other ships' parts, offers "assemble" at the final boss (below).
 - `ships`, or `ships:<n>[,<n>...]` for a chosen set (1-9): flies special
   ships one after another, for test coverage of their weapons (by default
-  1-8; RAIDEN at the final boss is the full game's). Rewards the most parts
-  of a ship not flown yet (starting another set would wipe them), the energy
-  that ship needs and every flight (counted when the ship appears), plus
+  1-8; RAIDEN at the final boss is the full game's). Rewards every part of
+  the ships not flown yet (a part that wipes a started set scores less), the
+  energy they need and every flight (counted when the ship appears), plus
   staying in a target ship; penalises parts of ships already flown or not
   targeted, and offers "assemble" as soon as a target can be assembled. When
   every target has flown, they all count as not flown again. A ship's
@@ -387,9 +387,22 @@ that survived (on top of the level, lives, score and hits), says when the
   that the next one can start SEEKER, when the frame counter picks its
   choice; `ships:7,8` leaves everything before level 3.
 
+Two players (`ASTRO_BOT_PLAYERS=2`): each decision holds a move for each
+player (player 2 on keyboard set 2: the arrows, Right Shift, Keypad 0), drawn
+independently; lives and scores count both players, and a rollout fails when
+either player loses a ship or leaves the game. The goals look at player 1's
+parts and ships; every part player 2 holds counts against them, because a
+capsule's part depends on both players' parts together (left free, player 2
+took 8 parts by level 5 and RAIDEN never came; a RAIDEN set split between
+the players is lost to both). A rollout still running after 30 s (seen
+once, cause unknown) is dropped as a failed plan and logged. The game has to be set up as a two-player game
+by the menu keys, e.g. the start of `tests/replays/two-players.rec`:
+`800:39:10,1000:1e:6,1100:1c:32,1300:1c:32,1500:19:6,1560:1e:6,1620:1e:6,1680:1e:6,1740:1c:32,1920:1e:6,1980:1e:6,2040:1e:6,2100:1e:6,2160:1c:32,2340:1c:32`.
+
 | Variable | Default | |
 |---|---|---|
 | `ASTRO_BOT_GOAL` | `full` | the goal: `full`, `ships` or `ships:<n>[,<n>...]` |
+| `ASTRO_BOT_PLAYERS` | 1 | 2: play both players of a two-player game (set up in the menus through `ASTRO_KEYS`); player 2 on keyboard set 2 |
 | `ASTRO_BOT_OUT` | | output script (also written at every level change) |
 | `ASTRO_BOT_LEVEL` | 6 | stop when this level is done |
 | `ASTRO_BOT_FRAMES` | | stop at this frame |
@@ -446,6 +459,7 @@ ctest --test-dir build/cmake -j8 --output-on-failure
 | `replay-level1-320x240`, `…-320x240-16x10` | the reduced output resolution and square gameplay pixels |
 | `replay-level1-gamepad` | recorded in the SDL3 frontend with a (virtual) gamepad |
 | `replay-hall-of-fame` | game over, then a hall of fame name entry ("ACE"); the recording starts from a made-up table of low scores so a 750-point game qualifies |
+| `replay-full-bot-two-players` | (long) astro-bot's two-player game through the ending (player 1 assembles RAIDEN for the dome), both players' hall of fame entries ("TWO" first, "BOT" second) and quitting, 123 028 frames; reaches player 2's capsule-item handlers (table `0x471090`) |
 | `replay-two-players` | TWO PLAYERS chosen in Options > Controls, then a two-player game: player 1 runs out of ships first, player 2 plays on, game over |
 | `replay-menus` | the title's attract cycle, every options screen (both players' schemes, a key redefinition, display, sound volumes, difficulty), a short two-player game on the changed controls with pause, abandoned with Escape, and Escape on the title to quit |
 | `replay-level2-start` … `replay-level6-start` | 70 s of each later level started with `ASTRO_LEVEL` (no state from earlier levels; on level 6 no player ship appears) |

@@ -23,6 +23,11 @@
 #define VA_SHIP    0x4700f2u   /* 0 main ship, 1-9 ALPHA..RAIDEN */
 #define VA_WINDOW  0x470089u   /* ship window open */
 #define VA_RESPAWN 0x4700a4u   /* respawn invulnerability: fire 2 is ignored */
+#define PLAYER2    0x158u      /* player 2's fields: player 1's plus this */
+
+/* ASTRO_BOT_PLAYERS: 1, or 2 for a two-player game (the goals are player
+ * 1's; player 2 only plays along). */
+extern int g_players;
 
 typedef struct {
     const char *name;

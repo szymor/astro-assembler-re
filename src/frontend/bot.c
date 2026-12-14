@@ -26,7 +26,13 @@
  * ASTRO_BOT_GOAL=ships (or ships:<n>[,<n>...]) collects and flies special
  * ships one after another, for test coverage of their weapons.
  *
+ * With ASTRO_BOT_PLAYERS=2 it plays both players of a two-player game (set
+ * up through the menus by ASTRO_KEYS): each decision holds a move for each,
+ * player 2 on keyboard set 2, and a rollout fails when either player loses a
+ * ship or leaves the game.
+ *
  *   ASTRO_BOT_GOAL=<goal>    full, ships or ships:<n>[,<n>...] (see above)
+ *   ASTRO_BOT_PLAYERS=<n>    1 (default) or 2
  *   ASTRO_BOT_OUT=<file>     the key script (written at each level and at the end)
  *   ASTRO_BOT_LEVEL=<n>      stop after level n (default 6: play to the ending)
  *   ASTRO_BOT_FRAMES=<n>     stop at this frame (default: no limit)
@@ -35,10 +41,12 @@
  *   ASTRO_BOT_SEG, ASTRO_BOT_HORIZON, ASTRO_BOT_ROLLOUTS, ASTRO_BOT_SEED,
  *   ASTRO_BOT_CP_EVERY, ASTRO_BOT_JOBS   search parameters (see defaults below)
  *
- * Game state it reads (see re/symbols.tsv): lives of player 1 (byte 0x47004f),
- * the "player in game" flag (0x46ffe4, cleared by the last death), the score
- * (0x470050), the level the shell is running, and how often the impact sounds
- * were played (hits, also on bosses, which give no score until they die).
+ * Game state it reads (see re/symbols.tsv): lives of player 1 (byte 0x47004f,
+ * player 2's 0x158 later), the players in the game (0x46ffe4: bit 0 player 1,
+ * bit 1 player 2; a player's last death clears it), the scores (0x470050,
+ * player 2's 0x158 later), the level the shell is running, and how often the
+ * impact sounds were played (hits, also on bosses, which give no score until
+ * they die).
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -56,17 +64,21 @@
 #define MAX_CP      64
 #define MAX_JOBS    64
 
-/* An action: bits 0-3 left/right/up/down, bit 4 fire (held), bit 5 fire 2,
- * bit 6 fire tapped (pressed 3 frames in every 8: every press fires the
- * missiles, which the manual recommends against ground targets), bit 7
- * "assemble": fire 2 pressed at offsets 0-2 and 14-16 from the start of the
- * action (opens the ship window with the first complete ship selected, then
- * assembles it). Keys of keyboard set 1, player 1's default. */
+/* An action: a byte per player, player 1's in the low byte. Bits 0-3
+ * left/right/up/down, bit 4 fire (held), bit 5 fire 2, bit 6 fire tapped
+ * (pressed 3 frames in every 8: every press fires the missiles, which the
+ * manual recommends against ground targets), bit 7 "assemble": fire 2
+ * pressed at offsets 0-2 and 14-16 from the start of the action (opens the
+ * ship window with the first complete ship selected, then assembles it).
+ * Keys: player 1 on keyboard set 1 (O P Q A, Space, Return), player 2 on
+ * set 2 (the arrows, Right Shift, Keypad 0), the players' defaults. */
+typedef uint16_t bot_action;
 #define A_TAP 0x40
 #define A_ASSEMBLE 0x80
 #define TAP_PERIOD 8
 #define TAP_DOWN 3
-static const uint8_t k_keys[6] = {0x18, 0x19, 0x10, 0x1e, 0x39, 0x1c};
+static const uint8_t k_keys[2][6] = {{0x18, 0x19, 0x10, 0x1e, 0x39, 0x1c}, {0xcb, 0xcd, 0xc8, 0xd0, 0x36, 0x52}};
+int g_players = 1;                              /* bot.h */
 
 static int g_seg = 20, g_horizon = 6, g_rollouts = 24, g_cp_every = 2, g_jobs = 8;
 static int g_target_level = 6;
@@ -76,12 +88,12 @@ static uint64_t g_rng = 0x9e3779b97f4a7c15ull;
 static const bot_goal *g_goal;
 
 static enum { MAIN, ROLLOUT } g_mode = MAIN;
-static uint8_t g_action;                       /* held now */
+static bot_action g_action;                    /* held now */
 static unsigned long g_action_start;           /* frame the current action began */
 static unsigned long g_next_decision;
 
 /* rollout child */
-static uint8_t g_plan[MAX_HORIZON];
+static bot_action g_plan[MAX_HORIZON];
 static unsigned long g_plan_start;
 static int g_result_fd = -1;
 static int g_start_lives, g_start_ingame, g_start_level, g_min_lives;
@@ -97,13 +109,13 @@ static unsigned long impacts(void)
 }
 
 /* main line */
-typedef struct { unsigned long frame; uint8_t action; } change;
+typedef struct { unsigned long frame; bot_action action; } change;
 static change *g_log;
 static size_t g_log_len, g_log_cap;
 typedef struct { pid_t pid; int fd; unsigned long frame; } checkpoint;
 static checkpoint g_cp[MAX_CP];
 static int g_ncp, g_decisions;
-static uint8_t g_warm[MAX_HORIZON];
+static bot_action g_warm[MAX_HORIZON];
 static int g_escalation;                       /* failures in a row at this spot */
 static unsigned long g_fail_frame;
 static int g_main_lives = -1, g_allow_loss;
@@ -117,11 +129,13 @@ static uint64_t rnd(void)
     return g_rng;
 }
 
-static int lives(void) { return mem[VA_LIVES]; }
-static int ingame(void) { return (int)rd32(VA_INGAME); }
-static uint32_t score(void) { return rd32(VA_SCORE); }
+/* Both players' together in a two-player game. */
+static int lives(void) { return mem[VA_LIVES] + (g_players == 2 ? mem[VA_LIVES + PLAYER2] : 0); }
+static int ingame(void) { uint32_t m = rd32(VA_INGAME); return g_players == 2 ? (int)(m & 1) + (int)(m >> 1 & 1) : (int)m; }
+static uint32_t score(void) { return rd32(VA_SCORE) + (g_players == 2 ? rd32(VA_SCORE + PLAYER2) : 0); }
 
-static uint8_t random_action(uint8_t prev)
+/* One player's next move: often the same as before. */
+static uint8_t random_move(uint8_t prev)
 {
     if (rnd() % 100 < 45) return prev;
     static const uint8_t dirs[9] = {0, 1, 2, 4, 8, 1 | 4, 2 | 4, 1 | 8, 2 | 8};
@@ -132,9 +146,18 @@ static uint8_t random_action(uint8_t prev)
     return a;
 }
 
+/* Player 2's move is drawn only in a two-player game, so a one-player search
+ * uses the random numbers as before. */
+static bot_action random_action(bot_action prev)
+{
+    bot_action a = random_move((uint8_t)prev);
+    if (g_players == 2) a |= (bot_action)(random_move((uint8_t)(prev >> 8)) << 8);
+    return a;
+}
+
 /* ---- the key script ------------------------------------------------------ */
 
-static void log_action(unsigned long frame, uint8_t a)
+static void log_action(unsigned long frame, bot_action a)
 {
     if (g_log_len && g_log[g_log_len - 1].action == a) return;
     if (g_log_len && g_log[g_log_len - 1].frame == frame) { g_log[g_log_len - 1].action = a; return; }
@@ -147,7 +170,7 @@ static void log_action(unsigned long frame, uint8_t a)
     g_log[g_log_len++] = (change){frame, a};
 }
 
-static void set_action(unsigned long frame, uint8_t a)
+static void set_action(unsigned long frame, bot_action a)
 {
     if (a != g_action) g_action_start = frame;
     g_action = a;
@@ -172,18 +195,20 @@ static void write_script(unsigned long end_frame)
         fwrite(menu, 1, n, f);
         first = n == 0;
     }
-    for (int k = 0; k < 6; k++) {
+    for (int pk = 0; pk < 6 * g_players; pk++) {
+        const int pl = pk / 6, k = pk % 6;
         unsigned long down = 0;
         bool held = false;
-#define EMIT(from, to) do { fprintf(f, "%s%lu:%02x:%lu", first ? "" : ",", (unsigned long)(from), k_keys[k], \
+#define EMIT(from, to) do { fprintf(f, "%s%lu:%02x:%lu", first ? "" : ",", (unsigned long)(from), k_keys[pl][k], \
                                     (unsigned long)((to) - (from))); first = false; } while (0)
         for (size_t i = 0; i <= g_log_len; i++) {
             unsigned long fr = i < g_log_len ? g_log[i].frame : end_frame;
-            bool on = i < g_log_len && (g_log[i].action >> k & 1);
+            const uint8_t act = i < g_log_len ? (uint8_t)(g_log[i].action >> (8 * pl)) : 0;
+            bool on = i < g_log_len && (act >> k & 1);
             if (on && !held) { down = fr; held = true; }
             else if (!on && held) { EMIT(down, fr); held = false; }
             /* fire tapped during this change interval: one entry per press */
-            if (k == 4 && i < g_log_len && (g_log[i].action & A_TAP) && !(g_log[i].action & 0x10)) {
+            if (k == 4 && i < g_log_len && (act & A_TAP) && !(act & 0x10)) {
                 unsigned long to = i + 1 < g_log_len ? g_log[i + 1].frame : end_frame;
                 for (unsigned long t = fr - fr % TAP_PERIOD; t < to; t += TAP_PERIOD) {
                     unsigned long a = t < fr ? fr : t, b = t + TAP_DOWN < to ? t + TAP_DOWN : to;
@@ -191,7 +216,7 @@ static void write_script(unsigned long end_frame)
                 }
             }
             /* assemble: fire 2 presses relative to the interval's start */
-            if (k == 5 && i < g_log_len && (g_log[i].action & A_ASSEMBLE)) {
+            if (k == 5 && i < g_log_len && (act & A_ASSEMBLE)) {
                 unsigned long to = i + 1 < g_log_len ? g_log[i + 1].frame : end_frame;
                 static const unsigned long win[2][2] = {{0, 3}, {14, 17}};
                 for (int w = 0; w < 2; w++) {
@@ -251,36 +276,51 @@ static void report(bool dead)
 
 static void rollout_frame(unsigned long f)
 {
-    bool dead = lives() < g_min_lives || (g_start_ingame && !ingame()) ||
+    bool dead = lives() < g_min_lives || ingame() < g_start_ingame ||
                 (shell_current_level == 0 && g_start_level != 0);   /* back in the menus: game over */
     if (dead) report(true);
     if (shell_current_level > g_start_level) report(false);
     unsigned long t = f - g_plan_start;
     if (t >= (unsigned long)(g_horizon * g_seg)) report(false);
     if (t % (unsigned long)g_seg == 0) {
-        uint8_t a = g_plan[t / (unsigned long)g_seg];
+        bot_action a = g_plan[t / (unsigned long)g_seg];
         if (a != g_action) g_action_start = f;      /* as set_action does in the main line */
         g_action = a;
     }
 }
 
+/* A rollout takes milliseconds; one still running after this many seconds
+ * is stuck (seen once, cause unknown): it reports STUCK_FIT and leaves, and
+ * the main line logs it and counts it as a failed plan. Without this the main
+ * line would wait for it forever. */
+#define ROLLOUT_TIMEOUT 30
+#define STUCK_FIT (-2e30)
+
+static void rollout_stuck(int sig)
+{
+    (void)sig;
+    const double fit = STUCK_FIT;
+    if (write(g_result_fd, &fit, sizeof fit) != sizeof fit) {}
+    _exit(0);
+}
+
 /* Fork the rollouts for the decision at frame f. Returns true in a rollout
  * child (which then just keeps playing), false in the main line, with the best
  * plan in `best` and its fitness in *best_fit. */
-static bool run_rollouts(unsigned long f, uint8_t best[MAX_HORIZON], double *best_fit)
+static bool run_rollouts(unsigned long f, bot_action best[MAX_HORIZON], double *best_fit)
 {
     int n = g_rollouts * (1 + g_escalation);
     if (n > 256) n = 256;
-    static uint8_t plans[256][MAX_HORIZON];
+    static bot_action plans[256][MAX_HORIZON];
     const bool ready = g_goal->assemble_ready();
     for (int i = 0; i < n; i++) {
-        uint8_t prev = g_action;
+        bot_action prev = g_action;
         for (int s = 0; s < g_horizon; s++) {
             if (i == 0) plans[i][s] = s + 1 < g_horizon ? g_warm[s + 1] : random_action(g_warm[s]);
             else if (i == 1) plans[i][s] = g_action;
             else plans[i][s] = prev = random_action(prev);
             /* assembling (when the goal offers it): first segment of a quarter of the plans */
-            if (ready && s == 0 && i >= 2 && i % 4 == 0) plans[i][s] = prev = (uint8_t)((plans[i][s] & 0x0f) | A_ASSEMBLE | 0x10);
+            if (ready && s == 0 && i >= 2 && i % 4 == 0) plans[i][s] = prev = (bot_action)((plans[i][s] & 0xff00) | (plans[i][s] & 0x0f) | A_ASSEMBLE | 0x10);
         }
     }
     struct { pid_t pid; int fd, idx; } run[MAX_JOBS];
@@ -308,6 +348,8 @@ static bool run_rollouts(unsigned long f, uint8_t best[MAX_HORIZON], double *bes
                 g_start_impacts = impacts();
                 if (g_plan[0] != g_action) g_action_start = f;
                 g_action = g_plan[0];
+                signal(SIGALRM, rollout_stuck);
+                alarm(ROLLOUT_TIMEOUT);
                 return true;
             }
             close(fds[1]);
@@ -323,12 +365,18 @@ static bool run_rollouts(unsigned long f, uint8_t best[MAX_HORIZON], double *bes
             double fit = -1e30;
             if (read(run[r].fd, &fit, sizeof fit) != sizeof fit) fit = -1e30;
             close(run[r].fd);
+            if (fit == STUCK_FIT) {
+                fprintf(stderr, "bot: frame %lu: rollout %d stuck for %ds (plan", f, run[r].idx, ROLLOUT_TIMEOUT);
+                for (int s = 0; s < g_horizon; s++) fprintf(stderr, " %04x", plans[run[r].idx][s]);
+                fprintf(stderr, "), dropped\n");
+                fit = -1e30;
+            }
             if (fit > *best_fit) { *best_fit = fit; besti = run[r].idx; }
             run[r] = run[--running];
             break;
         }
     }
-    memcpy(best, plans[besti < 0 ? 1 : besti], MAX_HORIZON);
+    memcpy(best, plans[besti < 0 ? 1 : besti], sizeof plans[0]);
     return false;
 }
 
@@ -448,7 +496,7 @@ static void main_frame(unsigned long f)
 
     if (g_decisions++ % g_cp_every == 0) make_checkpoint(f);   /* a resumed copy continues here too */
 
-    uint8_t best[MAX_HORIZON];
+    bot_action best[MAX_HORIZON];
     double fit;
     if (run_rollouts(f, best, &fit)) return;      /* rollout child: keep playing */
 
@@ -534,6 +582,7 @@ bool plat_init(const char *title)
     g_target_level = env_int("ASTRO_BOT_LEVEL", 6, 1, 6);
     g_frame_limit = (unsigned long)env_int("ASTRO_BOT_FRAMES", 0, 0, 0x7fffffff);
     g_from = (unsigned long)env_int("ASTRO_BOT_FROM", 0, 0, 0x7fffffff);
+    g_players = env_int("ASTRO_BOT_PLAYERS", 1, 1, 2);
     g_out = getenv("ASTRO_BOT_OUT");
     g_goal = bot_goal_select(getenv("ASTRO_BOT_GOAL"));
     if (!g_goal) {
@@ -577,10 +626,13 @@ static bool tap_down(unsigned long frame) { return frame % TAP_PERIOD < TAP_DOWN
 
 void plat_keys(uint8_t dik[256])
 {
-    for (int k = 0; k < 6; k++)
-        if (g_action >> k & 1) dik[k_keys[k]] = 0x80;
-    if ((g_action & A_TAP) && tap_down(video_frame_count())) dik[k_keys[4]] = 0x80;
-    if ((g_action & A_ASSEMBLE) && assemble_down(video_frame_count() - g_action_start)) dik[k_keys[5]] = 0x80;
+    for (int pl = 0; pl < g_players; pl++) {
+        const uint8_t act = (uint8_t)(g_action >> (8 * pl));
+        for (int k = 0; k < 6; k++)
+            if (act >> k & 1) dik[k_keys[pl][k]] = 0x80;
+        if ((act & A_TAP) && tap_down(video_frame_count())) dik[k_keys[pl][4]] = 0x80;
+        if ((act & A_ASSEMBLE) && assemble_down(video_frame_count() - g_action_start)) dik[k_keys[pl][5]] = 0x80;
+    }
 }
 
 int plat_joystick_count(void) { return 0; }

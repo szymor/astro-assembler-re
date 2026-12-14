@@ -21,6 +21,10 @@ static int popcount(uint32_t x) { int n = 0; while (x) { n += x & 1; x >>= 1; } 
 
 static int parts_of(int ship) { return popcount(rd32(VA_PARTS) >> (3 * (ship - 1)) & 7); }
 static int parts_except(int ship) { return popcount(rd32(VA_PARTS) & 0x07ffffffu & ~(7u << (3 * (ship - 1)))); }
+/* Player 2's parts, all of them a hindrance: a capsule's part depends on
+ * both players' parts together (OR'd), so any of player 2's steers the
+ * capsules to that ship (its next part, or a part player 1 then can't get). */
+static int parts_p2(void) { return g_players == 2 ? popcount(rd32(VA_PARTS + PLAYER2) & 0x07ffffffu) : 0; }
 static int energy_needed(int ship) { return ship <= 3 ? 8 : ship <= 6 ? 16 : 24; }
 
 /* Assembling can start: the set is complete, the energy suffices, the main
@@ -50,7 +54,7 @@ static int raiden_parts(void)
 
 static double full_value(void)
 {
-    return RAIDEN_PART_WEIGHT * raiden_parts() - OTHER_PART_WEIGHT * parts_except(9) +
+    return RAIDEN_PART_WEIGHT * raiden_parts() - OTHER_PART_WEIGHT * (parts_except(9) + parts_p2()) +
            ENERGY_WEIGHT * mem[VA_ENERGY];
 }
 
@@ -63,8 +67,8 @@ static bool full_assemble_ready(void)
 
 static void full_describe(char *buf, size_t size)
 {
-    snprintf(buf, size, "energy %d raiden %d other %d boss %d", mem[VA_ENERGY], raiden_parts(), parts_except(9),
-             (int)rd32(VA_BOSS));
+    snprintf(buf, size, "energy %d raiden %d other %d p2 %d boss %d", mem[VA_ENERGY], raiden_parts(), parts_except(9),
+             parts_p2(), (int)rd32(VA_BOSS));
 }
 
 static const bot_goal k_full = {"full", full_value, full_assemble_ready, full_describe, NULL};
@@ -111,7 +115,7 @@ static void ships_frame(void)
 static double ships_value(void)
 {
     const uint32_t u = unflown();
-    int mine = 0, other = 0, need = 0;
+    int mine = 0, other = parts_p2(), need = 0;
     for (int s = 1; s <= 9; s++) {
         if (u >> s & 1) {
             mine += parts_of(s);
