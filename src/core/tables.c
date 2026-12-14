@@ -13,11 +13,11 @@
  * 0x46ffa0 clear), 4 from the dword at +4 if that is not 0. CX = the entries
  * left to visit.
  */
-HAND_FN(41a93d)
+static void clear_finished_a_r(regs32 *r)
 {
     uint16_t cx = rd16(0x4b0c60u);
     test16(cx);
-    if (flag(R_ZF)) { WR_REG(R_ECX, 2, cx); x86_ret(); return; }
+    if (flag(R_ZF)) { set_lo16(&r->ecx, cx); return; }
     uint32_t edi = 0x51e6f4u;
     for (;;) {
         do { edi = add32(edi, 0xc); cmp16(rd16(edi), 0); } while (flag(R_ZF));
@@ -37,10 +37,10 @@ HAND_FN(41a93d)
         cx = dec16(cx);
         if (flag(R_ZF)) break;
     }
-    WR_REG(R_ECX, 2, cx);
-    WR_REG(R_EDI, 4, edi);
-    x86_ret();
+    set_lo16(&r->ecx, cx);
+    r->edi = edi;
 }
+HELPER_NOARGS(41a93d, clear_finished_a, clear_finished_a_r)
 
 /*
  * Core_ClearFinishedB (0x41b026): the word at 0x4b0dc8 counts the live entries
@@ -50,11 +50,11 @@ HAND_FN(41a93d)
  * 0xff74 as a signed word) and, in even frames, the dword at +6 grows by 4,
  * wrapping at 0x38. ECX = the entries left to visit.
  */
-HAND_FN(41b026)
+static void clear_finished_b_r(regs32 *r)
 {
     uint32_t ecx = rd16(0x4b0dc8u);
     test16((uint16_t)ecx);
-    if (flag(R_ZF)) { WR_REG(R_ECX, 4, ecx); x86_ret(); return; }
+    if (flag(R_ZF)) { r->ecx = ecx; return; }
     uint32_t edi = 0x51f346u;
     for (;;) {
         do { edi = add32(edi, 0xe); cmp16(rd16(edi), 0); } while (flag(R_ZF));
@@ -85,10 +85,10 @@ HAND_FN(41b026)
         ecx = dec32(ecx);
         if (flag(R_ZF)) break;
     }
-    WR_REG(R_ECX, 4, ecx);
-    WR_REG(R_EDI, 4, edi);
-    x86_ret();
+    r->ecx = ecx;
+    r->edi = edi;
 }
+HELPER_NOARGS(41b026, clear_finished_b, clear_finished_b_r)
 
 /*
  * Core_FindEntryOrFree (0x415e97): the word at 0x4ba740 counts the used
@@ -329,12 +329,12 @@ static uint16_t div_ax_by_byte(uint16_t ax, uint8_t d) { return (uint16_t)((ax %
  * +4 grows by +0xc, and every time the frame counter (byte at 0x46ffa0) is a
  * multiple of the byte at 0x4b0a16 the frame word (+0x12) advances by 2 (mod 0x10).
  */
-HAND_FN(419819)
+static void step_entries24_r(regs32 *r)
 {
     uint16_t cx = rd16(0x4b0a10u);
     test16(cx);
-    if (flag(R_ZF)) { WR_REG(R_ECX, 2, cx); x86_ret(); return; }
-    uint32_t edi = 0x51e058u, eax = EAX, esi = ESI;
+    if (flag(R_ZF)) { set_lo16(&r->ecx, cx); return; }
+    uint32_t edi = 0x51e058u, eax = r->eax, esi = r->esi;
     for (;;) {
         do { edi = add32(edi, 0x18); cmp32(rd32(edi), 0); } while (flag(R_ZF));
         eax = rd32(edi + 8);
@@ -363,9 +363,9 @@ HAND_FN(419819)
         cx = dec16(cx);
         if (flag(R_ZF)) break;
     }
-    WR_REG(R_EAX, 4, eax); WR_REG(R_ECX, 2, cx); WR_REG(R_EDX, 4, 0); WR_REG(R_ESI, 4, esi); WR_REG(R_EDI, 4, edi);
-    x86_ret();
+    r->eax = eax; set_lo16(&r->ecx, cx); r->edx = 0; r->esi = esi; r->edi = edi;
 }
+HELPER_NOARGS(419819, step_entries24, step_entries24_r)
 
 /*
  * Core_StepEntries14 (0x41aa6d): the word at 0x4b0c94 counts the live entries (14
@@ -375,12 +375,12 @@ HAND_FN(419819)
  * the word at +4 is non-zero it drops by 4 every (byte at 0x4b0c9a) ticks; and
  * every (byte at 0x4b0c9b) ticks the word at +6 flips bit 1.
  */
-HAND_FN(41aa6d)
+static void step_entries14_r(regs32 *r)
 {
     uint16_t cx = rd16(0x4b0c94u);
     test16(cx);
-    if (flag(R_ZF)) { WR_REG(R_ECX, 2, cx); x86_ret(); return; }
-    uint32_t edi = 0x51ed82u, eax = EAX;
+    if (flag(R_ZF)) { set_lo16(&r->ecx, cx); return; }
+    uint32_t edi = 0x51ed82u, eax = r->eax;
     for (;;) {
         do { edi = add32(edi, 0xe); cmp16(rd16(edi), 0); } while (flag(R_ZF));
         wr16(edi, sub16(rd16(edi), 8));
@@ -411,9 +411,9 @@ HAND_FN(41aa6d)
         cx = dec16(cx);
         if (flag(R_ZF)) break;
     }
-    WR_REG(R_EAX, 4, eax); WR_REG(R_ECX, 2, cx); WR_REG(R_EDX, 2, 0); WR_REG(R_EDI, 4, edi);
-    x86_ret();
+    r->eax = eax; set_lo16(&r->ecx, cx); set_lo16(&r->edx, 0); r->edi = edi;
 }
+HELPER_NOARGS(41aa6d, step_entries14, step_entries14_r)
 
 
 /*

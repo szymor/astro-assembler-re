@@ -1325,13 +1325,9 @@ static uint32_t e8_animate(uint32_t e)
     if (frame == rd32(e + 0x9a)) {
         wr16(G_SHOT_ANGLE, 0x801);
         wr16(G_SHOT_SPREAD, rd16(e + 0x56));
-        WR_REG(R_EDI, 4, rd32(e + 0x96));
-        WR_REG(R_EAX, 4, sar(rd32(e + 0x10) + rd32(e + 0x90), 3));
-        WR_REG(R_ECX, 4, sar(rd32(e + 0xc) + rd32(e + 0x8c), 3));
-        WR_REG(R_EDX, 2, rd16(e + 0x94));
-        WR_REG(R_EBX, 4, wrap & 0xffff0000u);
+        start_object28(sar(rd32(e + 0xc) + rd32(e + 0x8c), 3), sar(rd32(e + 0x10) + rd32(e + 0x90), 3),
+                       0, rd16(e + 0x94), rd32(e + 0x96));
         WR_REG(R_EBP, 4, e);
-        core_call(f_41bea9, 0x425b1bu);
         WR_REG(R_ECX, 4, 0x3e8);
         core_call(f_44779f, 0x425b25u);
         e = EBP;

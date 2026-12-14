@@ -31,27 +31,47 @@ HAND_FN(408cf1)
  * The count word at 0x4b1b28 goes up. EAX, EBX are left as those two values and
  * EDI as the offset; ESI is preserved. Flags: those of the addition to EDI.
  */
-HAND_FN(41bea9)
+static void start_object28_r(regs32 *r)
 {
     wr16(0x4b1b28u, inc16(rd16(0x4b1b28u)));
     uint32_t e = 0x520220u;
     do e += 0x1c; while (rd16(e) != 0);
     wr16(e, 1);
-    wr32(e + 2, ECX);
-    wr32(e + 6, EAX);
+    wr32(e + 2, r->ecx);
+    wr32(e + 6, r->eax);
     wr16(e + 0x12, 0);
     wr16(e + 0x14, rd16(0x46ff42u));
-    wr16(e + 0x16, (uint16_t)EBX);
-    wr16(e + 0x18, (uint16_t)EDX);
+    wr16(e + 0x16, (uint16_t)r->ebx);
+    wr16(e + 0x18, (uint16_t)r->edx);
     wr16(e + 0x1a, rd16(0x46ff44u));
-    const uint32_t edi = add32(EDI, rd32(G_ARENA_BASE));
+    const uint32_t edi = add32(r->edi, rd32(G_ARENA_BASE));
     const uint32_t eax = (uint32_t)(int32_t)(int16_t)rd16(edi + 0x1f4f74u);
     const uint32_t ebx = (uint32_t)(int32_t)(int16_t)rd16(edi + 0x1f4f76u);
     wr32(e + 0xe, eax);
     wr32(e + 0xa, ebx);
-    WR_REG(R_EDI, 4, edi);
-    WR_REG(R_EAX, 4, eax);
-    WR_REG(R_EBX, 4, ebx);
+    r->edi = edi;
+    r->eax = eax;
+    r->ebx = ebx;
+}
+
+void start_object28(uint32_t a2, uint32_t a6, uint16_t w16, uint16_t w18, uint32_t angle)
+{
+    const regs32 before = regs_load();
+    regs32 r = before;
+    r.ecx = a2;
+    r.eax = a6;
+    set_lo16(&r.ebx, w16);
+    set_lo16(&r.edx, w18);
+    r.edi = angle;
+    start_object28_r(&r);
+    diff_poison_regs(&before, &r);
+}
+
+HAND_FN(41bea9)
+{
+    regs32 r = regs_load();
+    start_object28_r(&r);
+    regs_store(&r);
     x86_ret();
 }
 

@@ -793,10 +793,7 @@ static void part_collect(unsigned p)
     for (int i = 0; i < 9; i++) {
         have = left & 7;
         if (have && have != 7) {
-            set32(R_ECX, 0x24);
-            set32(R_ESI, esi);
-            set32(R_EDI, edi);
-            core_call(f_409818, p ? 0x434b57u : 0x434a4au);
+            copy_rows(esi, edi, 0x24);
             wr32(parts, rd32(parts) & 0xfffffff8u);
         }
         const uint32_t v = rd32(parts);

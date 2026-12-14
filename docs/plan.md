@@ -175,9 +175,14 @@ Order from here:
         from `faces.c`). The enemies' models, the player's spheres and the
         outline test call the cores; `draw_faces` keeps the registers, as
         `Render_DrawFaces` does. Fuzz inputs for all seven entries
-  - [ ] The entry steppers and clearers (`Core_StepEntries*`,
+  - [x] The entry steppers and clearers (`Core_StepEntries*`,
         `Core_ClearFinished*`), the timer pairs, `Core_LookupSigned`,
-        `Core_CopyRows`, `Core_StartObject28`
+        `Core_CopyRows`, `Core_StartObject28`: workers on a register set
+        (`HELPER_NOARGS` for the steppers), whose cores poison exactly the
+        register halves the worker changed (`diff_poison_regs`). The
+        weapons' per-frame step, the player's timers, the missiles' homing,
+        the parts window and class 8's shot call them. Fuzz inputs for the
+        five entries that had none
   - [ ] Still generated: the distance `0x41b494` with the bullet spawner
         `0x41b563` (it reads the registers the distance leaves), the sound
         helpers (`0x4470f4`..`0x44779f`), the enemies' hit and death routines

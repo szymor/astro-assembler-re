@@ -23,6 +23,14 @@ static bool loop_count(uint32_t counter_at, uint16_t *cx)
     WR_REG(R_ECX, 2, *cx);
     return *cx != 0;
 }
+static bool loop_count_r(regs32 *r, uint32_t counter_at, uint16_t *cx)
+{
+    *cx = rd16(counter_at);
+    test16(*cx);
+    set_lo16(&r->ecx, *cx);
+    return *cx != 0;
+}
+
 
 /* 41bd40: live entries (stride 0x1e, from 51fd6e) whose deadline at +1a is not
  * above the limit of their kind (the record at +16 of the table at 4b16b8) get a
@@ -58,10 +66,10 @@ HAND_FN(41bd40)
 
 /* 419446: live entries (stride 0xc, from 51db34): +4 falls by 4 (not below 0), the
  * life at +0 by 10; at 0 or below the entry is freed. */
-HAND_FN(419446)
+static void step_entries_a_r(regs32 *r)
 {
     uint16_t cx;
-    if (loop_count(0x4b08e4, &cx)) {
+    if (loop_count_r(r, 0x4b08e4, &cx)) {
         uint32_t edi = 0x51db34;
         for (;;) {
             edi = add32(edi, 0xc);
@@ -78,22 +86,22 @@ HAND_FN(419446)
             cx = dec16(cx);
             if (flag(R_ZF)) break;
         }
-        WR_REG(R_ECX, 2, cx);
-        WR_REG(R_EDI, 4, edi);
+        set_lo16(&r->ecx, cx);
+        r->edi = edi;
     }
-    x86_ret();
 }
+HELPER_NOARGS(419446, step_entries_a, step_entries_a_r)
 
 /* 419971: live entries (stride 0xc, from 51e3c4): life +0 falls by 12; at 0 the
  * entry is freed and so ends the loop if it was the last; below 0 it is cleared
  * too; +4 grows by 4 for the others. */
-HAND_FN(419971)
+static void step_entries_b_r(regs32 *r)
 {
     uint16_t cx;
-    if (loop_count(0x4b0aa0, &cx)) {
+    if (loop_count_r(r, 0x4b0aa0, &cx)) {
         uint32_t edi = 0x51e3c4;
-        WR_REG(R_EAX, 2, 0xc);
-        WR_REG(R_EDX, 2, 0);
+        set_lo16(&r->eax, 0xc);
+        set_lo16(&r->edx, 0);
         for (;;) {
             edi = add32(edi, 0xc);
             cmp16(rd16(edi), 0);
@@ -109,21 +117,21 @@ HAND_FN(419971)
             cx = dec16(cx);
             if (flag(R_ZF)) break;
         }
-        WR_REG(R_ECX, 2, cx);
-        WR_REG(R_EDI, 4, edi);
+        set_lo16(&r->ecx, cx);
+        r->edi = edi;
     }
-    x86_ret();
 }
+HELPER_NOARGS(419971, step_entries_b, step_entries_b_r)
 
 /* 41abba: live entries (stride 0x24, from 51ef10): +4 falls by 10; below -132 the
  * entry is freed, and the loop ends when no live entries are left. */
-HAND_FN(41abba)
+static void step_entries_c_r(regs32 *r)
 {
     uint16_t cx;
-    if (loop_count(0x4b0ca8, &cx)) {
+    if (loop_count_r(r, 0x4b0ca8, &cx)) {
         uint32_t edi = 0x51ef10;
-        WR_REG(R_EAX, 2, 0xa);
-        WR_REG(R_EDX, 2, 0);
+        set_lo16(&r->eax, 0xa);
+        set_lo16(&r->edx, 0);
         for (;;) {
             edi = add32(edi, 0x24);
             cmp16(rd16(edi), 0);
@@ -138,11 +146,11 @@ HAND_FN(41abba)
             cx = dec16(cx);
             if (flag(R_ZF)) break;
         }
-        WR_REG(R_ECX, 2, cx);
-        WR_REG(R_EDI, 4, edi);
+        set_lo16(&r->ecx, cx);
+        r->edi = edi;
     }
-    x86_ret();
 }
+HELPER_NOARGS(41abba, step_entries_c, step_entries_c_r)
 
 /* 446bc6: the first free entry (stride 0x14, from 517c5c) of a list is filled
  * with the state 1 and four values from 517ec8..517ed4; its counter grows. */

@@ -249,6 +249,45 @@ static inline void regs_store(const regs32 *r)
 static inline uint16_t lo16(uint32_t r) { return (uint16_t)r; }
 static inline void set_lo16(uint32_t *r, uint16_t v) { *r = (*r & 0xffff0000u) | v; }
 
+/* For a helper's core that runs its register-level worker on a copy of the
+ * registers (regs_load): in the differential build the 16-bit halves the
+ * worker changed, and the flags, are poisoned (DIFF_POISON below). */
+#ifdef RT_DIFF
+void rt_diff_poison(unsigned off, unsigned size);
+static inline void diff_poison_regs(const regs32 *before, const regs32 *after)
+{
+    static const unsigned off[7] = {0x0, 0x4, 0x8, 0xc, 0x14, 0x18, 0x1c};
+    const uint32_t b[7] = {before->eax, before->ecx, before->edx, before->ebx, before->ebp, before->esi, before->edi};
+    const uint32_t a[7] = {after->eax, after->ecx, after->edx, after->ebx, after->ebp, after->esi, after->edi};
+    for (int i = 0; i < 7; i++) {
+        if ((uint16_t)a[i] != (uint16_t)b[i]) rt_diff_poison(off[i], 2);
+        if (a[i] >> 16 != b[i] >> 16) rt_diff_poison(off[i] + 2, 2);
+    }
+    rt_diff_poison(0x200u, 0xcu);
+}
+#else
+static inline void diff_poison_regs(const regs32 *before, const regs32 *after) { (void)before; (void)after; }
+#endif
+
+/* A shared helper without arguments, written as one worker on a register set:
+ * `name` (helpers.h) runs it on a copy of the registers, the register-level
+ * entry at `addr` on the CPU's registers. */
+#define HELPER_NOARGS(addr, name, worker)                                      \
+    void name(void)                                                            \
+    {                                                                          \
+        const regs32 before = regs_load();                                     \
+        regs32 r = before;                                                     \
+        worker(&r);                                                            \
+        diff_poison_regs(&before, &r);                                         \
+    }                                                                          \
+    HAND_FN(addr)                                                              \
+    {                                                                          \
+        regs32 r = regs_load();                                                \
+        worker(&r);                                                            \
+        regs_store(&r);                                                        \
+        x86_ret();                                                             \
+    }
+
 /* RET: pop the return address (Ghidra keeps it in its EIP slot, 0x284) and
  * report it to the caller's check (RT_CALL). */
 static inline void x86_ret(void)

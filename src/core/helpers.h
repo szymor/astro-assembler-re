@@ -66,3 +66,27 @@ void sort_descending(uint32_t keys, uint32_t vals, uint32_t lo, uint32_t hi);
  * object at `obj` into the screen table at 0x4b1b2a (the original: EDI, CX,
  * EBP). */
 void project_points(uint32_t points, uint16_t n, uint32_t obj);
+
+/* Per-frame steps and small table routines (lists.c, tables.c, stage.c,
+ * init.c, spawn.c): one worker on a register set each, which the core runs
+ * on a copy of the registers (poisoning what it changed, and the argument
+ * registers, in the differential build). */
+void step_entries_a(void);       /* 0x419446: entries from 0x51db34 (stride 0xc) */
+void step_entries_b(void);       /* 0x419971: entries from 0x51e3c4 (stride 0xc) */
+void step_entries_c(void);       /* 0x41abba: entries from 0x51ef10 (stride 0x24) */
+void step_entries24(void);       /* 0x419819: entries from 0x51e070 (stride 0x18) */
+void step_entries14(void);       /* 0x41aa6d: entries from 0x51ed90 (stride 0xe) */
+void clear_finished_a(void);     /* 0x41a93d: entries from 0x51e700 (stride 0xc) */
+void clear_finished_b(void);     /* 0x41b026: entries from 0x51f354 (stride 0xe) */
+/* Core_StepTimerPairs (0x414a91): the eight (counter, flag) word pairs at `at`. */
+void timer_pairs(uint32_t at);
+/* Core_LookupSigned (0x41b740): the angle (the original's BX) towards the
+ * offset at 0x46ffc8 / 0x46ffcc, divided by `divisor` (EBX). */
+uint16_t lookup_signed(uint32_t divisor);
+/* Core_CopyRows (0x409818): `rows` rows of 16 dwords from `from` to `to`, the
+ * destination skipping 0x330 bytes after each (ESI, EDI, CX; 0 rows = 65536). */
+void copy_rows(uint32_t from, uint32_t to, uint16_t rows);
+/* Core_StartObject28 (0x41bea9): a new entry of the 28-byte table after
+ * 0x520220 with the dwords a2, a6 (ECX, EAX), the words w16, w18 (BX, DX)
+ * and the direction of the sine/cosine table offset `angle` (EDI). */
+void start_object28(uint32_t a2, uint32_t a6, uint16_t w16, uint16_t w18, uint32_t angle);

@@ -236,7 +236,10 @@ build, fuzz check, coverage and profiling builds) carries over.
   rather than calling the core, the core is called from plain C only and
   poisons the argument registers too. Plain C that stands for a routine
   which keeps the registers (`draw_faces` for `Render_DrawFaces`) saves and
-  restores them around the poisoning cores it calls.
+  restores them around the poisoning cores it calls. A core that runs its
+  worker on a copy of the CPU's registers poisons just the 16-bit halves
+  the worker changed (`diff_poison_regs`), so a path that leaves a register
+  alone does not poison it.
 - **Limits**: a function nobody calls in any recording cannot be checked, so
   it is not kept unless the fuzz check below calls it (`0x40b866`, `0x4422c2`, and 15 of the 18 one-store setters
   in the `0x4240xx`-`0x4244xx` range).

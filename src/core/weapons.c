@@ -308,10 +308,9 @@ static void missiles_step(void)
                 wr16(G_TARGETS_LEFT, (uint16_t)(rd16(G_TARGETS_LEFT) - 1));
             } while (rd16(G_TARGETS_LEFT));
             if (!move) {
-                WR_REG(R_EBX, 4, rd32(G_NEAREST));
-                core_call(f_41b740, 0x41a698u);       /* Core_LookupSigned: the angle to it */
+                const uint16_t to = lookup_signed(rd32(G_NEAREST));   /* the angle to it */
                 const int16_t angle = (int16_t)rd16(m + 6);
-                int16_t turn = (int16_t)((uint16_t)EBX - (uint16_t)angle);
+                int16_t turn = (int16_t)(to - (uint16_t)angle);
                 if (turn > 0x168) turn = (int16_t)(turn - 0x2d0);
                 else if (turn < -0x168) turn = (int16_t)(turn + 0x2d0);
                 const int16_t rate = rd8(m + 9);
@@ -492,16 +491,16 @@ static void weapon(unsigned p)
 HAND_FN(4183ee)
 {
     const entry_regs saved = entry_regs_save();
-    core_call(f_419446, 0x4183f3u);
+    step_entries_a();
     bombs_step();
-    core_call(f_419819, 0x4183fdu);
-    core_call(f_419971, 0x418402u);
+    step_entries24();
+    step_entries_b();
     missiles_step();
-    core_call(f_41a93d, 0x41840cu);
-    core_call(f_41aa6d, 0x418411u);
-    core_call(f_41abba, 0x418416u);
+    clear_finished_a();
+    step_entries14();
+    step_entries_c();
     satellites_step();
-    core_call(f_41b026, 0x418420u);
+    clear_finished_b();
     if (rd32(G_PLAYER_MASK) & 1) weapon(0);
     if (rd32(G_PLAYER_MASK) & 2) weapon(1);
     entry_regs_restore(&saved);

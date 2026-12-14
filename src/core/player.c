@@ -379,8 +379,7 @@ HAND_FN(414884)
         pw_set(p, P1_LEAN_MAX, rd8(step + (rd32(G_PLAYER_MASK) == 3 ? G_LEAN_RANGE2 : G_LEAN_RANGE)));
     }
     for (unsigned p = 0; p < 2; p++) {
-        WR_REG(R_ESI, 4, G_TIMERS + 0x20 * p);
-        core_call(f_414a91, p ? 0x414a1au : 0x4149e6u);
+        timer_pairs(G_TIMERS + 0x20 * p);
         const int8_t d = (int8_t)(pb(p, P1_SHOWN_ENERGY) - pb(p, P1_ENERGY));
         if (d) {
             const uint8_t shown = (uint8_t)(pb(p, P1_SHOWN_ENERGY) + (d < 0 ? 1 : -1));

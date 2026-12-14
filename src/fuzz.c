@@ -129,6 +129,7 @@ static void list_step(uint32_t counter, uint32_t first, uint32_t stride, int wid
 }
 static void in_clear_finished_a(void) { list_step(0x4b0c60, 0x51e700, 0xc, 2); }
 static void in_clear_finished_b(void) { list_step(0x4b0dc8, 0x51f354, 0xe, 2); }
+static void in_step_entries_a(void) { list_step(0x4b08e4, 0x51db40, 0xc, 2); }
 static void in_step_entries_b(void) { list_step(0x4b0aa0, 0x51e3d0, 0xc, 2); }
 static void in_step_entries_c(void) { list_step(0x4b0ca8, 0x51ef34, 0x24, 2); }
 static void in_step_entries_24(void)
@@ -1358,6 +1359,49 @@ static void in_movers(void)
     wr32(0x4b0e10, chance(20) ? 0x1b + below(0xa6) : 0);
 }
 static void in_angle(void) { WR_REG(R_ESI, 4, edge32()); }
+/* Core_StepTimerPairs: eight (counter, flag) pairs, counters often small and
+ * below 0x800 (DIV BL by 8: a larger counter's quotient overflows AL, which
+ * traps in the original). */
+static void in_timer_pairs(void)
+{
+    for (int i = 0; i < 8; i++) {
+        wr16(SCRATCH + 4 * i, chance(30) ? 0 : (uint16_t)(chance(50) ? below(20) : below(0x800)));
+        wr16(SCRATCH + 4 * i + 2, (uint16_t)rnd());
+    }
+    WR_REG(R_ESI, 4, SCRATCH);
+    WR_REG(R_EAX, 4, edge32());
+}
+/* Core_LookupSigned: an offset no larger than the divisor / 2^16, so the
+ * quotient indexes the angle table (as for every target in range). */
+static void in_lookup_signed(void)
+{
+    const uint32_t mag = 0x10000u + below(0x7fff0000u);
+    const int32_t d = chance(50) ? (int32_t)mag : -(int32_t)mag;
+    const int32_t lim = (int32_t)(mag >> 16);
+    wr32(0x46ffc8, edge32());
+    wr32(0x46ffcc, (uint32_t)((int32_t)below(2u * (uint32_t)lim + 1) - lim));
+    WR_REG(R_EBX, 4, (uint32_t)d);
+}
+static void in_copy_rows(void)
+{
+    const uint16_t rows = (uint16_t)(1 + below(8));
+    rand_bytes(SCRATCH, 0x40u * rows);
+    WR_REG(R_ESI, 4, SCRATCH);
+    WR_REG(R_EDI, 4, SCRATCH2);
+    WR_REG(R_ECX, 4, (edge32() & 0xffff0000u) | rows);
+}
+/* Core_StartObject28: some free entry after 0x520220; EDI an offset into the
+ * sine/cosine pairs. */
+static void in_start_object28(void)
+{
+    slots(0x52023c, 0x1c, 1 + below(20), 2, 60, true, NULL);
+    wr16(0x4b1b28, edge16());
+    WR_REG(R_EDI, 4, 4 * below(0x2d0));
+    WR_REG(R_EAX, 4, edge32());
+    WR_REG(R_EBX, 4, edge32());
+    WR_REG(R_ECX, 4, edge32());
+    WR_REG(R_EDX, 4, edge32());
+}
 
 /* The 3D helpers. Angles are byte offsets into the sine/cosine pairs, below
  * 0xb40 and multiples of 4 (as Core_StepAngles keeps them). */
@@ -1458,6 +1502,11 @@ static const target k_targets[] = {
     {"Input_KeyboardP2_Layout4", f_416c14, in_bind_keys, 10},
     {"Core_InsertRank", f_444a7c, in_insert_rank, 100},
     {"Core_AddEntry8", f_4137f4, in_cue, 50},
+    {"Core_StepEntriesA", f_419446, in_step_entries_a, 50},
+    {"Core_StepTimerPairs", f_414a91, in_timer_pairs, 50},
+    {"Core_LookupSigned", f_41b740, in_lookup_signed, 50},
+    {"Core_CopyRows", f_409818, in_copy_rows, 20},
+    {"Core_StartObject28", f_41bea9, in_start_object28, 20},
     {"Math_RotateVertices", f_4431db, in_rotate, 20},
     {"Math_RotateVerticesScaled", f_44334b, in_rotate, 20},
     {"Core_AddVectors", f_4435ec, in_add_vectors, 20},

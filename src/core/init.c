@@ -105,19 +105,37 @@ HAND_FN(40982e)
  * each are copied from ESI to EDI; EDI skips 0x330 bytes after each row.
  * ECX ends at 0; flags: those of DEC CX (CF of the last EDI addition).
  */
-HAND_FN(409818)
+static void copy_rows_r(regs32 *r)
 {
-    uint16_t rows = (uint16_t)ECX;
-    uint32_t esi = ESI, edi = EDI;
+    uint16_t rows = (uint16_t)r->ecx;
+    uint32_t esi = r->esi, edi = r->edi;
     do {
         copy_forward(edi, esi, 0x40);
         esi += 0x40;
         edi = add32(edi + 0x40, 0x330);
         rows = dec16(rows);
     } while (!flag(R_ZF));
-    WR_REG(R_ECX, 4, 0);
-    WR_REG(R_ESI, 4, esi);
-    WR_REG(R_EDI, 4, edi);
+    r->ecx = 0;
+    r->esi = esi;
+    r->edi = edi;
+}
+
+void copy_rows(uint32_t from, uint32_t to, uint16_t rows)
+{
+    const regs32 before = regs_load();
+    regs32 r = before;
+    r.esi = from;
+    r.edi = to;
+    set_lo16(&r.ecx, rows);
+    copy_rows_r(&r);
+    diff_poison_regs(&before, &r);
+}
+
+HAND_FN(409818)
+{
+    regs32 r = regs_load();
+    copy_rows_r(&r);
+    regs_store(&r);
     x86_ret();
 }
 
