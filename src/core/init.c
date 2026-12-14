@@ -163,27 +163,31 @@ HAND_FN(418559) { can_fire(1); }
  * G_TARGET_RECORD (a pointer into that player's record, 0x470100 + stride). All registers are preserved (PUSHAD/POPAD);
  * the flags are those of the deciding test or compare.
  */
-HAND_FN(4422d6)
+typedef enum { PICK_NONE, PICK_P2_ONLY, PICK_P1_ONLY, PICK_NEARER } pick_path;
+
+static pick_path pick(uint16_t ay, uint16_t bx, uint32_t *d1, uint32_t *d2)
 {
-    test32(rd32(G_PLAYER_MASK), 3);
-    if (flag(R_ZF)) { x86_ret(); return; }
+    const uint32_t mask = rd32(G_PLAYER_MASK);
+    if (!(mask & 3)) return PICK_NONE;
     const uint32_t p2_x = player_field(1, P1_X), p2_y = player_field(1, P1_Y);
     uint16_t x = rd16(p2_x), y = rd16(p2_y);
     uint32_t target = 4, record = player_field(1, 0x470100u);
-    test32(rd32(G_PLAYER_MASK), 1);
-    if (!flag(R_ZF)) {
+    pick_path path = PICK_P2_ONLY;
+    if (mask & 1) {
         x = rd16(P1_X);
         y = rd16(P1_Y);
         target = 0;
         record = 0x470100u;
-        test32(rd32(G_PLAYER_MASK), 2);
-        if (!flag(R_ZF)) {
-            /* both play: the nearer one to the point, AX the y and BX the x */
-            const uint16_t py = (uint16_t)(EAX - 0x24), px = (uint16_t)(EBX - 0x20);
+        path = PICK_P1_ONLY;
+        if (mask & 2) {
+            /* both play: the nearer one to the point */
+            const uint16_t py = (uint16_t)(ay - 0x24), px = (uint16_t)(bx - 0x20);
             const int32_t dy1 = (int16_t)(uint16_t)(py - y), dx1 = (int16_t)(uint16_t)(px - x);
             const int32_t dy2 = (int16_t)(uint16_t)(py - rd16(p2_y)), dx2 = (int16_t)(uint16_t)(px - rd16(p2_x));
-            cmp32((uint32_t)(dy1 * dy1 + dx1 * dx1), (uint32_t)(dy2 * dy2 + dx2 * dx2));
-            if (cond_a()) {
+            *d1 = (uint32_t)(dy1 * dy1) + (uint32_t)(dx1 * dx1);    /* 32-bit, wrapping */
+            *d2 = (uint32_t)(dy2 * dy2) + (uint32_t)(dx2 * dx2);
+            path = PICK_NEARER;
+            if (*d1 > *d2) {
                 x = rd16(p2_x);
                 y = rd16(p2_y);
                 record = player_field(1, 0x470100u);
@@ -195,6 +199,26 @@ HAND_FN(4422d6)
     wr16(G_TARGET_X, x);
     wr16(G_TARGET_Y, y);
     wr32(G_TARGET_RECORD, record);
+    return path;
+}
+
+void pick_nearer_player(uint16_t y, uint16_t x)
+{
+    uint32_t d1, d2;
+    pick(y, x, &d1, &d2);
+    DIFF_POISON_FLAGS();
+}
+
+HAND_FN(4422d6)
+{
+    uint32_t d1 = 0, d2 = 0;
+    const uint32_t mask = rd32(G_PLAYER_MASK);
+    switch (pick((uint16_t)EAX, (uint16_t)EBX, &d1, &d2)) {   /* the deciding test or compare */
+    case PICK_NONE: test32(mask, 3); break;
+    case PICK_P2_ONLY: test32(mask, 1); break;
+    case PICK_P1_ONLY: test32(mask, 2); break;
+    case PICK_NEARER: cmp32(d1, d2); break;
+    }
     x86_ret();
 }
 

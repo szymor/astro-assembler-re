@@ -202,6 +202,29 @@ static void free_slot(uint32_t count1, uint32_t count2, uint16_t cap, uint32_t f
         wr16(count1, used);
     }
 }
+/* Core_AddEntry8: the 25-entry cue table, full in a third of the calls;
+ * otherwise some entry is free (the scan has no bound). */
+static void in_cue(void)
+{
+    const bool full = chance(30);
+    for (uint32_t i = 0; i < 25; i++) wr32(0x519c40 + 8 * i, chance(60) ? 1 + below(0xffff) : 0);
+    if (!full) wr32(0x519c40 + 8 * below(25), 0);
+    wr16(0x4ba908, full ? 25 : (uint16_t)below(25));
+    WR_REG(R_EBX, 4, edge32());
+    WR_REG(R_ECX, 4, edge32());
+}
+/* Core_PickNearerPlayer: every player mask, positions and the point at the
+ * edges of the 16-bit range (the squared distances wrap). */
+static void in_pick_nearer(void)
+{
+    wr32(G_PLAYER_MASK, below(4));
+    wr16(P1_X, edge16());
+    wr16(P1_Y, edge16());
+    wr16(P1_X + PLAYER_STRIDE, edge16());
+    wr16(P1_Y + PLAYER_STRIDE, edge16());
+    WR_REG(R_EAX, 4, edge32());
+    WR_REG(R_EBX, 4, edge32());
+}
 static void in_slot200(void) { free_slot(0x4accce, 0x4accd0, 200, 0x520afc, 0x14, 4); }
 static void in_slot30(void) { free_slot(0x4acab0, 0x4acab2, 30, 0x524340, 0xd8, 2); }
 static void in_slot100(void) { free_slot(0x4b04c8, 0, 100, 0x521a9c, 0x20, 4); }
@@ -1361,6 +1384,8 @@ static const target k_targets[] = {
     {"Input_KeyboardP2_Layout3", f_416c0d, in_bind_keys, 10},
     {"Input_KeyboardP2_Layout4", f_416c14, in_bind_keys, 10},
     {"Core_InsertRank", f_444a7c, in_insert_rank, 100},
+    {"Core_AddEntry8", f_4137f4, in_cue, 50},
+    {"Core_PickNearerPlayer", f_4422d6, in_pick_nearer, 50},
     {"Core_FindFreeSlot200", f_41c033, in_slot200, 50},
     {"Core_FindFreeSlot30", f_41cb30, in_slot30, 50},
     {"Core_FindFreeSlot100", f_41c27d, in_slot100, 50},

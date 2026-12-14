@@ -76,6 +76,10 @@ extern int rt_diff_active;
 void rt_diff_note(uint32_t a, int size);
 void rt_diff_note_range(uint32_t a, uint32_t n);
 void rt_diff_shell(uint32_t target);   /* shell callback inside a check (recorded / replayed) */
+/* Plain C in place of a register-level call: the register bytes (or flags,
+ * offsets 0x200..) the original call would have written get random values, so
+ * a later reader of them fails the game-state check (core.h, DIFF_POISON). */
+void rt_diff_poison(unsigned off, unsigned size);
 #endif
 static inline void MEM_WR(uint32_t a, int size, uint64_t v) {
     if ((uint64_t)a + (uint64_t)size > RT_MEM_SIZE) rt_bad_access(a, -size);

@@ -36,11 +36,12 @@ static uint8_t rem8(uint8_t a, uint8_t d)
 static uint32_t next_live(uint32_t at, uint32_t stride) { do at += stride; while (!rd16(at)); return at; }
 static uint32_t next_one(uint32_t at, uint32_t stride) { do at += stride; while (rd16(at) != 1); return at; }
 
-/* A slot of the 200-slot list (Core_FindFreeSlot200), or 0 if it is full. */
-static uint32_t free_slot(uint32_t ret)
+/* A sound cue (Core_AddEntry8) as the original makes it: EBX = id (left set),
+ * ECX = 0 (restored). */
+static void cue(uint32_t id)
 {
-    core_call(f_41c033, ret);
-    return flag(R_CF) ? 0 : EBP;
+    cue_add(id, 0);
+    DIFF_POISON(R_EBX, 4);
 }
 
 /* A small shot or trail in a new slot: its sprite record, position and the
@@ -90,7 +91,7 @@ static void bombs_step(void)
             wr16(G_BOMB_COUNT, (uint16_t)(rd16(G_BOMB_COUNT) - 1));
         } else {
             if (!rem8(rd8(G_GAME_TIME), rd8(b + 0x1c))) {
-                const uint32_t s = free_slot(0x4195e0u);
+                const uint32_t s = free_slot200();
                 if (s) {
                     const uint16_t x = (uint16_t)(sx(rd16(b + 2) - 8u) >> 1);
                     const uint16_t y = (uint16_t)((sx((uint32_t)(rd16(b + 4) - rd16(b + 6))) >> 6) + rd16(b + 0xe));
@@ -347,7 +348,7 @@ static void missiles_step(void)
             }
         }
         if (!(rd32(G_GAME_TIME) & 1)) {
-            const uint32_t s = free_slot(0x41a791u);
+            const uint32_t s = free_slot200();
             if (s) {
                 const uint32_t sc = rd16(m + 6) * 4u + arena;
                 const uint32_t ox = (uint32_t)((s16(sc + G_SINES) * 0x500) >> 16);
@@ -462,11 +463,7 @@ static void beam_gauge(unsigned p)
     if (rd8(player_field(p, P1_SHIP)) != 8) return;
     if (!rd32(g)) {
         if (rd32(player_field(p, P1_SPHERE_WAIT))) { /* 0x4194c0 */
-            const uint32_t ecx = ECX;
-            WR_REG(R_EBX, 4, 0x4bbcb2u);
-            WR_REG(R_ECX, 4, 0);
-            core_call(f_4137f4, 0x4194d0u);
-            WR_REG(R_ECX, 4, ecx);
+            cue(0x4bbcb2u);
             WR_REG(R_ECX, 4, 0x3b6);
             core_call(f_447379, 0x4194dbu);
             return;
@@ -525,7 +522,8 @@ HAND_FN(4183ee)
 /* A beam frame (0x418cb7..0x41919a, by the tables above): from the ship's
  * position (EDX, EBX: x and y halved), a head sprite at an offset, then a
  * column of `count` pieces going up from its top, a cap above them, and a
- * sound cue. Sprites are arena offsets. */
+ * sound cue if `cue_ret` (the original cue's return address) is set. Sprites
+ * are arena offsets. */
 typedef struct {
     int8_t dx, dy;
     uint8_t w, h;
@@ -555,11 +553,7 @@ static void beam_frame_draw(const beam_frame *f)
         }
     }
     if (f->cue_ret) {
-        const uint32_t ecx = ECX;
-        WR_REG(R_EBX, 4, 0x4bc67du);
-        WR_REG(R_ECX, 4, 0);
-        core_call(f_4137f4, f->cue_ret);
-        WR_REG(R_ECX, 4, ecx);
+        cue(0x4bc67du);
     }
 }
 
@@ -627,11 +621,7 @@ static void beam_draw(unsigned p)
     if (!gauge) return;
     if (gauge <= 0x14) {
         if (gauge == 0x14) {
-            const uint32_t ecx = ECX;
-            WR_REG(R_EBX, 4, 0x4bc646u);
-            WR_REG(R_ECX, 4, 0);
-            core_call(f_4137f4, base + 0x21);
-            WR_REG(R_ECX, 4, ecx);
+            cue(0x4bc646u);
         }
         wr32(g + 4, rd32(g + 4) + 0x200);
         if (gauge & 1) return;

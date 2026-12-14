@@ -41,13 +41,12 @@ static uint32_t sxw(uint32_t va) { return (uint32_t)(int32_t)(int16_t)rd16(va); 
 
 /* ---- the player's hit (0x433bd3) ----------------------------------------------------------- */
 
-static void cue_ecx(uint32_t id, uint32_t ecx_value, uint32_t ret)
+/* A sound cue as the original makes it: EBX = id (left set), ECX = b
+ * (restored). */
+static void cue_ecx(uint32_t id, uint32_t b)
 {
-    const uint32_t ecx = ECX;
-    set32(R_EBX, id);
-    set32(R_ECX, ecx_value);
-    core_call(f_4137f4, ret);
-    set32(R_ECX, ecx);
+    cue_add(id, b);
+    DIFF_POISON(R_EBX, 4);
 }
 
 /* 0x433d4d: the main ship explodes at (x, y): the explosion's frames
@@ -86,9 +85,8 @@ static void explode(uint16_t x, uint16_t y)
     core_call(f_41c05a, 0x433fc4u);
     const uint32_t arena = rd32(G_ARENA_BASE);
     do {
-        core_call(f_41cdb2, 0x433fc9u);                  /* the flash */
-        if (flag(R_CF)) break;
-        uint32_t s = EBP;
+        uint32_t s = free_slot10();                      /* the flash */
+        if (!s) break;
         wr16(s, 0x58);
         set16(R_EBX, rd16(0x4accd4));
         set16(R_EAX, rd16(0x4accd6));
@@ -100,10 +98,9 @@ static void explode(uint16_t x, uint16_t y)
         wr16(s + 0xc, 0);
         wr16(s + 0xe, 0);
         wr16(0x4acb64, (uint16_t)(rd16(0x4acb64) + 1));
-        core_call(f_41cd6f, 0x434016u);
-        core_call(f_41cb30, 0x43401bu);                  /* sparks */
-        if (flag(R_CF)) break;
-        s = EBP;
+        fill_random_pairs(s);
+        s = free_slot30();                               /* sparks */
+        if (!s) break;
         wr16(s, 0x58);
         wr16(s + 0xa, 0x32);
         set16(R_EBX, rd16(0x4accd4));
@@ -117,11 +114,10 @@ static void explode(uint16_t x, uint16_t y)
         wr8(s + 0xe, 1);
         wr8(s + 0xf, 1);
         wr16(0x4acab0, (uint16_t)(rd16(0x4acab0) + 1));
-        set16(R_EDX, 0xc0);
-        core_call(f_41cae3, 0x434070u);
-        core_call(f_41c9b2, 0x434075u);                  /* the shock ring */
-        if (flag(R_CF)) break;
-        s = EBP;
+        fill_random_flags(s, 0xc0);
+        DIFF_POISON(R_EDX, 2);                           /* DX = 0xc0 in the original */
+        s = free_slot25();                               /* the shock ring */
+        if (!s) break;
         wr16(s, 0x1e);
         wr16(s + 0x2a, 0);
         set16(R_EBX, rd16(0x4accd4));
@@ -141,9 +137,8 @@ static void explode(uint16_t x, uint16_t y)
         wr16(s + 0x28, 0);
         wr16(0x4ab678, (uint16_t)(rd16(0x4ab678) + 1));
         if (!(rd32(G_GAME_TIME) & 3)) break;
-        core_call(f_41c033, 0x4340fdu);                  /* smoke */
-        if (flag(R_CF)) break;
-        s = EBP;
+        s = free_slot200();                              /* smoke */
+        if (!s) break;
         wr32(s, 0x4b0400);
         wr16(s + 4, 0);
         const uint16_t bx = (uint16_t)(rd16(0x4accd4) - 0x86), ax = (uint16_t)(rd16(0x4accd6) - 0x744);
@@ -161,7 +156,7 @@ static void explode(uint16_t x, uint16_t y)
         wr8(s + 0x11, 0x10);
         wr16(0x4accce, (uint16_t)(rd16(0x4accce) + 1));
     } while (0);
-    cue_ecx(0x4bbe60, 8, 0x434165u);
+    cue_ecx(0x4bbe60, 8);
     set32(R_EAX, rd16(0x4accdc));
     core_call(f_4475c1, 0x434172u);
 }
@@ -186,9 +181,8 @@ bool hit_player(void)
         wr16(0x4700a8u + f, 0x10);
         const uint8_t energy = (uint8_t)(rd8(0x47004eu + f) - dl);
         wr8(0x47004eu + f, (energy & 0x80) ? 0 : energy);
-        core_call(f_41cb30, p ? 0x4341a8u : 0x433c15u);
-        if (!flag(R_CF)) {
-            const uint32_t s = EBP;
+        const uint32_t s = free_slot30();
+        if (s) {
             wr16(s + 0xa, (uint16_t)r16(R_ECX));
             const uint16_t sx = (uint16_t)(((int16_t)rd16(0x470164u + f) >> 1) + 0xe);
             const uint16_t sy = (uint16_t)(rd16(0x470166u + f) * 0x1e + 0x4b0);
@@ -203,10 +197,10 @@ bool hit_player(void)
             wr8(s + 0xe, 2);
             wr8(s + 0xf, 0);
             wr16(0x4acab0, (uint16_t)(rd16(0x4acab0) + 1));
-            set16(R_EDX, 0x8080);
-            core_call(f_41cae3, p ? 0x434205u : 0x433c72u);
+            fill_random_flags(s, 0x8080);
+            DIFF_POISON(R_EDX, 2);                       /* DX = 0x8080 in the original */
         }
-        cue_ecx(0x4bbe29, 0, p ? 0x434215u : 0x433c82u);
+        cue_ecx(0x4bbe29, 0);
         set32(R_ECX, 0x3b6);
         core_call(f_4474b3, p ? 0x434220u : 0x433c8du);
         set_flag(R_CF, false);
@@ -556,11 +550,7 @@ static bool hazards2(void)
         } else if (rd16(t + 0x26) == 1) {
             set32(R_ECX, 0x3b6);
             core_call(f_4474b3, 0x43379fu);
-            const uint32_t ecx = ECX;
-            set32(R_EBX, 0x4bbc18u);
-            set32(R_ECX, 0);
-            core_call(f_4137f4, 0x4337afu);
-            set32(R_ECX, ecx);
+            cue_ecx(0x4bbc18u, 0);
             const unsigned p = rd32(G_SHOT_OWNER) ? 1 : 0;
             if (!rd32(player_field(p, 0x4700ccu))) {
                 wr32(player_field(p, 0x4700d0u), 0x88);
@@ -717,12 +707,11 @@ static void pickups(void)
 }
 
 /* One piece of the collected part flying off, into a slot from
- * Core_FindFreeSlot50 (in EBP); false if there was none. */
-static bool part_piece(uint32_t at, uint16_t dir, uint16_t x, uint16_t y, uint32_t frames, uint16_t spin)
+ * Core_FindFreeSlot50; false if there was none. */
+static bool part_piece(uint16_t dir, uint16_t x, uint16_t y, uint32_t frames, uint16_t spin)
 {
-    core_call(f_41c49a, at + 5);
-    if (flag(R_CF)) return false;
-    const uint32_t s = EBP;
+    const uint32_t s = free_slot50();
+    if (!s) return false;
     static const uint8_t zero32[] = {0xa, 0xe, 0x26, 0x2a, 0x2e, 0x32, 0x3a, 0x52};
     static const uint8_t zero16[] = {0x12, 0x14, 0x16, 0x3e, 0x40, 0x42, 0x46, 0x48, 0x4c, 0x50};
     wr32(s, 0x18);
@@ -764,20 +753,16 @@ static void part_collect(unsigned p)
     if (!overlaps()) return;
     const uint16_t px = (uint16_t)((int16_t)(uint16_t)(r16(R_ECX) + r16(R_EDX)) >> 2);
     const uint16_t py = (uint16_t)((uint16_t)(r16(R_EAX) + r16(R_EBX)) * 0xf);
-    if (part_piece(0x43475c, 0, px, py, 0x4abbac, 0x24)) {
+    if (part_piece(0, px, py, 0x4abbac, 0x24)) {
         set16(R_ECX, px);
         set16(R_EAX, py);
-        part_piece(0x43484c, 0xfffe, px, py, 0x4abc6c, 0xffdc);
+        part_piece(0xfffe, px, py, 0x4abc6c, 0xffdc);
     }
     /* 0x43492e: the sound of the part's ship */
     const uint32_t part = rd8(0x4b0620) - 1u;
     set32(R_EAX, part / 9);
     set16(R_EDX, part % 9);
-    const uint32_t ecx = ECX;
-    set32(R_EBX, rd32((part / 9) * 4 + 0x4bbab3u));
-    set32(R_ECX, 0);
-    core_call(f_4137f4, 0x434951u);
-    set32(R_ECX, ecx);
+    cue_ecx(rd32((part / 9) * 4 + 0x4bbab3u), 0);
     /* 0x434961 / 0x434a73: the player's window */
     const uint32_t f = PLAYER_STRIDE * p;
     wr8(0x470089u + f, 2);

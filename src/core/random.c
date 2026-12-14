@@ -9,24 +9,24 @@
  *
  * Leaves the flags of the last addition and the upper half of EAX unchanged.
  */
-HAND_FN(408f8c)
-{
-    static const uint32_t mixed_in[] = {P1_X, P1_Y, P1_X + PLAYER_STRIDE, P1_Y + PLAYER_STRIDE,
-                                        G_GAME_TIME, P1_SCORE, P1_SCORE + PLAYER_STRIDE};
-    uint16_t x = ror16((uint16_t)(rd16(G_RANDOM_SEED) * 13u), 2);
-    for (unsigned i = 0; i < sizeof mixed_in / sizeof mixed_in[0]; i++) x = add16(x, rd16(mixed_in[i]));
-    set_ax(x);
-    wr16(G_RANDOM_SEED, x);
-    x86_ret();
-}
+static const uint32_t k_mixed_in[] = {P1_X, P1_Y, P1_X + PLAYER_STRIDE, P1_Y + PLAYER_STRIDE,
+                                      G_GAME_TIME, P1_SCORE, P1_SCORE + PLAYER_STRIDE};
+#define MIXED_IN (sizeof k_mixed_in / sizeof k_mixed_in[0])
 
-/* The same for plain C: the new seed, no registers. */
 uint16_t core_random(void)
 {
-    static const uint32_t mixed_in[] = {P1_X, P1_Y, P1_X + PLAYER_STRIDE, P1_Y + PLAYER_STRIDE,
-                                        G_GAME_TIME, P1_SCORE, P1_SCORE + PLAYER_STRIDE};
     uint16_t x = ror16((uint16_t)(rd16(G_RANDOM_SEED) * 13u), 2);
-    for (unsigned i = 0; i < sizeof mixed_in / sizeof mixed_in[0]; i++) x = (uint16_t)(x + rd16(mixed_in[i]));
+    for (unsigned i = 0; i < MIXED_IN; i++) x = (uint16_t)(x + rd16(k_mixed_in[i]));
     wr16(G_RANDOM_SEED, x);
+    DIFF_POISON(R_EAX, 2);
+    DIFF_POISON_FLAGS();
     return x;
+}
+
+HAND_FN(408f8c)
+{
+    const uint16_t x = core_random(), last = rd16(k_mixed_in[MIXED_IN - 1]);
+    add16((uint16_t)(x - last), last);                   /* the flags of the last addition */
+    set_ax(x);
+    x86_ret();
 }

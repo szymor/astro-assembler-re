@@ -50,6 +50,14 @@ static void pw_set(unsigned p, uint32_t f, uint16_t v) { wr16(player_field(p, f)
 static uint8_t pb(unsigned p, uint32_t f) { return rd8(player_field(p, f)); }
 static void pb_set(unsigned p, uint32_t f, uint8_t v) { wr8(player_field(p, f), v); }
 
+/* A sound cue (Core_AddEntry8) as the original makes it: EBX = id (left set),
+ * ECX = 0 (restored). */
+static void cue(uint32_t id)
+{
+    cue_add(id, 0);
+    DIFF_POISON(R_EBX, 4);
+}
+
 /* The four direction controls, and the five with fire. */
 static void read_dirs(uint32_t c, uint16_t v[4])
 {
@@ -287,13 +295,11 @@ static void slide(uint32_t at)
 }
 
 /* One of the two pieces a special ship leaves when it comes apart (into a
- * free slot from Core_FindFreeSlot50, whose address keeps the caller's
- * upper EBP); false if there was none. */
-static bool ship_piece(uint32_t ret, uint16_t dir, uint16_t x, uint16_t y, uint32_t frames, uint16_t spin)
+ * free slot from Core_FindFreeSlot50); false if there was none. */
+static bool ship_piece(uint16_t dir, uint16_t x, uint16_t y, uint32_t frames, uint16_t spin)
 {
-    core_call(f_41c49a, ret);
-    if (flag(R_CF)) return false;
-    const uint32_t s = EBP;
+    const uint32_t s = free_slot50();
+    if (!s) return false;
     static const uint8_t zero32[] = {0xa, 0xe, 0x26, 0x2a, 0x2e, 0x32, 0x3a, 0x52};
     static const uint8_t zero16[] = {0x12, 0x14, 0x16, 0x3e, 0x40, 0x42, 0x46, 0x48, 0x4c, 0x50};
     wr32(s, 0x18);
@@ -324,8 +330,7 @@ static bool ship_piece(uint32_t ret, uint16_t dir, uint16_t x, uint16_t y, uint3
 static void ship_disassemble(unsigned p)
 {
     static const rt_func copy_fn[2] = {f_4096ae, f_4096df};
-    static const uint32_t ret_copy[2] = {0x414b40u, 0x414dd6u}, ret_sound[2] = {0x414b50u, 0x414de6u};
-    static const uint32_t ret_piece[2][2] = {{0x414b56u, 0x414c52u}, {0x414decu, 0x414ee8u}};
+    static const uint32_t ret_copy[2] = {0x414b40u, 0x414dd6u};
     static const uint32_t ret_music[2] = {0x414d50u, 0x414fe6u};
     pw_set(p, P1_PARTS_X, (uint16_t)((int16_t)pw(p, P1_X) >> 1));
     pw_set(p, P1_PARTS_Y, (uint16_t)((int16_t)pw(p, P1_Y) >> 1));
@@ -341,15 +346,11 @@ static void ship_disassemble(unsigned p)
     pb_set(p, P1_MOVED, 0);
     pb_set(p, P1_SHIP_TYPE, 0);
     core_call(copy_fn[p], ret_copy[p]);
-    const uint32_t ecx = ECX;
-    WR_REG(R_EBX, 4, 0x4bbdf8u);
-    WR_REG(R_ECX, 4, 0);
-    core_call(f_4137f4, ret_sound[p]);
-    WR_REG(R_ECX, 4, ecx);
+    cue(0x4bbdf8u);
     const uint16_t x = (uint16_t)((int16_t)(pw(p, P1_X) + 0x20) >> 1);
     const uint16_t y = (uint16_t)(pw(p, P1_Y) * 0x1e + 0x438);
-    if (ship_piece(ret_piece[p][0], 0, x, y, 0x4abbacu, 0x1c))
-        ship_piece(ret_piece[p][1], 0xfffd, x, y, 0x4abc6cu, 0xffe4);
+    if (ship_piece(0, x, y, 0x4abbacu, 0x1c))
+        ship_piece(0xfffd, x, y, 0x4abc6cu, 0xffe4);
     if (pb(p, P1_LAST_SHIP) == 9 && pb(p ^ 1, P1_SHIP_TYPE) != 9) {
         wr32(0x556aecu, 0xd);
         core_call(f_4470f4, ret_music[p]);
@@ -510,11 +511,7 @@ static void sphere_back(unsigned p)
         if (wait == 1) {
             wr32(player_field(p, P1_SPHERE_STEP), 4);
             wr32(player_field(p, P1_SPHERE_END), 0x88);
-            const uint32_t ecx = ECX;
-            WR_REG(R_EBX, 4, 0x4bbc18u);
-            WR_REG(R_ECX, 4, 0);
-            core_call(f_4137f4, 0x417dc5u + f);
-            WR_REG(R_ECX, 4, ecx);
+            cue(0x4bbc18u);
         }
     }
     sphere_model(rd32(player_field(p, P1_SPHERE_SIZE)), player_field(p, P1_SPHERE_ANGLES), 0x417df0u + f);
@@ -737,9 +734,7 @@ HAND_FN(4183ca)
 {
     const entry_regs saved = entry_regs_save();
     if (!(rd32(G_GAME_TIME) % 0x2d)) {
-        WR_REG(R_EBX, 4, 0x4bb812u);
-        WR_REG(R_ECX, 4, 0);
-        core_call(f_4137f4, 0x4183ecu);
+        cue(0x4bb812u);
     }
     entry_regs_restore(&saved);
     x86_ret();

@@ -295,6 +295,16 @@ static int diff_state_reg(unsigned off)
     return off == 0x200 || off == 0x202 || off == 0x204 || off == 0x206 || off == 0x207 || off == 0x20b;
 }
 
+void rt_diff_poison(unsigned off, unsigned size)
+{
+    static uint32_t poison = 0x7f4a7c15u;
+    for (unsigned k = off; k < off + size && k < sizeof cpu.r; k++) {
+        if (k >= 0x200 && (!diff_state_reg(k) || k == 0x204)) continue;   /* AF: not modelled */
+        poison = poison * 1664525u + 1013904223u;
+        cpu.r[k] = k >= 0x200 ? (uint8_t)(poison >> 16 & 1) : (uint8_t)(poison >> 16);
+    }
+}
+
 static void diff_check(rt_func ref, rt_func hand, uint32_t addr, const char *name, int state_only)
 {
     if (rt_diff_active) {                    /* nested: same side as the outer call */

@@ -220,6 +220,19 @@ build, fuzz check, coverage and profiling builds) carries over.
   writing them (callees counted by what they read first and write on every
   path); it is a reading aid, since partial registers and cycles make it
   over-report, and the poisoning is the test.
+- **Shared helpers** (stage C, `src/core/helpers.h`): small routines called
+  from all over the core get a plain-C core that the rewritten subsystems
+  call directly, and keep a register-level entry, a thin register-exact
+  wrapper around the core, for the generated callers. Called directly, a
+  core writes no registers, where the register-level call left results and
+  arguments behind. So in the differential build the core poisons the
+  registers and flags the original writes (`DIFF_POISON`,
+  `DIFF_POISON_FLAGS` in `core.h`; AF is left alone, since the generated
+  code does not model it), and the call site poisons the argument registers
+  the original caller left set. Plain C that still hands such a stale
+  register to a register-level callee then fails the game-state check
+  instead of passing by chance; the wrappers overwrite the poison with the
+  exact values.
 - **Limits**: a function nobody calls in any recording cannot be checked, so
   it is not kept unless the fuzz check below calls it (`0x40b866`, `0x4422c2`, and 15 of the 18 one-store setters
   in the `0x4240xx`-`0x4244xx` range).

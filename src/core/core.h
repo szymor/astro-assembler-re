@@ -363,8 +363,23 @@ static inline void core_call(rt_func fn, uint32_t ret)
     if (cpu.ret_addr != ret) rt_fail("register-level callee returned elsewhere", __FILE__, __LINE__);
 }
 
-/* Core_Random (0x408f8c) for plain C (random.c): advances the seed, returns it. */
-uint16_t core_random(void);
+/*
+ * The shared helpers' plain-C cores (helpers.h) leave the registers alone. In
+ * the differential build they poison what the register-level routine would
+ * have written (and call sites poison the argument registers the original
+ * caller left set), so plain C that still hands a stale register to a
+ * register-level callee fails the game-state check instead of passing by
+ * chance. Offsets as WR_REG's; DIFF_POISON_FLAGS covers CF PF ZF SF OF (AF is
+ * not modelled: the generated code leaves it alone in these routines).
+ */
+#ifdef RT_DIFF
+#define DIFF_POISON(off, size) rt_diff_poison((off), (size))
+#else
+#define DIFF_POISON(off, size) ((void)0)
+#endif
+#define DIFF_POISON_FLAGS() DIFF_POISON(0x200u, 0xcu)
+
+#include "helpers.h"
 
 /* The player's hit (0x433bd3) in plain C (contacts.c): the player that
  * 0x46ff80 names (0 or 4) is hit by DL, CX for the spark; EBP's upper half

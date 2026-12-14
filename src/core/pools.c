@@ -1,9 +1,10 @@
 /*
- * Small leaf routines on fixed-size object tables: "find the first free
- * slot" scans and the wrap-around of a position. They are written as
- * translations of the original register use: the callers continue with the
- * slot address in EBP (or ESI) and test the flags (the carry flag says
- * "table full" in two of them).
+ * Small leaf routines on fixed-size object tables: the sound-cue table, the
+ * "find the first free slot" scans and the wrap-around of a position. The cue
+ * and the free slots are shared helpers (helpers.h): plain-C cores, with
+ * register-level entries for the generated callers, which continue with the
+ * slot address in EBP and test the carry flag ("table full"). The wraps are
+ * translations of the original register use.
  */
 #include "core.h"
 
@@ -14,17 +15,29 @@
  * EBP is preserved; the flags are those of the count's INC (or of the compare
  * with 25 when the table is full).
  */
+#define CUE_COUNT 0x4ba908u
+
+bool cue_add(uint32_t a, uint32_t b)
+{
+    const uint16_t n = rd16(CUE_COUNT);
+    DIFF_POISON_FLAGS();
+    if (n == 0x19) return false;
+    uint32_t e = 0x519c38u;
+    do e += 8; while (rd32(e) != 0);
+    wr32(e, a);
+    wr32(e + 4, b);
+    wr16(CUE_COUNT, (uint16_t)(n + 1));
+    return true;
+}
+
 HAND_FN(4137f4)
 {
-    const uint32_t count_va = 0x4ba908u;
-    cmp16(rd16(count_va), 0x19);
-    if (!flag(R_ZF)) {
-        uint32_t e = 0x519c38u;
-        do e += 8; while (rd32(e) != 0);
+    const uint16_t n = rd16(CUE_COUNT);
+    if (cue_add(EBX, ECX)) {
         cmp32(0, 0);                                   /* the last flag-setting scan step */
-        wr32(e, EBX);
-        wr32(e + 4, ECX);
-        wr16(count_va, inc16(rd16(count_va)));
+        inc16(n);
+    } else {
+        cmp16(n, 0x19);
     }
     x86_ret();
 }
@@ -36,16 +49,36 @@ HAND_FN(4137f4)
  * whose first dword/word (`width` 4 or 2) is zero, scanning from base+stride
  * on, and CF = 0. The flags are those of the last compare, CF aside.
  */
-static void find_free_slot(uint16_t used, uint16_t capacity, uint32_t base, uint32_t stride, int width)
+typedef struct { uint32_t used_a, used_b; uint16_t capacity; uint32_t base, stride; int width; } slot_table;
+
+static uint16_t slot_used(const slot_table *t)
 {
-    cmp16(used, capacity);
-    if (flag(R_ZF)) {
+    return (uint16_t)(rd16(t->used_a) + (t->used_b ? rd16(t->used_b) : 0));
+}
+
+static uint32_t free_slot(const slot_table *t)
+{
+    DIFF_POISON_FLAGS();
+    if (slot_used(t) == t->capacity) {
+        DIFF_POISON(R_EBP, 2);
+        return 0;
+    }
+    uint32_t e = t->base;
+    do e += t->stride; while ((t->width == 4 ? rd32(e) : rd16(e)) != 0);
+    DIFF_POISON(R_EBP, 4);
+    return e;
+}
+
+static void free_slot_entry(const slot_table *t)
+{
+    const uint16_t used = slot_used(t);
+    const uint32_t e = free_slot(t);
+    cmp16(used, t->capacity);
+    if (!e) {
         WR_REG(R_EBP, 2, used);
         set_flag(R_CF, true);
     } else {
-        uint32_t e = base;
-        do e += stride; while ((width == 4 ? rd32(e) : rd16(e)) != 0);
-        if (width == 4) cmp32(0, 0); else cmp16(0, 0);
+        if (t->width == 4) cmp32(0, 0); else cmp16(0, 0);
         WR_REG(R_EBP, 4, e);
         set_flag(R_CF, false);
     }
@@ -54,22 +87,35 @@ static void find_free_slot(uint16_t used, uint16_t capacity, uint32_t base, uint
 
 /* 0x41c033: 200 entries of 0x14 bytes at 0x520afc (first dword), used = the
  * sum of the words at 0x4accce and 0x4accd0. */
-HAND_FN(41c033) { find_free_slot((uint16_t)(rd16(0x4accceu) + rd16(0x4accd0u)), 200, 0x520ae8u, 0x14, 4); }
+static const slot_table k_slot200 = {0x4accceu, 0x4accd0u, 200, 0x520ae8u, 0x14, 4};
 /* 0x41cb30: 30 entries of 0xd8 bytes at 0x524340 (first word), used = the
  * sum of the words at 0x4acab0 and 0x4acab2. */
-HAND_FN(41cb30) { find_free_slot((uint16_t)(rd16(0x4acab0u) + rd16(0x4acab2u)), 30, 0x524268u, 0xd8, 2); }
+static const slot_table k_slot30 = {0x4acab0u, 0x4acab2u, 30, 0x524268u, 0xd8, 2};
 /* 0x41c27d: 100 entries of 0x20 bytes at 0x521a9c (first dword), used = the
  * word at 0x4b04c8. */
-HAND_FN(41c27d) { find_free_slot(rd16(0x4b04c8u), 100, 0x521a7cu, 0x20, 4); }
+static const slot_table k_slot100 = {0x4b04c8u, 0, 100, 0x521a7cu, 0x20, 4};
 /* 0x41c49a: 50 entries of 0x5e bytes at 0x522728 (first dword), used = the
  * word at 0x4abba8. */
-HAND_FN(41c49a) { find_free_slot(rd16(0x4abba8u), 50, 0x5226beu, 0x5e, 4); }
+static const slot_table k_slot50 = {0x4abba8u, 0, 50, 0x5226beu, 0x5e, 4};
 /* 0x41c9b2: 25 entries of 0x2c bytes at 0x523ef4 (first word), used = the
  * sum of the words at 0x4ab678 and 0x4ab67a. */
-HAND_FN(41c9b2) { find_free_slot((uint16_t)(rd16(0x4ab678u) + rd16(0x4ab67au)), 25, 0x523ec8u, 0x2c, 2); }
+static const slot_table k_slot25 = {0x4ab678u, 0x4ab67au, 25, 0x523ec8u, 0x2c, 2};
 /* 0x41cdb2: 10 entries of 0x1a0 bytes at 0x525c90 (first word), used = the
  * sum of the words at 0x4acb64 and 0x4acb66. */
-HAND_FN(41cdb2) { find_free_slot((uint16_t)(rd16(0x4acb64u) + rd16(0x4acb66u)), 10, 0x525af0u, 0x1a0, 2); }
+static const slot_table k_slot10 = {0x4acb64u, 0x4acb66u, 10, 0x525af0u, 0x1a0, 2};
+
+uint32_t free_slot200(void) { return free_slot(&k_slot200); }
+uint32_t free_slot100(void) { return free_slot(&k_slot100); }
+uint32_t free_slot50(void) { return free_slot(&k_slot50); }
+uint32_t free_slot30(void) { return free_slot(&k_slot30); }
+uint32_t free_slot25(void) { return free_slot(&k_slot25); }
+uint32_t free_slot10(void) { return free_slot(&k_slot10); }
+HAND_FN(41c033) { free_slot_entry(&k_slot200); }
+HAND_FN(41cb30) { free_slot_entry(&k_slot30); }
+HAND_FN(41c27d) { free_slot_entry(&k_slot100); }
+HAND_FN(41c49a) { free_slot_entry(&k_slot50); }
+HAND_FN(41c9b2) { free_slot_entry(&k_slot25); }
+HAND_FN(41cdb2) { free_slot_entry(&k_slot10); }
 
 /*
  * Core_WrapPosition (0x42be97): ESI += EAX, then wrapped into [0, 0x1680000)

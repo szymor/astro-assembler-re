@@ -82,95 +82,104 @@ HAND_FN(423f3f)
     x86_ret();
 }
 
-/* DIV r/m16 with DX = 0: AX = AX / d, DX = AX % d (the original traps on d = 0). */
-static void div16_dx0(uint32_t *eax, uint32_t *edx, uint16_t d)
+/*
+ * Core_FillRandomPairs (0x41cd6f) and Core_FillRandomFlags (0x41cae3): the
+ * record at EBP has a count word at +0xa; if it is below 200, a random number
+ * (Core_Random) mod (200 - count), times 4, is added to the dword at +6. Then
+ * `count` steps write from EBP + 0x10, starting from (level time | 1) and
+ * adding it at each step: pairs ((sum & 0x3f), 0), or flag bytes (sum & 0xf)
+ * OR'ed with DL when bit 2 of it is set and with DH otherwise (DX preserved).
+ * A count of 0 runs 65536 steps, as the original.
+ */
+typedef struct {
+    bool divided;                /* the random offset was added */
+    uint16_t random, quotient;   /* Core_Random's number, and it / (200 - count) */
+    uint32_t edx;                /* the offset added (the remainder times 4) */
+    uint16_t ax, bx;             /* the last step's sum, and the step */
+    uint32_t end;                /* EBP after the last step */
+    uint8_t last;                /* the flags variant: the last byte written */
+} fill_result;
+
+static void fill_random(uint32_t rec, bool flags, uint16_t dx, fill_result *r)
 {
-    const uint16_t a = (uint16_t)*eax;
-    *eax = (*eax & 0xffff0000u) | (a / d);
-    *edx = (*edx & 0xffff0000u) | (a % d);
+    uint16_t cx = rd16(rec + 0xa);
+    const uint16_t room = (uint16_t)(0xc8 - cx);
+    r->divided = room != 0;
+    if (r->divided) {
+        r->random = core_random();
+        r->quotient = (uint16_t)(r->random / room);
+        r->edx = (uint32_t)(r->random % room) << 2;
+        wr32(rec + 6, rd32(rec + 6) + r->edx);
+    }
+    uint32_t at = rec + 0x10;
+    const uint16_t step = (uint16_t)(rd16(G_RANDOM_SEED) | 1);
+    uint16_t ax = step;
+    do {
+        ax = (uint16_t)(ax + step);
+        if (flags) {
+            ax &= 0xf;
+            r->last = (uint8_t)(ax | ((ax & 4) ? (uint8_t)dx : (uint8_t)(dx >> 8)));
+            wr8(at, r->last);
+            at++;
+        } else {
+            ax &= 0x3f;
+            wr8(at, (uint8_t)ax);
+            wr8(at + 1, 0);
+            at += 2;
+        }
+    } while (--cx);
+    r->ax = ax;
+    r->bx = step;
+    r->end = at;
 }
 
-/*
- * Core_FillRandomPairs (0x41cd6f): EBP points to an object with a count word at
- * +0xa; if it is below 200, a random number (Core_Random) mod (200 - count),
- * times 4, is added to the dword at +6. Then `count` byte pairs are written
- * from EBP + 0x10: ((level time | 1) * 2 * k) & 0x3f and 0.
- */
-HAND_FN(41cd6f)
+static void fill_poison(const fill_result *r)
 {
-    uint16_t cx = rd16(EBP + 0xa);
-    WR_REG(R_ECX, 2, cx);
-    uint16_t bx = sub16(0xc8, cx);
-    WR_REG(R_EBX, 2, bx);
-    if (!flag(R_ZF)) {
-        HAND_CALL(f_408f8c, 0x41cd81u);
-        uint32_t eax = EAX, edx = 0;
-        div16_dx0(&eax, &edx, (uint16_t)EBX);
-        edx <<= 2;
-        wr32(EBP + 6, add32(rd32(EBP + 6), edx));
-        WR_REG(R_EAX, 4, eax);
-        WR_REG(R_EDX, 4, edx);
+    DIFF_POISON(R_EAX, r->divided ? 4 : 2);
+    DIFF_POISON(R_EBX, 2);
+    DIFF_POISON(R_ECX, 2);
+    if (r->divided) DIFF_POISON(R_EDX, 4);
+    DIFF_POISON(R_EBP, 4);
+    DIFF_POISON_FLAGS();
+}
+
+void fill_random_pairs(uint32_t rec)
+{
+    fill_result r;
+    fill_random(rec, false, 0, &r);
+    fill_poison(&r);
+}
+
+void fill_random_flags(uint32_t rec, uint16_t dx)
+{
+    fill_result r;
+    fill_random(rec, true, dx, &r);
+    fill_poison(&r);
+}
+
+/* The register-level entries: what the original leaves in the registers. The
+ * flags are the last step's: its ADD (pairs, whose CF survives the DEC) or
+ * TEST (flags), then the count's DEC to 0. */
+static void fill_entry(bool flags)
+{
+    fill_result r;
+    const uint32_t eax_in = EAX;
+    fill_random(EBP, flags, (uint16_t)EDX, &r);
+    if (r.divided) {
+        WR_REG(R_EAX, 4, (eax_in & 0xffff0000u) | r.quotient);
+        WR_REG(R_EDX, 4, flags ? ((r.edx & 0xffff0000u) | (uint16_t)EDX) : r.edx);
     }
-    uint32_t ebp = add32(EBP, 0x10);
-    uint16_t ax = rd16(G_RANDOM_SEED) | 1;
-    bx = ax;
-    do {
-        ax = add16(ax, bx);
-        ax &= 0x3f;
-        wr8(ebp, (uint8_t)ax);
-        wr8(ebp + 1, 0);
-        ebp = add32(ebp, 2);                          /* ADD: its CF survives the DEC */
-        cx = dec16(cx);
-    } while (!flag(R_ZF));
-    set_ax(ax);
-    WR_REG(R_EBX, 2, bx);
-    WR_REG(R_ECX, 2, cx);
-    WR_REG(R_EBP, 4, ebp);
+    if (flags) test8(r.last); else add32(r.end - 2, 2);
+    dec16(1);
+    set_ax(r.ax);
+    WR_REG(R_EBX, 2, r.bx);
+    WR_REG(R_ECX, 2, 0);
+    WR_REG(R_EBP, 4, r.end);
     x86_ret();
 }
 
-/*
- * Core_FillRandomFlags (0x41cae3): as Core_FillRandomPairs with one byte per
- * step: (level time | 1) stepped as above and masked with 0xf, OR'ed with DL
- * when bit 2 of it is set and with DH otherwise. DX is preserved.
- */
-HAND_FN(41cae3)
-{
-    const uint16_t dx_in = (uint16_t)EDX;
-    uint16_t cx = rd16(EBP + 0xa);
-    WR_REG(R_ECX, 2, cx);
-    uint16_t bx = sub16(0xc8, cx);
-    WR_REG(R_EBX, 2, bx);
-    if (!flag(R_ZF)) {
-        HAND_CALL(f_408f8c, 0x41caf2u);
-        uint32_t eax = EAX, edx = 0;
-        div16_dx0(&eax, &edx, (uint16_t)EBX);
-        edx <<= 2;
-        wr32(EBP + 6, add32(rd32(EBP + 6), edx));
-        WR_REG(R_EAX, 4, eax);
-        WR_REG(R_EDX, 4, edx);
-    }
-    WR_REG(R_EDX, 2, dx_in);
-    uint32_t ebp = add32(EBP, 0x10);
-    uint16_t ax = rd16(G_RANDOM_SEED) | 1;
-    bx = ax;
-    do {
-        ax = add16(ax, bx);
-        ax &= 0xf;
-        wr8(ebp, (uint8_t)ax);
-        const uint8_t extra = (ax & 4) ? (uint8_t)dx_in : (uint8_t)(dx_in >> 8);
-        const uint8_t v = (uint8_t)(rd8(ebp) | extra);
-        wr8(ebp, v);
-        test8(v);
-        ebp++;
-        cx = dec16(cx);
-    } while (!flag(R_ZF));
-    set_ax(ax);
-    WR_REG(R_EBX, 2, bx);
-    WR_REG(R_ECX, 2, cx);
-    WR_REG(R_EBP, 4, ebp);
-    x86_ret();
-}
+HAND_FN(41cd6f) { fill_entry(false); }
+HAND_FN(41cae3) { fill_entry(true); }
 
 /* 437c3a: a live record (EDI) has its running total (through the pointer at
  * 46ffe8) advanced by its field 2c, calls the handler stored at field 30

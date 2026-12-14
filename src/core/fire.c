@@ -41,14 +41,12 @@ static void owner(unsigned p) { wr32(G_SHOT_OWNER, 4 * p); }
 static uint32_t free16(uint32_t at, uint32_t stride) { do at += stride; while (rd16(at)); return at; }
 static uint32_t free32(uint32_t at, uint32_t stride) { do at += stride; while (rd32(at)); return at; }
 
-/* Core_AddEntry8 (a sound cue), as the original calls it (ECX kept). */
-static void cue(uint32_t id, uint32_t ret)
+/* A sound cue (Core_AddEntry8) as the original makes it: EBX = id (left set),
+ * ECX = 0 (restored). */
+static void cue(uint32_t id)
 {
-    const uint32_t ecx = ECX;
-    WR_REG(R_EBX, 4, id);
-    WR_REG(R_ECX, 4, 0);
-    core_call(f_4137f4, ret);
-    WR_REG(R_ECX, 4, ecx);
+    cue_add(id, 0);
+    DIFF_POISON(R_EBX, 4);
 }
 
 /* A sound helper that picks its sound from ECX. */
@@ -76,7 +74,7 @@ static bool can_fire(unsigned p, uint16_t delay, uint16_t release)
 static bool sphere_refuses(unsigned p)
 {
     if (!rd32(player_field(p, P1_SPHERE_WAIT))) return false;
-    cue(0x4bbcb2u, 0x4194d0u);
+    cue(0x4bbcb2u);
     sound(f_447379, 0x3b6, 0x4194dbu);
     return true;
 }
@@ -196,7 +194,7 @@ static void spawn_ship1(int32_t x, int32_t y)
         from += 0x14;
         wr16(0x4b0a10u, (uint16_t)(rd16(0x4b0a10u) + 1));
     }
-    cue(0x4bc4c5u, 0x41996fu);
+    cue(0x4bc4c5u);
 }
 
 /* 0x419881 / 0x4198be: ship 1. */
@@ -223,7 +221,7 @@ static void spawn_ship2(uint16_t x, uint16_t y, uint32_t gun)
         wr32(e + 8, rd32(G_SHOT_OWNER));
         wr16(0x4b0aa0u, (uint16_t)(rd16(0x4b0aa0u) + 1));
     }
-    cue(0x4bc4deu, 0x419aa7u);
+    cue(0x4bc4deu);
 }
 
 /* 0x4199ad / 0x4199ff: ship 2's guns, in turn. */
@@ -291,7 +289,7 @@ static void spawn_ship3(uint16_t x, uint16_t y)
         off += 4;
         wr16(0x4b0c60u, (uint16_t)(rd16(0x4b0c60u) + 1));
     }
-    cue(0x4bc4ebu, 0x41aa6bu);
+    cue(0x4bc4ebu);
 }
 
 /* 0x41a988 / 0x41a9c4: ship 3. */
@@ -318,7 +316,7 @@ static void spawn_ship5(uint16_t x, uint16_t y)
         wr16(e + 8, 1);
         wr32(e + 0xa, rd32(G_SHOT_OWNER));
     }
-    if (!(rd32(G_GAME_TIME) & 3)) cue(0x4bc4f8u, 0x41abb8u);
+    if (!(rd32(G_GAME_TIME) & 3)) cue(0x4bc4f8u);
 }
 
 /* 0x41aad6 / 0x41ab12: ship 5. */
@@ -361,7 +359,7 @@ static void ship6_charge(unsigned p)
     if (!rate) rt_divide_error();
     uint32_t level = charge / rate;
     if (level >= 3) level = 3;
-    cue(rd32(level * 4 + 0x4bc53bu), 0x41ac86u);
+    cue(rd32(level * 4 + 0x4bc53bu));
     owner(p);
     spawn_ship6(pw(p, P1_X), pw(p, P1_Y), level);
 }

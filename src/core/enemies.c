@@ -39,11 +39,11 @@ static uint32_t sar(uint32_t a, unsigned n) { return (uint32_t)((int32_t)a >> n)
 
 /* Core_PickNearerPlayer (0x4422d6) for the point (AX, BX): the target
  * (G_TARGET_*) becomes the nearer player. */
-static void pick_target(uint16_t ax, uint16_t bx, uint32_t ret)
+static void pick_target(uint16_t ax, uint16_t bx)
 {
-    WR_REG(R_EAX, 2, ax);
-    WR_REG(R_EBX, 2, bx);
-    core_call(f_4422d6, ret);
+    pick_nearer_player(ax, bx);
+    DIFF_POISON(R_EAX, 2);                         /* the original leaves AX and BX set */
+    DIFF_POISON(R_EBX, 2);
 }
 
 /* "Remove all" (KillAll): every live record of a class dies through the
@@ -84,7 +84,7 @@ static void remove_all(uint32_t count, uint32_t before, uint32_t stride, rt_func
 static void e1_move(uint32_t e)
 {
     pick_target((uint16_t)(rd16(e + 4) + rd16(e + 0x20)),
-                (uint16_t)((s16(e + 6) >> 5) + rd16(e + 0x1e) - rd16(G_SCROLL_X)), 0x424656u);
+                (uint16_t)((s16(e + 6) >> 5) + rd16(e + 0x1e) - rd16(G_SCROLL_X)));
     const int16_t x = (int16_t)(rd16(e + 6) + rd16(e + 0xa)), y = (int16_t)(rd16(e + 4) + rd16(e + 8));
     const int16_t left = (int16_t)-(int16_t)(rd16(e + 0x1e) << 6);
     if (x < 0x6400 && x > left && y < 0x190) {
@@ -1369,11 +1369,9 @@ static uint32_t e8_animate(uint32_t e)
         e = EBP;
     }
     if (rd32(e + 0x9e) != rd32(e + 0x20)) return e;
-    WR_REG(R_EAX, 4, e);
-    WR_REG(R_EBP, 4, e);
-    core_call(f_41c27d, 0x425b3cu);
-    if (!flag(R_CF)) {
-        const uint32_t slot = EBP, rec = EAX;
+    const uint32_t slot = free_slot100(), rec = e;
+    DIFF_POISON(R_EAX, 4);                         /* EAX = the record in the original */
+    if (slot) {
         wr32(slot, rd32(rec + 0xa2));
         wr16(slot + 4, 0);
         wr16(slot + 6, 1);
@@ -1388,9 +1386,9 @@ static uint32_t e8_animate(uint32_t e)
         wr16(0x4b04c8u, (uint16_t)(rd16(0x4b04c8u) + 1));
     }
     if (rd32(e + 0xae)) {
-        WR_REG(R_ECX, 4, 0);
-        WR_REG(R_EBX, 4, rd32(e + 0xae));
-        core_call(f_4137f4, 0x425bc4u);
+        cue_add(rd32(e + 0xae), 0);
+        DIFF_POISON(R_EBX, 4);                     /* the original leaves EBX and ECX set */
+        DIFF_POISON(R_ECX, 4);
     }
     return e;
 }
@@ -1416,7 +1414,7 @@ static void e8_step(uint32_t e)
 
     const uint16_t bx = (uint16_t)(rd16(e + 0xe) + rd16(e + 0x60) - rd16(G_SCROLL_X));
     const uint16_t ax = (uint16_t)(rd16(e + 0x12) + rd16(e + 0x62));
-    pick_target(ax, bx, 0x425be1u);
+    pick_target(ax, bx);
     const uint16_t cx = (uint16_t)(rd16(G_TARGET_X) + 0x20), dy = (uint16_t)(rd16(G_TARGET_Y) + 0x24);
     if (rd32(e + 4)) {                                /* the drift towards the target */
         int32_t v = (int32_t)rd32(e + 0x18) + ((int16_t)(cx - bx) >= 0 ? 0x400 : -0x400);
@@ -1535,7 +1533,7 @@ static void e9_step(uint32_t e)
     if (!rd16(e + 2)) {                               /* waiting: dive when the target comes near */
         const uint16_t cx = (uint16_t)((uint16_t)sar(rd32(e + 4), 15) + rd16(e + 0x32) - rd16(G_SCROLL_X));
         const uint16_t dx = (uint16_t)((uint16_t)sar(rd32(e + 8), 15) + rd16(e + 0x34));
-        pick_target(dx, cx, 0x4262bbu);
+        pick_target(dx, cx);
         uint16_t ax = (uint16_t)(rd16(G_TARGET_X) + 0x20), bx = (uint16_t)(rd16(G_TARGET_Y) + 0x24);
         uint32_t set = rd32(e + 0x26);
         const uint16_t near_y = rd16(e + 0x24);

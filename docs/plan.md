@@ -158,6 +158,21 @@ Order from here:
       functions; each gets a plain C core that the rewritten subsystems call
       directly, and keeps a register-level entry only while generated
       callers remain
+      (`src/core/helpers.h`; recompiler.md, "Shared helpers": in the
+      differential build a core poisons what the original call would have
+      left in the registers). In batches, each with what it unblocks:
+  - [x] The sound cue `Core_AddEntry8`, the six free-slot finders, the
+        random fillers `0x41cd6f` / `0x41cae3` (they take the new slot),
+        `Core_Random` and `Core_PickNearerPlayer`; their 33 call sites in
+        contacts, fire, player, weapons and enemies call the cores
+  - [ ] The 3D transforms and vector helpers, `Core_SortDescending`,
+        `Core_ProjectPoints`
+  - [ ] The entry steppers and clearers (`Core_StepEntries*`,
+        `Core_ClearFinished*`), the timer pairs, `Core_LookupSigned`,
+        `Core_CopyRows`, `Core_StartObject28`
+  - [ ] Still generated: the distance `0x41b494` with the bullet spawner
+        `0x41b563` (it reads the registers the distance leaves), the sound
+        helpers (`0x4470f4`..`0x44779f`), the enemies' hit and death routines
 - [ ] **Frame loop in C**: the level's per-frame loop (`Core_RunLevel`)
       rewritten, still calling the generated per-frame steps
 - [ ] **Subsystems**, roughly in this order. Each: rewrite, game-state check
