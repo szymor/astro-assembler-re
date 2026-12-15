@@ -44,10 +44,12 @@ typedef struct {
     void (*describe)(char *buf, size_t size);
     /* Called every frame, in the main line and in rollouts (NULL: none). */
     void (*frame)(void);
+    /* The goal is reached: end the run (NULL: play to the target level). */
+    bool (*done)(void);
 } bot_goal;
 
-/* ASTRO_BOT_GOAL: "full" (the default), "ships" or "ships:<n>[,<n>...]".
- * NULL if unknown. */
+/* ASTRO_BOT_GOAL: "full" (the default), "ships", "ships:<n>[,<n>...]" or
+ * "pickups:<kind>[p1|p2][,...]" (g_players must be set). NULL if unknown. */
 const bot_goal *bot_goal_select(const char *spec);
 
 #endif

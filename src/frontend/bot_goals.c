@@ -10,6 +10,8 @@
  *            it can be and stay in it, so its weapons get used (for test
  *            coverage, docs/plan.md); RAIDEN at the final boss is the full
  *            goal's
+ *   pickups:K[p1|p2][,...]  take capsule items of kind K (0-31), with the
+ *            given player or with either; the run ends when all are taken
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -76,7 +78,7 @@ static void full_describe(char *buf, size_t size)
              parts_partner(), (int)rd32(VA_BOSS));
 }
 
-static const bot_goal k_full = {"full", full_value, full_assemble_ready, full_describe, NULL};
+static const bot_goal k_full = {"full", full_value, full_assemble_ready, full_describe, NULL, NULL};
 
 /* ---- ships: fly a set of special ships ------------------------------------ */
 
@@ -152,7 +154,159 @@ static void ships_describe(char *buf, size_t size)
              g_flown >> 1, g_rounds);
 }
 
-static const bot_goal k_ships = {"ships", ships_value, ships_assemble_ready, ships_describe, ships_frame};
+static const bot_goal k_ships = {"ships", ships_value, ships_assemble_ready, ships_describe, ships_frame, NULL};
+
+/* ---- pickups: take given capsule items ------------------------------------- */
+
+/* Capsules (Capsules_Update 0x4234be): state 1 closed, 2-15 opening, 0x10
+ * open; contents word: high byte 1-27 a ship part, otherwise the item's kind in
+ * the low byte (0xff: chosen when it opens), 0x8000 nothing (any more). The
+ * script's choice among a capsule's possible contents uses the random seed
+ * (Script_Run at 0x41f830), which depends on the play, so a rollout in which a
+ * wanted kind appears scores more and the search steers towards it.
+ *
+ * Each step towards taking a wanted item is worth more than the one before,
+ * and all of them less than a life. An item counts for the player nearest to it
+ * when it is taken (both boxes touching it is player 1's: its contacts run
+ * first); the profiling build tells for certain which handler ran. */
+#define VA_CAPSULES 0x51f3b8u
+#define CAPSULE_SLOTS 16            /* slots 1..16 */
+#define VA_PLAYER_X 0x470164u
+#define VA_PLAYER_Y 0x470166u
+#define VA_VIEW_X   0x4b1f9au
+#define TAKEN_WEIGHT 8e8
+#define OPEN_WEIGHT 3e8
+#define NEAR_OPEN_WEIGHT 2e8        /* at distance 0 */
+#define CLOSED_WEIGHT 1e8
+#define UNDER_WEIGHT 5e7            /* lined up below a closed one */
+#define MAX_WANTS 32
+#define DONE_DELAY 200              /* frames played on after the last one */
+
+static struct { int kind, player; bool taken; } g_wants[MAX_WANTS];   /* player 0, 1; -1 either */
+static int g_nwants;
+static unsigned g_done_frames;
+
+static int wanted(int kind, int player)
+{
+    for (int i = 0; i < g_nwants; i++)
+        if (!g_wants[i].taken && g_wants[i].kind == kind && (player < 0 || g_wants[i].player < 0 || g_wants[i].player == player))
+            return i;
+    return -1;
+}
+
+static bool in_game(int player) { return rd32(VA_INGAME) >> player & 1; }
+
+/* The kind of the item in a capsule, -1 for a part, nothing or a kind still
+ * to be chosen. */
+static int item_of(uint32_t e)
+{
+    const unsigned c = (unsigned)MEM_RD(e + 6, 2), hi = c >> 8;
+    if (c == 0x8000 || (hi >= 1 && hi <= 0x1b) || (c & 0xff) > 0x1f) return -1;
+    return (int)(c & 0xff);
+}
+
+/* Offsets from a player to a capsule, in pixels (the pickup boxes of
+ * Pickups_Collect, relative to the player's position). */
+static void offset_to(uint32_t e, int player, int *dx, int *dy)
+{
+    const uint32_t p = (uint32_t)player * PLAYER2;
+    *dx = (int16_t)(MEM_RD(e + 2, 2) - MEM_RD(VA_VIEW_X, 2)) - (int16_t)MEM_RD(VA_PLAYER_X + p, 2);
+    *dy = (int16_t)MEM_RD(e + 4, 2) / 30 - 43 - (int16_t)MEM_RD(VA_PLAYER_Y + p, 2);
+}
+
+static int distance_to(uint32_t e, int player)
+{
+    int dx, dy;
+    offset_to(e, player, &dx, &dy);
+    return abs(dx) + abs(dy);
+}
+
+static void pickups_frame(void)
+{
+    static int prev[CAPSULE_SLOTS + 1];              /* the open item in each slot + 1, 0 none */
+    const bool playing = shell_current_level >= 1 && shell_current_level <= 6;
+    bool all = true;
+    for (int i = 1; i <= CAPSULE_SLOTS; i++) {
+        const uint32_t e = VA_CAPSULES + 8u * (uint32_t)i;
+        const bool open = playing && MEM_RD(e, 2) == 0x10;
+        const int was = prev[i] - 1;
+        prev[i] = open ? item_of(e) + 1 : 0;
+        if (was < 0 || !open || MEM_RD(e + 6, 2) != 0x8000) continue;
+        int pl = 0;
+        if (g_players == 2 && (!in_game(0) || (in_game(1) && distance_to(e, 1) < distance_to(e, 0)))) pl = 1;
+        const int w = wanted(was, pl);
+        if (w >= 0) g_wants[w].taken = true;
+    }
+    for (int i = 0; i < g_nwants; i++) all &= g_wants[i].taken;
+    if (all) g_done_frames++;
+}
+
+static double pickups_value(void)
+{
+    double v = 0;
+    for (int i = 0; i < g_nwants; i++) v += TAKEN_WEIGHT * g_wants[i].taken;
+    if (shell_current_level < 1 || shell_current_level > 6) return v;
+    double best = 0;                                 /* the capsule furthest along */
+    for (int i = 1; i <= CAPSULE_SLOTS; i++) {
+        const uint32_t e = VA_CAPSULES + 8u * (uint32_t)i;
+        const int state = (int)MEM_RD(e, 2);
+        if (state < 1 || state > 0x10) continue;
+        const int kind = item_of(e);
+        if (kind < 0) continue;
+        for (int pl = 0; pl < g_players; pl++) {
+            if (!in_game(pl) || wanted(kind, pl) < 0) continue;
+            double u;
+            int dx, dy;
+            offset_to(e, pl, &dx, &dy);
+            if (state == 1) {
+                const bool below = dy > -60 - 400 && dy < 0;       /* on the screen above the player */
+                u = CLOSED_WEIGHT + (below && abs(dx) < 400 ? UNDER_WEIGHT * (1 - abs(dx) / 400.0) : 0);
+            } else {
+                const int d = abs(dx) + abs(dy);
+                u = OPEN_WEIGHT + (d < 1000 ? NEAR_OPEN_WEIGHT * (1 - d / 1000.0) : 0);
+            }
+            if (u > best) best = u;
+        }
+    }
+    /* whole numbers, like every other term (fitness) */
+    return v + (double)(long long)best;
+}
+
+static bool pickups_assemble_ready(void) { return false; }
+static bool pickups_done(void) { return g_done_frames > DONE_DELAY; }
+
+static void pickups_describe(char *buf, size_t size)
+{
+    size_t n = (size_t)snprintf(buf, size, "pickups");
+    for (int i = 0; i < g_nwants && n < size; i++)
+        n += (size_t)snprintf(buf + n, size - n, " %d%s%s", g_wants[i].kind,
+                              g_wants[i].player < 0 ? "" : g_wants[i].player ? "p2" : "p1", g_wants[i].taken ? "+" : "-");
+}
+
+static const bot_goal k_pickups = {"pickups", pickups_value, pickups_assemble_ready, pickups_describe, pickups_frame,
+                                   pickups_done};
+
+static const bot_goal *pickups_select(const char *p)
+{
+    for (g_nwants = 0; g_nwants < MAX_WANTS; g_nwants++) {
+        char *end;
+        const long k = strtol(p, &end, 10);
+        int player = -1;
+        if (end == p || k < 0 || k > 31) return NULL;
+        if (*end == 'p') {
+            if (end[1] != '1' && end[1] != '2') return NULL;
+            player = end[1] - '1';
+            if (player >= g_players) return NULL;
+            end += 2;
+        }
+        g_wants[g_nwants].kind = (int)k;
+        g_wants[g_nwants].player = player;
+        if (*end == 0) { g_nwants++; return &k_pickups; }
+        if (*end != ',') return NULL;
+        p = end + 1;
+    }
+    return NULL;
+}
 
 const bot_goal *bot_goal_select(const char *spec)
 {
@@ -175,5 +329,6 @@ const bot_goal *bot_goal_select(const char *spec)
         }
         return &k_ships;
     }
+    if (strncmp(spec, "pickups:", 8) == 0) return pickups_select(spec + 8);
     return NULL;
 }

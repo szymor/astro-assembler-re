@@ -10,6 +10,12 @@
  *                          the run stops where the recording ends, or, if
  *                          the recorded session quit, where the game quits
  *                          (at most 10 s after the recorded end)
+ *   ASTRO_JOY=...          scripted joysticks, a testing aid like ASTRO_KEYS:
+ *                          "frame:index:control[:frames],..." holds `control`
+ *                          (a, b, left, right, up, down) of joystick `index`
+ *                          (0 or 1) from presented frame `frame` for `frames`
+ *                          frames (default 10); the joysticks up to the
+ *                          highest index named are present from the start
  *
  * The game never reads or writes the user's settings here, so runs depend only
  * on the assets and the input script. Audio is mixed for exactly 1/60 s per
@@ -75,8 +81,62 @@ bool plat_focused(void) { return true; }
 void plat_wait_focus(void) {}
 
 void plat_keys(uint8_t dik[256]) { (void)dik; }
-int plat_joystick_count(void) { return 0; }
-bool plat_joystick(int index, int *ax, int *ay, int *dx, int *dy, bool *b0, bool *b1) { return false; }
+typedef struct { unsigned long at, end; int index, bit; } joy_event;
+
+static joy_event *g_joy;
+static size_t g_joy_count;
+static int g_joysticks;
+
+/* Parses ASTRO_JOY once; bits as Input_PollJoystick packs them (input.c). */
+static void joy_parse(void)
+{
+    static bool parsed;
+    if (parsed) return;
+    parsed = true;
+    static const char *const k_names[] = {"right", "left", "up", "down", "a", "b"};
+    const char *p = getenv("ASTRO_JOY");
+    while (p && *p) {
+        char *end;
+        unsigned long at = strtoul(p, &end, 10), dur = 10;
+        int index = -1, bit = -1;
+        if (*end == ':') index = (int)strtol(end + 1, &end, 10);
+        if (*end == ':') {
+            const char *name = ++end;
+            while (*end >= 'a' && *end <= 'z') end++;
+            for (int i = 0; i < 6; i++)
+                if (strlen(k_names[i]) == (size_t)(end - name) && !strncmp(name, k_names[i], (size_t)(end - name))) bit = i;
+        }
+        if (*end == ':') dur = strtoul(end + 1, &end, 10);
+        if (end == p || index < 0 || index > 1 || bit < 0) {
+            astro_log("ASTRO_JOY: bad entry at \"%.20s\"", p);
+            break;
+        }
+        joy_event *n = realloc(g_joy, (g_joy_count + 1) * sizeof *n);
+        if (!n) break;
+        g_joy = n;
+        g_joy[g_joy_count++] = (joy_event){at, at + dur, index, bit};
+        if (index + 1 > g_joysticks) g_joysticks = index + 1;
+        p = *end == ',' ? end + 1 : end;
+    }
+}
+
+int plat_joystick_count(void) { joy_parse(); return g_joysticks; }
+
+bool plat_joystick(int index, int *ax, int *ay, int *dx, int *dy, bool *b0, bool *b1)
+{
+    joy_parse();
+    if (index >= g_joysticks) return false;
+    const unsigned long now = video_frame_count();
+    int bits = 0;
+    for (size_t i = 0; i < g_joy_count; i++)
+        if (g_joy[i].index == index && now >= g_joy[i].at && now < g_joy[i].end) bits |= 1 << g_joy[i].bit;
+    *ax = *ay = 0;
+    *dx = (bits & 1) ? 1 : (bits & 2) ? -1 : 0;
+    *dy = (bits & 8) ? 1 : (bits & 4) ? -1 : 0;
+    *b0 = bits & 16;
+    *b1 = bits & 32;
+    return true;
+}
 
 bool plat_audio_open(int rate, plat_mix_fn mix) { g_mix = mix; return true; }
 void plat_audio_close(void) { g_mix = NULL; }

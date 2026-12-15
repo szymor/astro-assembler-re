@@ -16,7 +16,7 @@
 #define SND_PAN     0x556af4u   /* dword: 0..0x280 */
 #define SND_VOLUME  0x556af8u   /* dword: 0..0x3e8 */
 #define SND_PLAYING 0x5199e0u   /* dword: 0x4472f0's hold-off (frames) */
-#define G_FRAME16   0x46ffa6u   /* word: the frame counter picking the id */
+#define G_RNG_SEED  0x46ffa6u   /* word: Core_Random's seed, picking the id */
 
 /* The shell callback `callback` through Core_CallShell (all registers and
  * flags kept), its CALL returning to `ret`. */
@@ -26,7 +26,7 @@ static void shell(uint32_t callback, uint32_t ret)
     core_call(f_408cb5, ret);
 }
 
-/* Sound_PlayFromList (0x44705b): the id picked by the frame counter, the pan
+/* Sound_PlayFromList (0x44705b): the id picked by the random seed, the pan
  * and the volume clamped where the flags say they are given, then the shell's
  * Sound_Play. The TESTs and CMPs set the flags as the original's do: they are
  * what Core_CallShell saves (PUSHF) and restores, so the routine ends with
@@ -35,7 +35,7 @@ static void play_from_list(void)
 {
     const uint32_t n = rd32(SND_COUNT);
     if (!n) rt_divide_error();
-    wr32(SND_PICK, rd32(SND_LIST + 4 * (rd16(G_FRAME16) % n)));
+    wr32(SND_PICK, rd32(SND_LIST + 4 * (rd16(G_RNG_SEED) % n)));
     test32(rd32(SND_FLAGS), 2);
     if (!flag(R_ZF)) {
         cmp32(rd32(SND_PAN), 0);

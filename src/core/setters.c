@@ -1,7 +1,7 @@
 /*
- * Entries 23-25 of player 1's level-script command table (0x471014): each sets a flag
+ * Pickups 23-25, player 1's handlers (table 0x471014, Pickups_Collect): each sets a flag
  * that makes the next Player_Hit (0x433bd3) keep one upgrade level instead of
- * lowering it (P1_PROTECT_SPEED..C for P1_SPEED..C, see game.h); entries 26-28
+ * lowering it (P1_PROTECT_SPEED..C for P1_SPEED..C, see game.h); pickups 26-28
  * clear them.
  */
 #include "core.h"

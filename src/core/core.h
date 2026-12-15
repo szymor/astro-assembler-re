@@ -210,7 +210,7 @@ static inline void copy_forward(uint32_t dst, uint32_t src, uint32_t n)
     if (dst > src && dst < src + n) {
         for (uint32_t i = 0; i < n; i++) mem[dst + i] = mem[src + i];   /* overlapping: as REP MOVSB does */
     } else {
-        memcpy(&mem[dst], &mem[src], n);
+        memmove(&mem[dst], &mem[src], n);   /* dst below src may overlap too: same as front to back */
     }
 }
 

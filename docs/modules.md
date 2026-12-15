@@ -178,14 +178,15 @@ pixels per frame), main weapon power `0x47005a` (1-3, every third pickup
 raises it; steps `0x47005b`), second weapon level `0x47005c` (0-4, fired with
 the same button, every `0x470060` frames: 75 at the start, 25 at best). A hit
 on the main ship lowers speed, weapon power and second weapon by one each
-(down to 2, 1 and 0) and adds 25 to the second weapon's delay, unless level
-script entries 23-25 protected them (`0x47009e`, `0x4700a0`, `0x4700a2`).
+(down to 2, 1 and 0) and adds 25 to the second weapon's delay, unless the
+pickups 23-25 protected them (`0x47009e`, `0x4700a0`, `0x4700a2`).
 Controls (`g_inputP1`, dwords): right, left, up, down, fire, fire 2.
 
 **Special-ship parts.** `0x47008c` holds 3 bits per ship (ship n: bits
 3(n-1)..3(n-1)+2); `0x470090` records completed sets. Capsules (table
 `0x51f3b8`, 8 bytes: state, x, y, contents) are created by script opcode 4,
-each with a list of possible contents chosen by the frame counter. A choice
+each with a list of possible contents chosen by the random seed (`0x46ffa6`:
+its low byte, without advancing it, modulo the list's length). A choice
 `0xFC00 | mask` is a part capsule for the ships in the 9-bit mask: a ship of
 the mask that already has parts gets its next missing part, otherwise the
 last eligible ship in the mask gets its first part; complete ships are
@@ -204,7 +205,7 @@ scripts (the same in all three difficulties), in order:
 
 | Level | Masks (ships) |
 |---|---|
-| 1 | 1; one of 12, 13, 14 (by the frame counter); 1234 ×5 |
+| 1 | 1; one of 12, 13, 14 (by the random seed); 1234 ×5 |
 | 2 | 1234 ×2, 12345 ×2, 123456 ×2, 12346, 123456 ×2 |
 | 3 | 1234568 ×5, 12345678 ×5 |
 | 4 | 123456789 ×5 |

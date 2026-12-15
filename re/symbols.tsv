@@ -304,9 +304,9 @@
 00424030	f	Core_NextRecord18	The next 18-byte record of the table at 0x519a00 is copied to 0x519a38; the index at 0x47005b counts 0..2 and then moves the stage at 0x47005a on.
 004240e1	f	Core_CountUp1	The byte at 0x47004e (g_energy1) goes up by one (not below 0), at most to the byte at 0x47004c.
 00424120	f	Core_GrowSlot1	Player 1's slot counter at 0x47004c grows (at most 0x20); the slot it names in the table at 0x519d08 gets the lifetime 0x48 and the value 1.
-0042414a	f	Script_ProtectSpeed	Entry 23 of player 1's script command table (0x471014): the next Player_Hit keeps the ship speed (0x47019e); entry 26 (0x424168) undoes it.
-00424154	f	Script_ProtectWeapon	Entry 24: the next Player_Hit keeps the main weapon power (0x47005a); entry 27 (0x424172) undoes it.
-0042415e	f	Script_ProtectWeapon2	Entry 25: the next Player_Hit keeps the second weapon level (0x47005c); entry 28 (0x42417c) undoes it.
+0042414a	f	Script_ProtectSpeed	Pickup 23 (player 1's handlers 0x471014, called by Pickups_Collect): the next Player_Hit keeps the ship speed (0x47019e); pickup 26 (0x424168) undoes it.
+00424154	f	Script_ProtectWeapon	Pickup 24: the next Player_Hit keeps the main weapon power (0x47005a); pickup 27 (0x424172) undoes it.
+0042415e	f	Script_ProtectWeapon2	Pickup 25: the next Player_Hit keeps the second weapon level (0x47005c); pickup 28 (0x42417c) undoes it (no level has it).
 0042975e	f	Boss2_DamageFlash	Level-2 boss (health 0x497ae0): its health stage AX selects the blink period BX and on-time CX of its hit frames, from 8/6 at stage 0 to 1/0 (no blinking) from 8 on; called for the boss and its four arms.
 004299b8	f	Boss2_FollowPath	Level-2 boss's movement: as Boss3_FollowPath for the path at 0x497c34 (position 0x497c38, step 0x497c3c, point 0x497b00/0x497b04 from the words scaled by 1024 and offset by 0x497af8/0x497afc), and then the point drifts: a countdown at 0x497aec; when it runs out, the next (countdown, dx, dy) triple of the list pointed to by 0x497ae8 is loaded.
 00429a5f	f	Boss2_StepPathSpeed	Level-2 boss: its path speed (0x497c3c) moves by the signed step at 0x497c44 towards the target speed at 0x497c40 and stops there.
@@ -374,9 +374,9 @@
 0047005c	l	g_weapon2P1	Second weapon level (0 = none, up to 4), fired with the same button.
 00470060	l	g_weapon2DelayP1	Frames between second-weapon shots (75 at the start, 25 at best; each hit adds 25).
 00470061	l	g_weapon2CooldownP1	Frames until the second weapon fires again.
-0047009e	l	g_protectSpeedP1	Set: the next hit keeps the ship speed (script entries 23/26).
-004700a0	l	g_protectWeaponP1	Set: the next hit keeps the main weapon power (script entries 24/27).
-004700a2	l	g_protectWeapon2P1	Set: the next hit keeps the second weapon level (script entries 25/28).
+0047009e	l	g_protectSpeedP1	Set: the next hit keeps the ship speed (pickups 23/26).
+004700a0	l	g_protectWeaponP1	Set: the next hit keeps the main weapon power (pickups 24/27).
+004700a2	l	g_protectWeapon2P1	Set: the next hit keeps the second weapon level (pickups 25/28).
 0047019e	l	g_speedP1	Ship speed in half pixels per frame (2-4); the main ship's record (0x470168) takes it.
 # ---- More hand-written core functions (self-modifying code, x87, recursion) -------
 0041faa8	f	Math_PlanMove3D	A straight 3D move from the point at EDI to the point at ESI at the speed in 0x46ff6c: frames in EBX, velocity to EBP, the point at ESI moved to where the frames end (x87 square root).

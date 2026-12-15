@@ -45,6 +45,12 @@ astro_regression(replay-two-players REPLAY two-players.rec)
 # two-player game on the changed controls, abandoned, and quitting.
 astro_regression(replay-menus REPLAY menus.rec)
 
+# The joystick schemes, chosen in Options > Controls with two joysticks
+# (scripted with ASTRO_JOY): a two-player game with player 1 on joystick 2 and
+# player 2 on joystick 1, then one with player 1 on keyboard 1 and player 2 on
+# joystick 2.
+astro_regression(replay-joysticks REPLAY joysticks.rec)
+
 # Each later level started directly (ASTRO_LEVEL in the recording), and the ending.
 foreach(n 2 3 4 5 6)
     astro_regression(replay-level${n}-start REPLAY level${n}-start.rec)
@@ -73,6 +79,9 @@ set_tests_properties(fuzz-core PROPERTIES SKIP_RETURN_CODE 77 LABELS regression)
 # flies ships 1-8 (120 000 frames). bot-two-players-raiden: the full goal
 # with player 2 as the pilot: player 2 assembles RAIDEN at the dome; the
 # ending, both hall of fame entries and quitting (128 828 frames).
+# bot-two-players-pickups: the pickups goal, two players: capsule items no other
+# recording takes (player 1: kinds 7, 21, 27; player 2: 8, 10, 20; either: 4, 5,
+# 29), levels 1-5 and half of 6, then Escape and quitting (102 528 frames).
 file(GLOB _full RELATIVE "${_dir}/replays" CONFIGURE_DEPENDS "${_dir}/replays/full/*.rec")
 foreach(r IN LISTS _full)
     get_filename_component(n "${r}" NAME_WE)

@@ -102,8 +102,8 @@ compiled code; the stubbed ones and what left with them were ~0.51 MB).
 
 Order from here:
 
-1. Coverage: the joystick schemes and the other missing recordings,
-   before the bosses and the script
+1. Coverage: the other missing recordings (difficulty settings, rare
+   situations), before the bosses and the script
 2. Enemy collision and spawning together with the level script (with the
    hit, death and hitbox routines), then the rest of the subsystems;
    milestone: all gameplay in C
@@ -356,10 +356,11 @@ Order from here:
       two-player playthrough to the ending (`replay-full-bot-two-players`:
       player 2's main ship and capsule items) and player 2 flying ships 1-8
       (`replay-full-bot-two-players-ships`) and RAIDEN at the final boss
-      (`replay-full-bot-two-players-raiden`). Before the bosses and the
-      script: the joystick schemes (their readers `0x416c81`, `0x416ca5`, `0x416cc9`
-      need a recording with a joystick, made in the SDL3 frontend),
-      difficulty settings in full games, rare situations (the bot can
+      (`replay-full-bot-two-players-raiden`); the joystick schemes
+      (`replay-joysticks`, scripted with the headless `ASTRO_JOY`: player 1
+      on joystick 2, player 2 on joystick 1 and on joystick 2, which run the
+      readers `0x416ca5`, `0x416c81` and `0x416cc9`). Before the bosses and
+      the script: difficulty settings in full games, rare situations (the bot can
       produce many of these). The generated functions no recording runs
       (triage of 2026-12-14, 170 functions, ~0.1 MB of compiled code):
   - [ ] The enemy collision passes' handler tables (`0x47094c`-`0x4709e4`
@@ -367,10 +368,19 @@ Order from here:
         handlers never run, combinations of weapon or object and enemy type
         that no recording produced. Some may be impossible; that is decided
         when the enemy collision is rewritten
-  - [ ] Script entries 27, 40 and 60 (`0x424172`, `0x424305`, `0x424451`,
-        table `0x471014`): run by no recording; a scan of the level scripts
-        tells whether any level uses them
-  - [ ] The joystick schemes' readers (above)
+  - [~] Pickup handlers (table `0x471014`: 32 kinds for player 1, then 32
+        for player 2, called by `Pickups_Collect`). 19 handlers never ran,
+        more than the triage listed. `replay-full-bot-two-players-pickups`
+        (astro-bot's `pickups` goal) runs nine of them: player 1's kinds 7, 21
+        and 27, player 2's 8, 10 and 20, and the shared 4, 5 and 29. Left,
+        all mirrors of a handler that does run or one to three instructions:
+        player 1's 10, 11, 20 and 26, player 2's 7, 14, 21 and 26. Level 2's
+        capsule at x 322 holds one of 7, 8, 11, 14 and 21, and level 6's pair
+        gives either 27 or 26 and 8, so one playthrough cannot get them all.
+        Kind 28 (`0x42417c`, `0x424451`) is in no capsule of the level scripts
+        (all 243 listed and seen in the recordings) and the choice for `0xff`
+        never gives it: a candidate for `re/unreachable.tsv`
+  - [x] The joystick schemes' readers (above; `replay-joysticks`)
   - [ ] Branches no recording takes in functions that run:
         `Ship1_Disassemble` / `Ship2_Disassemble` (from
         `Ship1_SelectOrAssemble` and `0x41714c`), `0x41c55f` (from

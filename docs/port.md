@@ -290,6 +290,7 @@ game on Windows 98/2000 was almost always 60 Hz (decided).
 | `ASTRO_REPLAY=<file>` | play a recording back instead of live input; the user's configuration is not saved |
 | `ASTRO_KEYS_FILE=<file>` | read the `ASTRO_KEYS` script from a file (one environment string is limited to 128 KiB on Linux) |
 | `ASTRO_KEYS="frame:dik[:frames],…"` | hold DirectInput key `dik` (hex) from a given frame; e.g. `800:39` presses Space at frame 800 |
+| `ASTRO_JOY="frame:index:control[:frames],…"` | headless: scripted joysticks; hold `a`, `b`, `left`, `right`, `up` or `down` of joystick `index` (0 or 1) from a given frame; the joysticks up to the highest index named are present from the start |
 | `ASTRO_WATCH=<byte>` | debug builds with `-DRT_WATCH` only: histogram of writes of that byte into the frame buffer, or into a level-relative range with `ASTRO_WATCH_RANGE=<lo>:<hi>` |
 
 A watch build: `cmake -S . -B build/cmake-watch -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_FLAGS=-DRT_WATCH`.
@@ -384,8 +385,18 @@ that survived (on top of the level, lives, score and hits), says when the
   "Special-ship parts"), so a goal steers by taking or leaving capsules:
   `ships` gets 1, 3, 4, 5, 6 and the sets of 7 and 8 in one run (their
   24 energy each runs out); `ships:2` leaves level 1's first capsule so
-  that the next one can start SEEKER, when the frame counter picks its
+  that the next one can start SEEKER, when the random seed picks its
   choice; `ships:7,8` leaves everything before level 3.
+- `pickups:<kind>[p1|p2][,...]`: takes capsule items of the given kinds
+  (0-31, the index into the handler table `0x471014`), with the given player
+  or with either, for test coverage of their handlers; the run ends 200
+  frames after the last one. Rewards, in rising order and all below a life: a
+  closed capsule holding a wanted item (better with the right player lined up
+  below it), an open one (better the nearer that player is), and the item
+  taken. A capsule's contents depend on the random seed and so on the play,
+  so rewarding a wanted one as soon as it appears also makes the search steer
+  the choice. The goal tells who took an item by distance; the
+  profiling build shows which handler really ran.
 
 Two players (`ASTRO_BOT_PLAYERS=2`): each decision holds a move for each
 player (player 2 on keyboard set 2: the arrows, Right Shift, Keypad 0), drawn
@@ -402,7 +413,7 @@ by the menu keys, e.g. the start of `tests/replays/two-players.rec`:
 
 | Variable | Default | |
 |---|---|---|
-| `ASTRO_BOT_GOAL` | `full` | the goal: `full`, `ships` or `ships:<n>[,<n>...]` |
+| `ASTRO_BOT_GOAL` | `full` | the goal: `full`, `ships`, `ships:<n>[,<n>...]` or `pickups:<kind>[p1\|p2][,...]` |
 | `ASTRO_BOT_PLAYERS` | 1 | 2: play both players of a two-player game (set up in the menus through `ASTRO_KEYS`); player 2 on keyboard set 2 |
 | `ASTRO_BOT_PILOT` | 1 | the player the goal is about (2 only in a two-player game): its parts, energy and ships, and its fire 2 assembles |
 | `ASTRO_BOT_OUT` | | output script (also written at every level change) |
@@ -464,8 +475,10 @@ ctest --test-dir build/cmake -j8 --output-on-failure
 | `replay-full-bot-two-players` | (long) astro-bot's two-player game through the ending (player 1 assembles RAIDEN for the dome), both players' hall of fame entries ("TWO" first, "BOT" second) and quitting, 123 028 frames; reaches player 2's capsule-item handlers (table `0x471090`) |
 | `replay-full-bot-two-players-ships` | (long) astro-bot's two-player game with player 2 as the pilot (`ASTRO_BOT_PILOT=2`): goal `ships` through level 5, then `ships:8` in level 6; player 2 assembles and flies ships 1-8 (120 000 frames) |
 | `replay-full-bot-two-players-raiden` | (long) astro-bot's two-player game through the ending with player 2 as the pilot of the full goal: player 2 collects RAIDEN's parts and assembles it at the dome; both hall of fame entries and quitting (128 828 frames) |
+| `replay-full-bot-two-players-pickups` | (long) astro-bot's two-player game with the `pickups` goal: takes nine capsule items no other recording does (player 1: kinds 7, 21, 27; player 2: 8, 10, 20; either: 4, 5, 29); levels 1-5 and half of 6, then Escape and quitting (102 528 frames) |
 | `replay-two-players` | TWO PLAYERS chosen in Options > Controls, then a two-player game: player 1 runs out of ships first, player 2 plays on, game over |
 | `replay-menus` | the title's attract cycle, every options screen (both players' schemes, a key redefinition, display, sound volumes, difficulty), a short two-player game on the changed controls with pause, abandoned with Escape, and Escape on the title to quit |
+| `replay-joysticks` | two joysticks (scripted with `ASTRO_JOY`), chosen in Options > Controls: a two-player game with player 1 on joystick 2 and player 2 on joystick 1, then one with player 1 on keyboard 1 and player 2 on joystick 2 |
 | `replay-level2-start` … `replay-level6-start` | 70 s of each later level started with `ASTRO_LEVEL` (no state from earlier levels; on level 6 no player ship appears) |
 | `replay-ending` | the ending sequence to the game's own quit |
 | `replay-full-<name>` | every `tests/replays/full/*.rec`, labelled `long` (`ctest -LE long` skips them); `bot-full-game` is astro-bot's playthrough of the whole game, the ending and a hall of fame entry; `bot-ships-13456` and `bot-ships-278` are its special-ship runs through level 5 (goals `ships`, and `ships:2` continued with `ships:7,8`), which between them fly ships 1-8 |

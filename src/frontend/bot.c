@@ -24,14 +24,17 @@
  * What a playthrough is for is its goal (bot_goals.c): ASTRO_BOT_GOAL=full
  * (the default) plays the whole game with RAIDEN for the final boss;
  * ASTRO_BOT_GOAL=ships (or ships:<n>[,<n>...]) collects and flies special
- * ships one after another, for test coverage of their weapons.
+ * ships one after another, for test coverage of their weapons;
+ * ASTRO_BOT_GOAL=pickups:<kind>[p1|p2][,...] takes capsule items of the given
+ * kinds, with the given players, and ends the run there.
  *
  * With ASTRO_BOT_PLAYERS=2 it plays both players of a two-player game (set
  * up through the menus by ASTRO_KEYS): each decision holds a move for each,
  * player 2 on keyboard set 2, and a rollout fails when either player loses a
  * ship or leaves the game.
  *
- *   ASTRO_BOT_GOAL=<goal>    full, ships or ships:<n>[,<n>...] (see above)
+ *   ASTRO_BOT_GOAL=<goal>    full, ships, ships:<n>[,<n>...] or
+ *                            pickups:<kind>[p1|p2][,...] (see above)
  *   ASTRO_BOT_PLAYERS=<n>    1 (default) or 2
  *   ASTRO_BOT_PILOT=<n>      the player the goal is about: 1 (default), or 2
  *                            in a two-player game
@@ -488,6 +491,7 @@ static void main_frame(unsigned long f)
     }
     if (g_frame_limit && f >= g_frame_limit) finish("frame limit", 0);
     if (shell_current_level > g_target_level) finish("target level done", 0);
+    if (g_goal->done && g_goal->done()) finish("goal reached", 0);
     if (f < g_next_decision) return;
 
     if (f < g_from || !video_is_game() || shell_current_level < 1 || shell_current_level > 6) {
@@ -593,7 +597,7 @@ bool plat_init(const char *title)
     g_out = getenv("ASTRO_BOT_OUT");
     g_goal = bot_goal_select(getenv("ASTRO_BOT_GOAL"));
     if (!g_goal) {
-        astro_log("astro-bot: unknown ASTRO_BOT_GOAL \"%s\" (full, ships or ships:<n>[,<n>...])", getenv("ASTRO_BOT_GOAL"));
+        astro_log("astro-bot: unknown ASTRO_BOT_GOAL \"%s\" (full, ships, ships:<n>[,<n>...] or pickups:<kind>[p1|p2][,...])", getenv("ASTRO_BOT_GOAL"));
         return false;
     }
     const char *seed = getenv("ASTRO_BOT_SEED");
