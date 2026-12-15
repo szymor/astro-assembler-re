@@ -102,8 +102,8 @@ compiled code; the stubbed ones and what left with them were ~0.51 MB).
 
 Order from here:
 
-1. Coverage: the other missing recordings (difficulty settings, rare
-   situations), before the bosses and the script
+1. Coverage: the other missing recordings (rare situations), before the
+   bosses and the script
 2. Enemy collision and spawning together with the level script (with the
    hit, death and hitbox routines), then the rest of the subsystems;
    milestone: all gameplay in C
@@ -359,9 +359,13 @@ Order from here:
       (`replay-full-bot-two-players-raiden`); the joystick schemes
       (`replay-joysticks`, scripted with the headless `ASTRO_JOY`: player 1
       on joystick 2, player 2 on joystick 1 and on joystick 2, which run the
-      readers `0x416ca5`, `0x416c81` and `0x416cc9`). Before the bosses and
-      the script: difficulty settings in full games, rare situations (the bot can
-      produce many of these). The generated functions no recording runs
+      readers `0x416ca5`, `0x416c81` and `0x416cc9`). Full games
+      on the other two difficulty settings (`replay-full-bot-full-game-medium`,
+      `-difficult`): they run no function the other recordings do not, and
+      one new branch of the C code (`e1_fire`'s minimum shot speed), but other data: the level
+      scripts' values (mostly higher counts and shorter delays) and
+      `Script_Run`'s checks of the setting. Left before the bosses and the
+      script: rare situations (the bot can produce many of these). The generated functions no recording runs
       (triage of 2026-12-14, 170 functions, ~0.1 MB of compiled code):
   - [ ] The enemy collision passes' handler tables (`0x47094c`-`0x4709e4`
         and `0x4709ec`-`0x470dbc`, read by `0x434e68`..`0x4357e6`): 135

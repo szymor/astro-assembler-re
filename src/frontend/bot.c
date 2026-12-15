@@ -233,7 +233,9 @@ static void write_script(unsigned long end_frame)
 #undef EMIT
     }
     fputc('\n', f);
-    fclose(f);
+    bool ok = !ferror(f);
+    if (fclose(f) != 0) ok = false;
+    if (!ok) { astro_log("bot: cannot write %s; the last good script is kept", tmp); return; }
     rename(tmp, g_out);
 }
 

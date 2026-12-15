@@ -82,6 +82,8 @@ set_tests_properties(fuzz-core PROPERTIES SKIP_RETURN_CODE 77 LABELS regression)
 # bot-two-players-pickups: the pickups goal, two players: capsule items no other
 # recording takes (player 1: kinds 7, 21, 27; player 2: 8, 10, 20; either: 4, 5,
 # 29), levels 1-5 and half of 6, then Escape and quitting (102 528 frames).
+# bot-full-game-medium, bot-full-game-difficult: as bot-full-game, with the
+# difficulty set in the options first (154 146 and 156 119 frames).
 file(GLOB _full RELATIVE "${_dir}/replays" CONFIGURE_DEPENDS "${_dir}/replays/full/*.rec")
 foreach(r IN LISTS _full)
     get_filename_component(n "${r}" NAME_WE)
