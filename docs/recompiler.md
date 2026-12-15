@@ -194,7 +194,13 @@ build, fuzz check, coverage and profiling builds) carries over.
   different sequence aborts the check. Host code must write emulated memory
   through the memory macros or call `rt_diff_note_range` first (the keyboard
   poll does); a write that bypasses both is invisible to the replay and makes
-  the hand-written side diverge.
+  the hand-written side diverge. `Core_CallShell` hides the registers a
+  callback returns with; where the core calls one directly,
+  `host_shell_result()` (`src/callbacks.c`) sets them, in a check too. One
+  case is known: after a hit with a sound, the shots' collision scan calls
+  Sound_Play in place of its hit handler and reads EAX and ZF. Until
+  2026-12-15 the port left both as they were, so the remaining shots of that
+  list could still hit, or the whole pass could end early.
 - **Dispatchers**: `Core_Dispatch` runs a whole shell command (a level, a
   menu, the ending) per call. Checking it would compare once per level, say
   nothing about which function differs, let errors that later frames overwrite

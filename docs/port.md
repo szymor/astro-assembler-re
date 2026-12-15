@@ -434,9 +434,14 @@ Results (8 cores, one run from the start, 40 minutes):
 | 5 | 111 600 | 809 900 | |
 | 6 | 131 252 | 1 615 950 | dome: RAIDEN's mega bomb; core: plain fire |
 
-`tests/replays/full/bot-full-game.rec` is that run plus the ending, a hall of
-fame entry ("BOT", first place) and Escape, after which the game quits by
-itself at frame 137 158 (test `replay-full-bot-full-game`, about 1:40 min).
+`tests/replays/full/bot-full-game.rec` began as that run. Since 2026-12-15 it
+is the same up to frame 38 800 and a new search from there (the shell's
+Sound_Play then returned what the original's does, which changed some hits;
+recompiler.md, "Shell callbacks"): level 6 done at frame 130 873 with
+1 616 350 points and one death. The ending, a hall of fame entry ("BOT",
+first place) and Escape follow, after which the game quits by itself at frame
+136 779 (test `replay-full-bot-full-game`, about 1:40 min). A search does not
+repeat exactly, even with the same seed.
 
 Bosses: hitting a boss scores nothing until it dies, so the search also
 rewards hits (impact sounds); with score alone it survived the level 4 boss
@@ -474,7 +479,7 @@ ctest --test-dir build/cmake -j8 --output-on-failure
 | `replay-hall-of-fame` | game over, then a hall of fame name entry ("ACE"); the recording starts from a made-up table of low scores so a 750-point game qualifies |
 | `replay-full-bot-two-players` | (long) astro-bot's two-player game through the ending (player 1 assembles RAIDEN for the dome), both players' hall of fame entries ("TWO" first, "BOT" second) and quitting, 123 028 frames; reaches player 2's capsule-item handlers (table `0x471090`) |
 | `replay-full-bot-full-game-medium`, `replay-full-bot-full-game-difficult` | (long) astro-bot's full goal with Options > Difficulty set to MEDIUM or DIFFICULT (the other recordings play on EASY, apart from the short game of `replay-menus`): the whole game, the ending, a hall of fame entry and quitting (154 146 and 156 119 frames) |
-| `replay-full-bot-two-players-ships` | (long) astro-bot's two-player game with player 2 as the pilot (`ASTRO_BOT_PILOT=2`): goal `ships` through level 5, then `ships:8` in level 6; player 2 assembles and flies ships 1-8 (120 000 frames) |
+| `replay-full-bot-two-players-ships` | (long) astro-bot's two-player game with player 2 as the pilot (`ASTRO_BOT_PILOT=2`): goal `ships` through level 5 (from frame 87 600 `ships:6,7`), then `ships:8` in level 6; player 2 assembles and flies ships 1-8 (120 000 frames) |
 | `replay-full-bot-two-players-raiden` | (long) astro-bot's two-player game through the ending with player 2 as the pilot of the full goal: player 2 collects RAIDEN's parts and assembles it at the dome; both hall of fame entries and quitting (128 828 frames) |
 | `replay-full-bot-two-players-pickups` | (long) astro-bot's two-player game with the `pickups` goal: takes nine capsule items no other recording does (player 1: kinds 7, 21, 27; player 2: 8, 10, 20; either: 4, 5, 29); levels 1-5 and half of 6, then Escape and quitting (102 528 frames) |
 | `replay-two-players` | TWO PLAYERS chosen in Options > Controls, then a two-player game: player 1 runs out of ships first, player 2 plays on, game over |

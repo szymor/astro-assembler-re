@@ -22,6 +22,7 @@
 static int failures;
 
 void host_shell_call(uint32_t ilt) { fprintf(stderr, "unexpected shell call %08x\n", ilt); abort(); }
+void host_shell_result(uint32_t ilt) { (void)ilt; }
 
 static size_t load(const char *dir, const char *name, uint32_t va)
 {

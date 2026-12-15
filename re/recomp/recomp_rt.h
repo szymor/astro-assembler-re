@@ -184,3 +184,6 @@ void rt_diff_pass(rt_func ref, rt_func hand, uint32_t addr, const char *name);
  * addresses outside the core, i.e. ILT slots 0x401000..0x401244. The host must
  * not touch ESP; rt_callind pops the return address. */
 void host_shell_call(uint32_t ilt_addr);
+/* Sets the registers that shell routine returns with, where a caller sees them
+ * (called after the host call, also when a differential check replays it). */
+void host_shell_result(uint32_t ilt_addr);

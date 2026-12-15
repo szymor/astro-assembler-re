@@ -58,12 +58,14 @@ void rt_callind(uint32_t target, uint32_t ret)
 #ifdef RT_DIFF
         if (rt_diff_active) {
             rt_diff_shell(target);
+            host_shell_result(target);
             WR_REG(R_ESP, 4, ESP + 4);
             cpu.ret_addr = ret;
             return;
         }
 #endif
         host_shell_call(target);
+        host_shell_result(target);
         WR_REG(R_ESP, 4, ESP + 4);        /* emulate the callee's RET */
         cpu.ret_addr = ret;
         return;

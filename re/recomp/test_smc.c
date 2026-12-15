@@ -17,6 +17,7 @@
 #define STACK_TOP 0x00300000u
 
 void host_shell_call(uint32_t ilt) { fprintf(stderr, "unexpected shell call %08x\n", ilt); abort(); }
+void host_shell_result(uint32_t ilt) { (void)ilt; }
 
 static void load(const char *dir, const char *name, uint32_t va)
 {

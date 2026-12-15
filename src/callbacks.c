@@ -102,3 +102,18 @@ void host_shell_call(uint32_t ilt)
         abort();
     }
 }
+
+/* The registers the callback at `ilt` returns with. Core_CallShell restores
+ * them all, so only a direct call shows them, and there is one: the shots'
+ * collision scan (0x435cd4) calls its hit handler through 0x46ffb0, where a
+ * hit's sound has left Sound_Play's address, so the next shot that hits in the
+ * same list calls Sound_Play (0x407980) instead, and what it returns ends the
+ * list: EAX = 1 (played) and ZF clear (from its stack clean-up). Without a
+ * sound device the original returns 0 with ZF set, which ends the whole pass;
+ * the port always behaves as with one, so the game does not depend on it. */
+void host_shell_result(uint32_t ilt)
+{
+    if (ilt != 0x40122b) return;
+    WR_REG(R_EAX, 4, 1);
+    WR_REG(R_ZF, 1, 0);
+}
