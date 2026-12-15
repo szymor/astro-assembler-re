@@ -102,13 +102,12 @@ compiled code; the stubbed ones and what left with them were ~0.51 MB).
 
 Order from here:
 
-1. The frame loop
-2. Coverage: the joystick schemes and the other missing recordings,
+1. Coverage: the joystick schemes and the other missing recordings,
    before the bosses and the script
-3. Enemy collision and spawning together with the level script (with the
+2. Enemy collision and spawning together with the level script (with the
    hit, death and hitbox routines), then the rest of the subsystems;
    milestone: all gameplay in C
-4. Embedded data, C structs, the build without the recompiler
+3. Embedded data, C structs, the build without the recompiler
 
 - [x] **Game-state check mode** in the differential harness (`HAND_STATE`):
       memory only (no registers or flags) after a subsystem call, scratch and
@@ -195,8 +194,18 @@ Order from here:
     pixel test moved to the enemy collision (below): they belong to the
     collision passes, which call them too, and their register plumbing goes
     when those become C
-- [ ] **Frame loop in C**: the level's per-frame loop (`Core_RunLevel`)
-      rewritten, still calling the generated per-frame steps
+- [x] **Frame loop in C**: the level's per-frame loop (`Core_RunLevel`,
+      `src/core/frame.c`) rewritten, still calling the per-frame steps (37,
+      then 0x413552, 0x40b7e4 and the shell's frame) as the original calls
+      them: quitting and pausing, the extra lives (13 thresholds at
+      0x4b2008), each player's game-over text, lives text, last life and
+      respawn, the game over of both and the level's end, with the result at
+      0x556ae8 (0 done, 1 game over, 2 quit). A translation that keeps the
+      original's register writes, since steps read what the loop and the
+      step before leave (upper halves; the text routine 0x4161ab ESI and
+      EDI). One call runs a whole level, so it is `HAND_UNCHECKED` like
+      `Core_Dispatch`: the steps are checked per call, the loop by the
+      replay hashes
 - [ ] **Subsystems**, roughly in this order. Each: rewrite, game-state check
       on all recordings plus the fuzz check, and remove the register-exact
       functions it supersedes. Its own entries stay in `replaced.h` (as
