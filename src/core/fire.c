@@ -5,7 +5,7 @@
  * through the table. Player 2's handlers are player 1's on its fields
  * (+PLAYER_STRIDE), its fire control and Player2_CanFire; both players'
  * shots are made by the same spawners, which mark each shot with its
- * player (0x46ff80: 0 or 4). The sounds stay register-level. The entries
+ * player (0x46ff80: 0 or 4). The sounds are the shared helpers' (sound.c). The entries
  * leave the registers as they found them.
  *
  * Player1_CanFire / Player2_CanFire (0x41851f, 0x418559) return past their
@@ -49,11 +49,11 @@ static void cue(uint32_t id)
     DIFF_POISON(R_EBX, 4);
 }
 
-/* A sound helper that picks its sound from ECX. */
-static void sound(rt_func fn, uint32_t ecx, uint32_t ret)
+/* A sound helper with its volume (the original's ECX, left set). */
+static void sound_at(uint32_t helper, uint32_t volume)
 {
-    WR_REG(R_ECX, 4, ecx);
-    core_call(fn, ret);
+    sound(helper, volume);
+    DIFF_POISON(R_ECX, 4);
 }
 
 /* Player1_CanFire / Player2_CanFire: the main weapon fires when its
@@ -75,7 +75,7 @@ static bool sphere_refuses(unsigned p)
 {
     if (!rd32(player_field(p, P1_SPHERE_WAIT))) return false;
     cue(0x4bbcb2u);
-    sound(f_447379, 0x3b6, 0x4194dbu);
+    sound_at(0x447379, 0x3b6);
     return true;
 }
 
@@ -95,7 +95,7 @@ static bool waited(unsigned p, uint32_t f)
  * 0x51db34 (at most 0x3c). */
 static void spawn_main(uint16_t x, uint16_t y, uint32_t n)
 {
-    sound(f_4471ce, (n - 1) * 0x19 + 0x339, 0x41952cu);
+    sound_at(0x4471ce, (n - 1) * 0x19 + 0x339);
     uint32_t e = 0x51db34u;
     uint32_t off = n == 1 ? 0x4b08eau : n == 2 ? 0x4b08eeu : 0x4b08f6u;
     do {
@@ -126,7 +126,7 @@ static void main_gun(unsigned p)
  * most 0x10). */
 static void spawn_second(uint16_t x, uint16_t y, uint32_t level)
 {
-    sound(f_4471f8, level * 0x14 + 0x352, 0x41979bu);
+    sound_at(0x4471f8, level * 0x14 + 0x352);
     uint32_t n;
     if (level <= 1) { x = (uint16_t)(x + 0x18); y = (uint16_t)(y + 8); n = 1; }
     else { x = (uint16_t)(x + 0x10); y = (uint16_t)(y + 0x12); n = 2; }
@@ -177,7 +177,7 @@ static void second_gun(unsigned p)
  * 0x51e058 (at most 0x24); a sound. */
 static void spawn_ship1(int32_t x, int32_t y)
 {
-    core_call(f_447222, 0x419900u);
+    sound(0x447222, 0);
     uint32_t px = (uint32_t)(x + 8) << 16, py = (uint32_t)(y + 0x22) << 16;
     uint32_t from = 0x4b0a18u, e = 0x51e058u;
     for (int n = 6; n; n--) {
@@ -210,7 +210,7 @@ static void ship1_gun(unsigned p)
  * 0x4b0aa6), into the list at 0x51e3c4 (at most 0x14); a sound. */
 static void spawn_ship2(uint16_t x, uint16_t y, uint32_t gun)
 {
-    core_call(f_447250, 0x419a56u);
+    sound(0x447250, 0);
     if (rd16(0x4b0aa0u) != 0x14) {
         x = (uint16_t)(x + rd16(gun + 0x4b0aa6u));
         y = (uint16_t)(y + 0x3c);
@@ -240,7 +240,7 @@ static void ship2_gun(unsigned p)
  * most 0x24). */
 static void spawn_missiles(uint16_t x, uint16_t y)
 {
-    core_call(f_447274, 0x41a8d4u);
+    sound(0x447274, 0);
     const uint16_t mx = (uint16_t)((x + 8) << 5), my = (uint16_t)((y + 0xe) << 5);
     uint32_t angle = 0x4b0bb2u, e = 0x51e4b0u;
     for (int n = 6; n; n--) {
@@ -273,7 +273,7 @@ static void ship2_missiles(unsigned p)
  * into the list at 0x51e6f4 (at most 0x8c); a sound. */
 static void spawn_ship3(uint16_t x, uint16_t y)
 {
-    core_call(f_4472a2, 0x41aa05u);
+    sound(0x4472a2, 0);
     x = (uint16_t)(x - 0x36);
     y = (uint16_t)(y + 0x42);
     uint32_t off = 0x4b0c66u, e = 0x51e6f4u;
@@ -305,7 +305,7 @@ static void ship3_gun(unsigned p)
  * 0x1e); a sound every fourth frame. */
 static void spawn_ship5(uint16_t x, uint16_t y)
 {
-    core_call(f_4472f0, 0x41ab53u);
+    sound(0x4472f0, 0);
     if (rd16(0x4b0c94u) != 0x1e) {
         wr16(0x4b0c94u, (uint16_t)(rd16(0x4b0c94u) + 1));
         const uint32_t e = free16(0x51ed82u, 0xe);
@@ -332,7 +332,7 @@ static void ship5_gun(unsigned p)
  * bytes from 0x4b0cb0, moved to the ship) into the list at 0x51ef10. */
 static void spawn_ship6(uint16_t x, uint16_t y, uint32_t level)
 {
-    sound(f_4472c6, level * 0x32 + 0x352, 0x41ad6eu);
+    sound_at(0x4472c6, level * 0x32 + 0x352);
     wr16(0x4b0ca8u, (uint16_t)(rd16(0x4b0ca8u) + 1));
     const uint32_t e = free16(0x51ef10u, 0x24);
     for (uint32_t i = 0; i < 0x20; i += 4) wr32(e + i, rd32(0x4b0cb0u + level * 0x20 + i));
@@ -368,7 +368,7 @@ static void ship6_charge(unsigned p)
  * their list (at most 0x18). */
 static void spawn_satellites(uint16_t x, uint16_t y)
 {
-    core_call(f_447327, 0x41afccu);
+    sound(0x447327, 0);
     uint32_t angle = 0, e = 0x51f0cau;
     for (int n = 4; n; n--) {
         if (rd16(0x4b0d80u) == 0x18) break;
@@ -412,8 +412,8 @@ static void spawn_ship7(uint16_t x, uint16_t y)
     wr32(e + 6, 0);
     wr32(e + 0xa, rd32(G_SHOT_OWNER));
     wr16(0x4b0dc8u, (uint16_t)(rd16(0x4b0dc8u) + 1));
-    WR_REG(R_EAX, 4, (uint32_t)(int32_t)(int16_t)x);
-    core_call(f_447670, 0x41b17au);
+    sound(0x447670, (uint32_t)(int32_t)(int16_t)x);
+    DIFF_POISON(R_EAX, 4);                         /* the pan, left in EAX */
 }
 
 /* 0x41b083 / 0x41b0d3: ship 7, every 0x64 frames while fire is held. */
@@ -431,7 +431,7 @@ static void ship7_gun(unsigned p)
 static void spawn_bomb(uint16_t x, uint16_t y)
 {
     if (rd16(0x4b0e98u) == 2) return;
-    core_call(f_4473c7, 0x41b346u);
+    sound(0x4473c7, 0);
     const uint32_t e = free32(0x51f39cu, 0xc);
     wr32(e, 1);
     wr16(e + 4, (uint16_t)((int16_t)(uint16_t)(x + 0x20) >> 1));

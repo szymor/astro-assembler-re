@@ -463,8 +463,8 @@ static void beam_gauge(unsigned p)
     if (!rd32(g)) {
         if (rd32(player_field(p, P1_SPHERE_WAIT))) { /* 0x4194c0 */
             cue(0x4bbcb2u);
-            WR_REG(R_ECX, 4, 0x3b6);
-            core_call(f_447379, 0x4194dbu);
+            sound(0x447379, 0x3b6);
+            DIFF_POISON(R_ECX, 4);                 /* the volume, left in ECX */
             return;
         }
         if ((rd32(G_GAME_TIME) & 3) != (p ? 2u : 0u)) return;
@@ -667,10 +667,9 @@ HAND_FN(41897e)
     if (fired != rd32(G_BEAMS_PLAYED)) {
         wr32(G_BEAMS_PLAYED, fired);
         if ((int32_t)(fired - 1) >= 0) {
-            core_call(f_4473a3, 0x4189a2u);
+            sound(0x4473a3, 0);
         } else {
-            wr32(0x556aecu, 9);
-            core_call(f_4470f4, 0x4189b3u);
+            sound_stop(9);
         }
     }
     entry_regs_restore(&saved);

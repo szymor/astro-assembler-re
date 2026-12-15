@@ -102,13 +102,13 @@ compiled code; the stubbed ones and what left with them were ~0.51 MB).
 
 Order from here:
 
-1. The shared register-level helpers, as a library
-2. The frame loop
-3. Coverage: the joystick schemes and the other missing recordings,
+1. The frame loop
+2. Coverage: the joystick schemes and the other missing recordings,
    before the bosses and the script
-4. Enemy collision and spawning together with the level script, then the
-   rest of the subsystems; milestone: all gameplay in C
-5. Embedded data, C structs, the build without the recompiler
+3. Enemy collision and spawning together with the level script (with the
+   hit, death and hitbox routines), then the rest of the subsystems;
+   milestone: all gameplay in C
+4. Embedded data, C structs, the build without the recompiler
 
 - [x] **Game-state check mode** in the differential harness (`HAND_STATE`):
       memory only (no registers or flags) after a subsystem call, scratch and
@@ -147,7 +147,7 @@ Order from here:
         its patched-encoding instructions are dead, and trap), and the DOS VGA
         palette writes (`OUT`, `0x4137cf`..) are in command 14's handler,
         stubbed above
-- [ ] **Shared register-level helpers**, as a library like the renderer:
+- [x] **Shared register-level helpers**, as a library like the renderer:
       what the rewritten subsystems still call through `core_call` because
       callers all over the core use their registers. The 3D transforms and
       vector helpers (`Math_RotateVertices`, the angle helpers,
@@ -183,9 +183,18 @@ Order from here:
         weapons' per-frame step, the player's timers, the missiles' homing,
         the parts window and class 8's shot call them. Fuzz inputs for the
         five entries that had none
-  - [ ] Still generated: the distance `0x41b494` with the bullet spawner
-        `0x41b563` (it reads the registers the distance leaves), the sound
-        helpers (`0x4470f4`..`0x44779f`), the enemies' hit and death routines
+  - [x] The sound helpers the plain C calls (`src/core/sound.c`):
+        `Sound_PlayFromList`, 19 of the helpers at `0x4471ce`..`0x44779f`
+        (one table: ids, flags, pan or volume) and `0x4470f4` (the shell's
+        Sound_Stop); the rest of the family stays generated. The distance
+        `Core_PlayerDistance` and the bullet spawner `0x41b563` (with
+        `Core_SpawnShot` and the aim's lookup and wrap inside it) as
+        workers on a register set; the 8 enemy classes' aim and fire call
+        them. Fuzz inputs for all of them
+  - The enemies' hit and death routines, the hitbox routines and the
+    pixel test moved to the enemy collision (below): they belong to the
+    collision passes, which call them too, and their register plumbing goes
+    when those become C
 - [ ] **Frame loop in C**: the level's per-frame loop (`Core_RunLevel`)
       rewritten, still calling the generated per-frame steps
 - [ ] **Subsystems**, roughly in this order. Each: rewrite, game-state check
@@ -262,7 +271,16 @@ Order from here:
           and launch slot calls (`0x41bea9`, `0x44779f`, `0x41c27d`,
           `0x4137f4`) stay register-level too
     - [ ] Collision and spawning (see above), and the other objects the
-          frame's enemy step drives (`0x4264e0`, table `0x52a760`)
+          frame's enemy step drives (`0x4264e0`, table `0x52a760`). With them
+          the routines the collision passes share with the contact code
+          (moved here from the helpers library): the enemies' hit routines
+          (`0x438c23`, `0x439bb9`, `0x439ffe`, `0x43fa51`, `0x43ba76`,
+          `0x43c54c`, `0x43c0b3`, `0x439024`, `0x439421`, `0x43fdf2`),
+          which fall through into the classes' death code (`0x438c3b`..),
+          the bosses' death routines (`0x43aa70`, 732 instructions,
+          `0x43da54`, `0x43e0fd`), the hitbox routines (`0x434671`,
+          `0x4345eb`, `0x4345d4`, `0x4343b1`, and the boxes `0x4342e0`..
+          `0x4345a6`), the explosion `0x41c05a` and the pixel test `0x433b65`
   - [x] Player: controls, movement, weapons, special ships, assembling, hits,
         lives and the two-player rules. Each player has its own copy of most
         routines (player 2's on its fields, +0x158). The frame's steps:

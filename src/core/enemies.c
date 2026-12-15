@@ -102,11 +102,9 @@ static void e1_move(uint32_t e)
  * a bullet. */
 static void e1_fire(uint32_t e)
 {
-    WR_REG(R_EAX, 2, (uint16_t)(rd16(e + 4) + rd16(e + 0x34)));
-    WR_REG(R_EBX, 2, (uint16_t)((s16(e + 6) >> 5) + rd16(e + 0x32)));
-    core_call(f_41b494, 0x4246b3u);
-    const uint32_t dist = EBX;
-    if (flag(R_CF) || dist < 0x320000u) return;
+    uint32_t dist;
+    const bool aimed = player_distance((uint16_t)(rd16(e + 4) + rd16(e + 0x34)), (uint16_t)((s16(e + 6) >> 5) + rd16(e + 0x32)), &dist);
+    if (!aimed || dist < 0x320000u) return;
     const uint16_t d = (uint16_t)(dist >> 20);
     uint16_t speed = d;
     if (speed < rd16(G_SHOT_MIN)) speed = rd16(G_SHOT_MIN);
@@ -120,11 +118,9 @@ static void e1_fire(uint32_t e)
     wr16(G_SHOT_SPREAD, 0);
     wr16(G_SHOT_ANGLE, 0);
     wr32(G_SHOT_EFFECT, 0);
-    WR_REG(R_EAX, 4, speed);                        /* the registers as the original has them */
-    WR_REG(R_EDX, 2, step);
-    WR_REG(R_EDI, 4, rd16(e + 0x36));
-    WR_REG(R_EBP, 4, e);
-    core_call(f_41b563, 0x42472fu);
+    spawn_bullets(dist, rd16(e + 0x36));
+    DIFF_POISON(R_EDI, 4);                         /* left set in the original, with EBP */
+    DIFF_POISON(R_EBP, 4);
 }
 
 /* Where the target is across the screen from the record: negative if left. */
@@ -331,11 +327,9 @@ static void e2_update(uint32_t e)
         if (!d) rt_divide_error();
         if (!(rd16(G_GAME_TIME) % d)) wr16(e + 0x48, (uint16_t)(rd16(e + 0x48) - 1));
     }
-    WR_REG(R_EBX, 2, (uint16_t)(rd16(e + 2) * 2 + rd16(G_SCROLL_X) - rd16(e + 0x8e)));
-    WR_REG(R_EAX, 2, (uint16_t)(rd16(e + 4) * 2 - rd16(e + 0x90)));
-    core_call(f_41b494, 0x424a7cu);
-    const uint32_t dist = EBX;
-    if (!flag(R_CF) && dist >= 0x300000u) {
+    uint32_t dist;
+    const bool aimed = player_distance((uint16_t)(rd16(e + 4) * 2 - rd16(e + 0x90)), (uint16_t)(rd16(e + 2) * 2 + rd16(G_SCROLL_X) - rd16(e + 0x8e)), &dist);
+    if (aimed && dist >= 0x300000u) {
         const uint16_t d = (uint16_t)(dist >> 20);
         uint16_t speed = d;
         if (speed < rd16(G_SHOT_MIN)) speed = rd16(G_SHOT_MIN);
@@ -350,11 +344,9 @@ static void e2_update(uint32_t e)
             wr16(G_SHOT_SPREAD, rd16(e + 0x98));
             wr16(G_SHOT_ANGLE, 0);
             wr32(G_SHOT_EFFECT, 0);
-            WR_REG(R_EAX, 4, speed);
-            WR_REG(R_EDX, 2, rd16(e + 0x98));
-            WR_REG(R_EDI, 4, rd16(e + 0x92));
-            WR_REG(R_EBP, 4, e);
-            core_call(f_41b563, 0x424b16u);
+            spawn_bullets(dist, rd16(e + 0x92));
+            DIFF_POISON(R_EDI, 4);                         /* left set in the original, with EBP */
+            DIFF_POISON(R_EBP, 4);
         }
     }
     if (rd16(e + 8)) {
@@ -530,7 +522,7 @@ static void e3_model(uint32_t e)
 /* 0x424f61: the sound cues due at this frame count (0: none). */
 static void e3_sounds(uint32_t e)
 {
-    uint32_t frame = rd32(e + 0x7c);                 /* EAX, compared again after the call */
+    const uint32_t frame = rd32(e + 0x7c);
     if (!frame) return;
     wr32(0x5188ecu, 1);
     wr32(0x556af4u, (uint32_t)(int32_t)(int16_t)(rd16(e + 2) - rd16(G_SCROLL_X)));
@@ -544,14 +536,11 @@ static void e3_sounds(uint32_t e)
                 wr32(0x556af0u, rd32(0x556af0u) | 4);
                 wr32(0x556af8u, option);
             }
-            WR_REG(R_EAX, 4, frame);
-            WR_REG(R_ECX, 4, left);
-            WR_REG(R_ESI, 4, cue);
-            WR_REG(R_EBX, 4, option);
-            core_call(f_44705b, 0x424fc3u);
-            frame = EAX;
-            cue = ESI;
-            left = ECX;
+            sound_play_list();
+            DIFF_POISON(R_EAX, 4);                 /* left set in the original */
+            DIFF_POISON(R_ECX, 4);
+            DIFF_POISON(R_ESI, 4);
+            DIFF_POISON(R_EBX, 4);
         }
         cue += 0xc;
     } while (--left);
@@ -574,11 +563,9 @@ static void e3_update(uint32_t e)
         if (s16(e + 0x2a) >= 0x320 || s16(e + 0x2c) >= 0x190 || s16(e + 0x2e) < 0 || s16(e + 0x30) < 0) e3_free(e);
         return;
     }
-    WR_REG(R_EBX, 2, (uint16_t)(rd16(e + 2) - rd16(e + 0x66)));
-    WR_REG(R_EAX, 2, (uint16_t)(rd16(e + 4) - rd16(e + 0x68)));
-    core_call(f_41b494, 0x424ed3u);
-    const uint32_t dist = EBX;
-    if (flag(R_CF) || dist < 0x360000u) return;
+    uint32_t dist;
+    const bool aimed = player_distance((uint16_t)(rd16(e + 4) - rd16(e + 0x68)), (uint16_t)(rd16(e + 2) - rd16(e + 0x66)), &dist);
+    if (!aimed || dist < 0x360000u) return;
     const uint16_t d = (uint16_t)(dist >> 20);
     uint16_t speed = d;
     if (speed < rd16(G_SHOT_MIN)) speed = rd16(G_SHOT_MIN);
@@ -593,11 +580,9 @@ static void e3_update(uint32_t e)
     wr16(G_SHOT_SPREAD, rd16(e + 0x7a));
     wr16(G_SHOT_ANGLE, 0);
     wr32(G_SHOT_EFFECT, 0);
-    WR_REG(R_EAX, 4, speed);
-    WR_REG(R_EDX, 2, rd16(e + 0x7a));
-    WR_REG(R_EDI, 4, rd16(e + 0x6a));
-    WR_REG(R_EBP, 4, e);
-    core_call(f_41b563, 0x424f60u);
+    spawn_bullets(dist, rd16(e + 0x6a));
+    DIFF_POISON(R_EDI, 4);                         /* left set in the original, with EBP */
+    DIFF_POISON(R_EBP, 4);
 }
 
 /* The two drivers walk the records in depth order (far first): the frame
@@ -711,11 +696,9 @@ static bool e4_step(uint32_t e)
     const uint32_t data = rd32(frame * 2 + rd32(e + 0x1c)) + rd32(e + 0x20) + rd32(G_ARENA_BASE);
 
     if (rd16(e + 0x12) >= 0x46) {
-        WR_REG(R_EBX, 2, (uint16_t)((s16(e + 2) >> 5) + rd16(e + 0x38)));
-        WR_REG(R_EAX, 2, (uint16_t)(rd16(e + 4) * 2 + rd16(e + 0x3a)));
-        core_call(f_41b494, 0x425105u);
-        const uint32_t dist = EBX;
-        if (!flag(R_CF) && dist >= 0x320000u) {
+        uint32_t dist;
+        const bool aimed = player_distance((uint16_t)(rd16(e + 4) * 2 + rd16(e + 0x3a)), (uint16_t)((s16(e + 2) >> 5) + rd16(e + 0x38)), &dist);
+        if (aimed && dist >= 0x320000u) {
             const uint16_t d = (uint16_t)(dist >> 20);
             uint16_t speed = d;
             if (speed < rd16(G_SHOT_MIN)) speed = rd16(G_SHOT_MIN);
@@ -729,12 +712,9 @@ static bool e4_step(uint32_t e)
                 wr16(G_SHOT_SPREAD, 0);
                 wr16(G_SHOT_ANGLE, 0);
                 wr32(G_SHOT_EFFECT, 0);
-                WR_REG(R_EAX, 4, speed);
-                WR_REG(R_EDX, 2, step);
-                WR_REG(R_EDI, 4, rd16(e + 0x3c));
-                WR_REG(R_EBP, 4, e);
-                WR_REG(R_ESI, 4, data);
-                core_call(f_41b563, 0x425181u);
+                spawn_bullets(dist, rd16(e + 0x3c));
+                DIFF_POISON(R_EDI, 4);                         /* left set in the original, with EBP */
+                DIFF_POISON(R_EBP, 4);
             }
         }
     }
@@ -848,11 +828,9 @@ static bool e5_step(uint32_t e)
     }
     if (!drawn) sprite_draw(data, sx, sy, w, h);
 
-    WR_REG(R_EAX, 2, (uint16_t)(rd16(e + 4) + rd16(e + 0x36)));
-    WR_REG(R_EBX, 2, (uint16_t)(rd16(e + 2) + rd16(e + 0x34)));
-    core_call(f_41b494, 0x425338u);
-    const uint32_t dist = EBX;
-    if (flag(R_CF) || dist < 0x360000u) return true;
+    uint32_t dist;
+    const bool aimed = player_distance((uint16_t)(rd16(e + 4) + rd16(e + 0x36)), (uint16_t)(rd16(e + 2) + rd16(e + 0x34)), &dist);
+    if (!aimed || dist < 0x360000u) return true;
     const uint16_t d = (uint16_t)(dist >> 20);
     uint16_t speed = d;
     if (speed < rd16(G_SHOT_MIN)) speed = rd16(G_SHOT_MIN);
@@ -866,11 +844,9 @@ static bool e5_step(uint32_t e)
     wr16(G_SHOT_SPREAD, 0);
     wr16(G_SHOT_ANGLE, 0);
     wr32(G_SHOT_EFFECT, 0);
-    WR_REG(R_EAX, 4, speed);
-    WR_REG(R_EDX, 2, step);
-    WR_REG(R_EDI, 4, rd16(e + 0x38));
-    WR_REG(R_EBP, 4, e);
-    core_call(f_41b563, 0x4253b4u);
+    spawn_bullets(dist, rd16(e + 0x38));
+    DIFF_POISON(R_EDI, 4);                         /* left set in the original, with EBP */
+    DIFF_POISON(R_EBP, 4);
     return true;
 }
 
@@ -1149,12 +1125,9 @@ static void fire_guns(uint32_t e, const gun_fields *g)
             wr16(G_SHOT_SPREAD, rd16(e + g->spread1 + 2));
             wr16(G_SHOT_ANGLE, 0);
             wr32(G_SHOT_EFFECT, 0);
-            WR_REG(R_EAX, 4, rd16(e + g->mode1));
-            WR_REG(R_EBX, 4, rd32(g->dist_at));
-            WR_REG(R_EDX, 2, rd16(e + g->spread1 + 2));
-            WR_REG(R_EDI, 4, rd16(e + g->type1));
-            WR_REG(R_EBP, 4, e);
-            core_call(f_41b563, g->ret1);
+            spawn_bullets(rd32(g->dist_at), rd16(e + g->type1));
+            DIFF_POISON(R_EDI, 4);                         /* left set in the original, with EBP */
+            DIFF_POISON(R_EBP, 4);
         }
     }
     if (!e7_gun_on(rd16(e + g->mode2), g->stage_at)) return;
@@ -1175,11 +1148,9 @@ static void fire_guns(uint32_t e, const gun_fields *g)
     wr16(G_SHOT_SPREAD, 0);
     wr16(G_SHOT_ANGLE, rd16(e + g->angle));
     wr32(G_SHOT_EFFECT, 0);
-    WR_REG(R_EAX, 4, (rd32(e + g->kept + 8) & 0xffff0000u) | rd16(e + g->angle));
-    WR_REG(R_EBX, 4, rd32(e + g->kept + 12));
-    WR_REG(R_EDI, 4, rd16(e + g->type2));
-    WR_REG(R_EBP, 4, e);
-    core_call(f_41b563, g->ret2);
+    spawn_bullets(rd32(e + g->kept + 12), rd16(e + g->type2));
+    DIFF_POISON(R_EDI, 4);                         /* left set in the original, with EBP */
+    DIFF_POISON(R_EBP, 4);
     wr16(e + g->gap, rd16(e + g->gap_period));
     wr16(e + g->left, (uint16_t)(rd16(e + g->left) - 1));
     wr16(e + g->angle, (uint16_t)(rd16(e + g->angle) - rd16(e + g->angle_step)));
@@ -1202,11 +1173,9 @@ static void e7_step(uint32_t e)
     for (uint32_t i = 0; i < 6; i++) wr8(e + 8 + i, rd8(at + i));
     wr32(e + 4, at + 6);
 
-    WR_REG(R_EBX, 2, (uint16_t)(rd16(e + 0xa) * 2 + rd16(e + 0x3a) + rd16(e + 0x70)));
-    WR_REG(R_EAX, 2, (uint16_t)(rd16(e + 0xc) * 2 + rd16(e + 0x72)));
-    core_call(f_41b494, 0x425f63u);
-    const uint32_t dist = EBX;
-    if (!flag(R_CF) && dist >= 0x1c0000u) {
+    uint32_t dist;
+    const bool aimed = player_distance((uint16_t)(rd16(e + 0xc) * 2 + rd16(e + 0x72)), (uint16_t)(rd16(e + 0xa) * 2 + rd16(e + 0x3a) + rd16(e + 0x70)), &dist);
+    if (aimed && dist >= 0x1c0000u) {
         wr32(E7_DIST, dist);
         const uint16_t d = (uint16_t)(dist >> 20);
         uint16_t speed = d;
@@ -1327,10 +1296,9 @@ static uint32_t e8_animate(uint32_t e)
         wr16(G_SHOT_SPREAD, rd16(e + 0x56));
         start_object28(sar(rd32(e + 0xc) + rd32(e + 0x8c), 3), sar(rd32(e + 0x10) + rd32(e + 0x90), 3),
                        0, rd16(e + 0x94), rd32(e + 0x96));
-        WR_REG(R_EBP, 4, e);
-        WR_REG(R_ECX, 4, 0x3e8);
-        core_call(f_44779f, 0x425b25u);
-        e = EBP;
+        sound(0x44779f, 0x3e8);
+        DIFF_POISON(R_ECX, 4);                     /* left set in the original */
+        DIFF_POISON(R_EBP, 4);
     }
     if (rd32(e + 0x9e) != rd32(e + 0x20)) return e;
     const uint32_t slot = free_slot100(), rec = e;
@@ -1393,11 +1361,9 @@ static void e8_step(uint32_t e)
         if (across <= 0x32) wr32(e + 0x20, rd32(e + 0x80));
     }
 
-    WR_REG(R_EBX, 2, (uint16_t)(rd16(e + 0xe) + rd16(e + 0x7c)));
-    WR_REG(R_EAX, 2, (uint16_t)(rd16(e + 0x12) + rd16(e + 0x7e)));
-    core_call(f_41b494, 0x425c7au);
-    const uint32_t dist = EBX;
-    if (!flag(R_CF) && dist >= 0x1c0000u) {
+    uint32_t dist;
+    const bool aimed = player_distance((uint16_t)(rd16(e + 0x12) + rd16(e + 0x7e)), (uint16_t)(rd16(e + 0xe) + rd16(e + 0x7c)), &dist);
+    if (aimed && dist >= 0x1c0000u) {
         wr32(E8_DIST, dist);
         const uint16_t d = (uint16_t)(dist >> 20);
         uint16_t speed = d;
@@ -1533,11 +1499,9 @@ static void e9_step(uint32_t e)
             return;
         }
     }
-    WR_REG(R_EBX, 2, (uint16_t)((uint16_t)sar(rd32(e + 4), 15) + rd16(e + 0x46)));
-    WR_REG(R_EAX, 2, (uint16_t)((uint16_t)sar(rd32(e + 8), 15) + rd16(e + 0x48)));
-    core_call(f_41b494, 0x426373u);
-    const uint32_t dist = EBX;
-    if (!flag(R_CF) && dist >= 0x360000u) {
+    uint32_t dist;
+    const bool aimed = player_distance((uint16_t)((uint16_t)sar(rd32(e + 8), 15) + rd16(e + 0x48)), (uint16_t)((uint16_t)sar(rd32(e + 4), 15) + rd16(e + 0x46)), &dist);
+    if (aimed && dist >= 0x360000u) {
         const uint16_t d = (uint16_t)(dist >> 20);
         uint16_t shot = d;
         if (shot < rd16(G_SHOT_MIN)) shot = rd16(G_SHOT_MIN);
@@ -1552,11 +1516,9 @@ static void e9_step(uint32_t e)
             wr16(G_SHOT_SPREAD, 0);
             wr16(G_SHOT_ANGLE, 0);
             wr32(G_SHOT_EFFECT, 0);
-            WR_REG(R_EAX, 4, shot);
-            WR_REG(R_EDX, 2, step);
-            WR_REG(R_EDI, 4, rd16(e + 0x4a));
-            WR_REG(R_EBP, 4, e);
-            core_call(f_41b563, 0x4263fcu);
+            spawn_bullets(dist, rd16(e + 0x4a));
+            DIFF_POISON(R_EDI, 4);                         /* left set in the original, with EBP */
+            DIFF_POISON(R_EBP, 4);
         }
     }
     const uint32_t data = rd32(rd16(e + 0x10) + rd32(e + 0x2a)) + rd32(e + 0x2e) + rd32(G_ARENA_BASE);

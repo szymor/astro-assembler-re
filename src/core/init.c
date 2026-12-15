@@ -450,10 +450,13 @@ timer:
  * 0x100000. Also stores the point times 16 (0x46ff64/0x46ff66) and the scaled
  * differences (0x46ffcc, 0x46ffc8).
  */
-HAND_FN(41b494)
+static void player_distance_r(regs32 *r)
 {
-    HAND_CALL(f_4422d6, 0x41b499u);
-    uint32_t eax = EAX, ebx = EBX, ecx = ECX, edx = EDX;
+    {                                               /* Core_PickNearerPlayer: registers kept */
+        uint32_t d1, d2;
+        pick((uint16_t)r->eax, (uint16_t)r->ebx, &d1, &d2);
+    }
+    uint32_t eax = r->eax, ebx = r->ebx, ecx = r->ecx, edx = r->edx;
     uint16_t cx = rd16(G_TARGET_Y), dx = rd16(G_TARGET_X);
     cx = add16(cx, 0x24);
     dx = add16(dx, 0x1a);
@@ -504,8 +507,7 @@ HAND_FN(41b494)
         set_lo16(&ecx, cx);
         cmp32(ebx, 0x100000u);
         if (!cond_a()) set_flag(R_CF, true);
-        WR_REG(R_EAX, 4, eax); WR_REG(R_EBX, 4, ebx); WR_REG(R_ECX, 4, ecx); WR_REG(R_EDX, 4, edx);
-        x86_ret();
+        r->eax = eax; r->ebx = ebx; r->ecx = ecx; r->edx = edx;
         return;
     }
 fail:
@@ -513,6 +515,26 @@ fail:
 fail_regs:
     set_lo16(&ecx, cx);
     set_flag(R_CF, true);
-    WR_REG(R_EAX, 4, eax); WR_REG(R_EBX, 4, ebx); WR_REG(R_ECX, 4, ecx); WR_REG(R_EDX, 4, edx);
+    r->eax = eax; r->ebx = ebx; r->ecx = ecx; r->edx = edx;
+}
+
+bool player_distance(uint16_t y, uint16_t x, uint32_t *dist)
+{
+    const regs32 before = regs_load();
+    regs32 r = before;
+    set_lo16(&r.eax, y);
+    set_lo16(&r.ebx, x);
+    player_distance_r(&r);
+    const bool far = !flag(R_CF);
+    *dist = r.ebx;
+    diff_poison_regs(&before, &r);
+    return far;
+}
+
+HAND_FN(41b494)
+{
+    regs32 r = regs_load();
+    player_distance_r(&r);
+    regs_store(&r);
     x86_ret();
 }

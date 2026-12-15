@@ -1,0 +1,172 @@
+/*
+ * The sound helpers (shared helpers, helpers.h): Sound_PlayFromList and the
+ * small routines at 0x447222.. that each set up a list of sound ids, the
+ * flags and a pan or volume, and play from the list; and 0x4470f4, which
+ * stops a sound. The sound itself is the shell's (Sound_Play 0x40122b,
+ * Sound_Stop 0x40119f, through Core_CallShell, which keeps every register and
+ * flag). Only the helpers the plain-C code calls are here; the
+ * rest of the family (0x447104..0x4478e9) is still generated.
+ */
+#include "core.h"
+
+#define SND_COUNT   0x5188ecu   /* dword: ids in the list */
+#define SND_LIST    0x5188f0u   /* dwords: the ids */
+#define SND_PICK    0x556aecu   /* dword: the shell's parameter (the id played, or a track) */
+#define SND_FLAGS   0x556af0u   /* dword: 2 pan given, 4 volume given */
+#define SND_PAN     0x556af4u   /* dword: 0..0x280 */
+#define SND_VOLUME  0x556af8u   /* dword: 0..0x3e8 */
+#define SND_PLAYING 0x5199e0u   /* dword: 0x4472f0's hold-off (frames) */
+#define G_FRAME16   0x46ffa6u   /* word: the frame counter picking the id */
+
+/* The shell callback `callback` through Core_CallShell (all registers and
+ * flags kept), its CALL returning to `ret`. */
+static void shell(uint32_t callback, uint32_t ret)
+{
+    wr32(0x46ffb0u, callback);
+    core_call(f_408cb5, ret);
+}
+
+/* Sound_PlayFromList (0x44705b): the id picked by the frame counter, the pan
+ * and the volume clamped where the flags say they are given, then the shell's
+ * Sound_Play. The TESTs and CMPs set the flags as the original's do: they are
+ * what Core_CallShell saves (PUSHF) and restores, so the routine ends with
+ * the last one's. */
+static void play_from_list(void)
+{
+    const uint32_t n = rd32(SND_COUNT);
+    if (!n) rt_divide_error();
+    wr32(SND_PICK, rd32(SND_LIST + 4 * (rd16(G_FRAME16) % n)));
+    test32(rd32(SND_FLAGS), 2);
+    if (!flag(R_ZF)) {
+        cmp32(rd32(SND_PAN), 0);
+        if (cond_le()) wr32(SND_PAN, 0);              /* JG skips */
+        cmp32(rd32(SND_PAN), 0x280);
+        if (!cond_l()) wr32(SND_PAN, 0x280);
+    }
+    test32(rd32(SND_FLAGS), 4);
+    if (!flag(R_ZF)) {
+        cmp32(rd32(SND_VOLUME), 0);
+        if (cond_le()) wr32(SND_VOLUME, 0);
+        cmp32(rd32(SND_VOLUME), 0x3e8);
+        if (!cond_l()) wr32(SND_VOLUME, 0x3e8);
+    }
+    shell(0x40122bu, 0x4470f1u);
+}
+
+void sound_play_list(void)
+{
+    play_from_list();
+    DIFF_POISON_FLAGS();
+}
+
+HAND_FN(44705b)
+{
+    play_from_list();
+    x86_ret();
+}
+
+/* A helper: its list of ids, the flags it sets, and where the pan and the
+ * volume come from (none, a constant, or the caller's EAX / ECX). */
+typedef enum { FROM_NONE, FROM_CONST, FROM_ARG } source;
+typedef struct {
+    uint32_t addr;
+    uint8_t n;
+    uint8_t ids[3];
+    uint8_t flags;
+    source pan, volume;
+    uint32_t volume_value;
+    bool hold_off;              /* 0x4472f0: not while SND_PLAYING, which it then sets to 6 */
+} sound_helper;
+
+static const sound_helper k_helpers[] = {
+    {0x4471ce, 1, {0x03}, 4, FROM_NONE, FROM_ARG, 0, false},
+    {0x4471f8, 1, {0x2c}, 4, FROM_NONE, FROM_ARG, 0, false},
+    {0x447222, 1, {0x04}, 4, FROM_NONE, FROM_CONST, 0x3ac, false},
+    {0x447250, 1, {0x05}, 0, FROM_NONE, FROM_NONE, 0, false},
+    {0x447274, 1, {0x2c}, 4, FROM_NONE, FROM_CONST, 0x3c0, false},
+    {0x4472a2, 1, {0x06}, 0, FROM_NONE, FROM_NONE, 0, false},
+    {0x4472c6, 1, {0x08}, 4, FROM_NONE, FROM_ARG, 0, false},
+    {0x4472f0, 1, {0x07}, 0, FROM_NONE, FROM_NONE, 0, true},
+    {0x447327, 1, {0x30}, 4, FROM_NONE, FROM_CONST, 0x384, false},
+    {0x447355, 1, {0x0c}, 0, FROM_NONE, FROM_NONE, 0, false},
+    {0x447379, 1, {0x0b}, 4, FROM_NONE, FROM_ARG, 0, false},
+    {0x4473a3, 1, {0x09}, 1, FROM_NONE, FROM_NONE, 0, false},
+    {0x4473c7, 1, {0x0a}, 0, FROM_NONE, FROM_NONE, 0, false},
+    {0x4473eb, 1, {0x0d}, 1, FROM_NONE, FROM_NONE, 0, false},
+    {0x4474b3, 1, {0x1f}, 4, FROM_NONE, FROM_ARG, 0, false},
+    {0x4475c1, 3, {0x28, 0x29, 0x2a}, 6, FROM_ARG, FROM_CONST, 0x3e8, false},
+    {0x447670, 1, {0x0e}, 6, FROM_ARG, FROM_CONST, 0x3e8, false},
+    {0x4476a3, 1, {0x15}, 0, FROM_NONE, FROM_NONE, 0, false},
+    {0x44779f, 1, {0x12}, 4, FROM_NONE, FROM_ARG, 0, false},
+};
+
+static const sound_helper *helper(uint32_t addr)
+{
+    for (size_t i = 0; i < sizeof k_helpers / sizeof k_helpers[0]; i++)
+        if (k_helpers[i].addr == addr) return &k_helpers[i];
+    rt_fail("not a sound helper written in C", __FILE__, __LINE__);
+}
+
+/* The helper's work (`pan` and `volume` stand for EAX and ECX); the hold-off's
+ * compare leaves its flags when it keeps the helper silent. */
+static void helper_run(const sound_helper *h, uint32_t pan, uint32_t volume)
+{
+    if (h->hold_off) {
+        cmp32(rd32(SND_PLAYING), 0);
+        if (!flag(R_ZF)) return;
+    }
+    wr32(SND_COUNT, h->n);
+    for (unsigned i = 0; i < h->n; i++) wr32(SND_LIST + 4 * i, h->ids[i]);
+    wr32(SND_FLAGS, h->flags);
+    if (h->pan == FROM_ARG) wr32(SND_PAN, pan);
+    if (h->volume == FROM_CONST) wr32(SND_VOLUME, h->volume_value);
+    else if (h->volume == FROM_ARG) wr32(SND_VOLUME, volume);
+    play_from_list();
+    if (h->hold_off) wr32(SND_PLAYING, 6);
+}
+
+void sound(uint32_t addr, uint32_t arg)
+{
+    helper_run(helper(addr), arg, arg);
+    DIFF_POISON_FLAGS();
+}
+
+static void helper_entry(uint32_t addr)
+{
+    helper_run(helper(addr), EAX, ECX);
+    x86_ret();
+}
+
+HAND_FN(4471ce) { helper_entry(0x4471ce); }
+HAND_FN(4471f8) { helper_entry(0x4471f8); }
+HAND_FN(447222) { helper_entry(0x447222); }
+HAND_FN(447250) { helper_entry(0x447250); }
+HAND_FN(447274) { helper_entry(0x447274); }
+HAND_FN(4472a2) { helper_entry(0x4472a2); }
+HAND_FN(4472c6) { helper_entry(0x4472c6); }
+HAND_FN(4472f0) { helper_entry(0x4472f0); }
+HAND_FN(447327) { helper_entry(0x447327); }
+HAND_FN(447355) { helper_entry(0x447355); }
+HAND_FN(447379) { helper_entry(0x447379); }
+HAND_FN(4473a3) { helper_entry(0x4473a3); }
+HAND_FN(4473c7) { helper_entry(0x4473c7); }
+HAND_FN(4473eb) { helper_entry(0x4473eb); }
+HAND_FN(4474b3) { helper_entry(0x4474b3); }
+HAND_FN(4475c1) { helper_entry(0x4475c1); }
+HAND_FN(447670) { helper_entry(0x447670); }
+HAND_FN(4476a3) { helper_entry(0x4476a3); }
+HAND_FN(44779f) { helper_entry(0x44779f); }
+
+/* 0x4470f4: the shell's Sound_Stop (0x40119f) for the id in SND_PICK, all
+ * registers and flags kept. */
+void sound_stop(uint32_t id)
+{
+    wr32(SND_PICK, id);
+    shell(0x40119fu, 0x447103u);
+}
+
+HAND_FN(4470f4)
+{
+    shell(0x40119fu, 0x447103u);
+    x86_ret();
+}

@@ -90,3 +90,27 @@ void copy_rows(uint32_t from, uint32_t to, uint16_t rows);
  * 0x520220 with the dwords a2, a6 (ECX, EAX), the words w16, w18 (BX, DX)
  * and the direction of the sine/cosine table offset `angle` (EDI). */
 void start_object28(uint32_t a2, uint32_t a6, uint16_t w16, uint16_t w18, uint32_t angle);
+
+/* The sound helpers (sound.c). */
+/* One of the helpers at 0x447222.. by its address (sound.c lists them): sets
+ * up its sound ids, flags and pan or volume and plays (Sound_PlayFromList);
+ * `arg` stands for the caller's EAX (a pan) or ECX (a volume) where the
+ * helper takes one. */
+void sound(uint32_t helper, uint32_t arg);
+/* Sound_PlayFromList (0x44705b) on the list the caller set up (0x5188ec..). */
+void sound_play_list(void);
+/* 0x4470f4: the shell's Sound_Stop for sound `id` (as the caller's store
+ * at 0x556aec). */
+void sound_stop(uint32_t id);
+
+/* The enemies' aim and bullets (init.c, stage.c). */
+/* Core_PlayerDistance (0x41b494): the target player for the point y, x (AX,
+ * BX; Core_PickNearerPlayer), the aim at 0x46ffc8 / 0x46ffcc and the point
+ * times 16 at 0x46ff64; true (the original's CF clear) when the point is on
+ * screen and the distance (16.16, in `dist`: the original's EBX) is above
+ * 0x100000. */
+bool player_distance(uint16_t y, uint16_t x, uint32_t *dist);
+/* The bullet spawner (0x41b563): bullets of `type` (EDI) along the aim, at
+ * the distance `dist` (EBX, as Core_PlayerDistance leaves it), with the
+ * muzzle effect, angle offset and spread pairs set at 0x46ff40.. . */
+void spawn_bullets(uint32_t dist, uint32_t type);

@@ -1359,6 +1359,31 @@ static void in_movers(void)
     wr32(0x4b0e10, chance(20) ? 0x1b + below(0xa6) : 0);
 }
 static void in_angle(void) { WR_REG(R_ESI, 4, edge32()); }
+/* The sounds: a list of 1-3 ids, any flags, pan and volume at the clamps
+ * edges (Sound_PlayFromList); the helpers take EAX / ECX and the hold-off. */
+static uint32_t sound_edge(uint32_t top)
+{
+    static const int32_t k[] = {-1, 0, 1};
+    return chance(50) ? edge32() : (uint32_t)((int32_t)top + k[below(3)]);
+}
+static void in_sound_list(void)
+{
+    const uint32_t n = 1 + below(3);
+    wr32(0x5188ec, n);
+    for (uint32_t i = 0; i < n; i++) wr32(0x5188f0 + 4 * i, below(0x40));
+    wr32(0x556af0, below(8));
+    wr32(0x556af4, sound_edge(0x280));
+    wr32(0x556af8, sound_edge(0x3e8));
+    wr16(0x46ffa6, (uint16_t)rnd());
+}
+static void in_sound_helper(void)
+{
+    wr16(0x46ffa6, (uint16_t)rnd());
+    wr32(0x5199e0, chance(50) ? 0 : 1 + below(6));
+    WR_REG(R_EAX, 4, sound_edge(0x280));
+    WR_REG(R_ECX, 4, sound_edge(0x3e8));
+}
+static void in_sound_stop(void) { wr32(0x556aec, below(0x40)); }
 /* Core_StepTimerPairs: eight (counter, flag) pairs, counters often small and
  * below 0x800 (DIV BL by 8: a larger counter's quotient overflows AL, which
  * traps in the original). */
@@ -1381,6 +1406,44 @@ static void in_lookup_signed(void)
     wr32(0x46ffc8, edge32());
     wr32(0x46ffcc, (uint32_t)((int32_t)below(2u * (uint32_t)lim + 1) - lim));
     WR_REG(R_EBX, 4, (uint32_t)d);
+}
+/* Core_PlayerDistance: the players, the scroll and the point on screen, as in
+ * the game (far outside, the square root's divisions overflow, which traps the
+ * original); the point sometimes at or past the visible area's edges. */
+static void in_player_distance(void)
+{
+    static const uint16_t ys[] = {0xffeb, 0xffec, 0x15e, 0x15f}, xs[] = {0x320, 0x321, 0xffff};
+    wr32(G_PLAYER_MASK, below(4));
+    for (unsigned p = 0; p < 2; p++) {
+        wr16(P1_X + PLAYER_STRIDE * p, (uint16_t)below(0x260));
+        wr16(P1_Y + PLAYER_STRIDE * p, (uint16_t)below(0x140));
+    }
+    wr16(G_SCROLL_X, (uint16_t)below(0x20));
+    WR_REG(R_EAX, 4, (rnd() & 0xffff0000u) | (chance(20) ? ys[below(4)] : (uint16_t)(below(0x172) - 0x14)));
+    WR_REG(R_EBX, 4, (rnd() & 0xffff0000u) | (chance(20) ? xs[below(3)] : (uint16_t)below(0x321)));
+}
+/* The bullet spawner: the aim as in in_lookup_signed, a bullet type of the
+ * table at 0x4b1050, the effect, offset and spread pairs; room for every
+ * bullet (12-byte records after 0x51f498) and for the effect. */
+static void in_spawn_bullets(void)
+{
+    const uint32_t mag = 0x10000u + below(0x7fff0000u);
+    const int32_t lim = (int32_t)(mag >> 16);
+    wr32(0x46ffc8, edge32());
+    wr32(0x46ffcc, (uint32_t)((int32_t)below(2u * (uint32_t)lim + 1) - lim));
+    WR_REG(R_EBX, 4, chance(50) ? mag : (uint32_t)-(int32_t)mag);
+    WR_REG(R_EDI, 4, 4 * below(12));
+    const uint16_t pairs = (uint16_t)(chance(50) ? 0 : 1 + below(4));
+    wr16(0x46ff42, pairs);
+    wr16(0x46ff40, (uint16_t)(chance(20) ? edge16() : 32 * below(0x2d0)));
+    wr16(0x46ff44, (uint16_t)(chance(20) ? edge16() : below(0x2d0)));
+    wr32(0x46ff84, chance(50) ? 0 : 1 + below(0xffff));
+    wr32(0x46ff64, rnd());
+    wr32(0x46ffc4, chance(20) ? edge32() : below(16));
+    wr32(0x4b104c, chance(20) ? edge32() : below(0x400));
+    for (uint32_t i = 1; i <= 2u * pairs + 4; i++) wr16(0x51f498 + 12 * i, chance(30) ? 2 : 0);
+    wr16(0x51f498 + 12 * (2u * pairs + 5), 0);
+    free_slot(0x4b04c8, 0, 100, 0x521a9c, 0x20, 4);
 }
 static void in_copy_rows(void)
 {
@@ -1502,6 +1565,21 @@ static const target k_targets[] = {
     {"Input_KeyboardP2_Layout4", f_416c14, in_bind_keys, 10},
     {"Core_InsertRank", f_444a7c, in_insert_rank, 100},
     {"Core_AddEntry8", f_4137f4, in_cue, 50},
+    {"Core_PlayerDistance", f_41b494, in_player_distance, 50},
+    {"Enemy_SpawnBullets", f_41b563, in_spawn_bullets, 50},
+    {"Sound_PlayFromList", f_44705b, in_sound_list, 50},
+    {"Sound_StopPicked", f_4470f4, in_sound_stop, 10},
+    {"Sound_Play03", f_4471ce, in_sound_helper, 10},
+    {"Sound_Play2CAt", f_4471f8, in_sound_helper, 10},
+    {"Sound_Play04", f_447222, in_sound_helper, 10},
+    {"Sound_Play08", f_4472c6, in_sound_helper, 10},
+    {"Sound_Play07HoldOff", f_4472f0, in_sound_helper, 10},
+    {"Sound_Play0B", f_447379, in_sound_helper, 10},
+    {"Sound_Play09", f_4473a3, in_sound_helper, 10},
+    {"Sound_Play1F", f_4474b3, in_sound_helper, 10},
+    {"Sound_Play28To2A", f_4475c1, in_sound_helper, 10},
+    {"Sound_Play0E", f_447670, in_sound_helper, 10},
+    {"Sound_Play12", f_44779f, in_sound_helper, 10},
     {"Core_StepEntriesA", f_419446, in_step_entries_a, 50},
     {"Core_StepTimerPairs", f_414a91, in_timer_pairs, 50},
     {"Core_LookupSigned", f_41b740, in_lookup_signed, 50},

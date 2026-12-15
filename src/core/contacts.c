@@ -157,8 +157,8 @@ static void explode(uint16_t x, uint16_t y)
         wr16(0x4accce, (uint16_t)(rd16(0x4accce) + 1));
     } while (0);
     cue_ecx(0x4bbe60, 8);
-    set32(R_EAX, rd16(0x4accdc));
-    core_call(f_4475c1, 0x434172u);
+    sound(0x4475c1, rd16(0x4accdc));
+    DIFF_POISON(R_EAX, 4);                         /* the pan, left in EAX */
 }
 
 /* 0x433bd3: the player is hit by DL (CX for the spark). A special ship
@@ -201,8 +201,8 @@ bool hit_player(void)
             DIFF_POISON(R_EDX, 2);                       /* DX = 0x8080 in the original */
         }
         cue_ecx(0x4bbe29, 0);
-        set32(R_ECX, 0x3b6);
-        core_call(f_4474b3, p ? 0x434220u : 0x433c8du);
+        sound(0x4474b3, 0x3b6);
+        DIFF_POISON(R_ECX, 4);                     /* the volume, left in ECX */
         set_flag(R_CF, false);
         return false;
     }
@@ -548,8 +548,8 @@ static bool hazards2(void)
             set16(R_ECX, 2u * rd16(t + 0xa));
             if (hit_player()) return true;
         } else if (rd16(t + 0x26) == 1) {
-            set32(R_ECX, 0x3b6);
-            core_call(f_4474b3, 0x43379fu);
+            sound(0x4474b3, 0x3b6);
+            DIFF_POISON(R_ECX, 4);
             cue_ecx(0x4bbc18u, 0);
             const unsigned p = rd32(G_SHOT_OWNER) ? 1 : 0;
             if (!rd32(player_field(p, 0x4700ccu))) {
@@ -686,7 +686,7 @@ static void pickups(void)
         set16(R_ECX, (uint32_t)(0xc + rd16(e + 2) - rd16(G_SCROLL_X)));
         set16(R_EDX, (uint32_t)(r16(R_ECX) + 0x1a));
         if (overlaps()) {
-            core_call(f_4476a3, 0x434bfau);
+            sound(0x4476a3, 0);
             const uint32_t kind = rd16(e + 6);
             const uint32_t handler = rd32(rd32(rd32(G_SHOT_OWNER) + 0x47100cu) + kind * 4);
             set32(R_EDX, handler);

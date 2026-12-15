@@ -521,3 +521,25 @@
 0042469a	f	Enemy1_Fire	Class 1 state: the gun; fires at a target in range, the distance picking the bullet speed.
 00424567	f	Enemy1_Steer	Class 1 state: fires and steers across towards the target.
 004245b7	f	Enemy1_Swoop	Class 1 state: comes down until the target is within 2/3 of its height below.
+004470f4	f	Sound_StopPicked	The shell's Sound_Stop (0x40119f) for the sound id at 0x556aec, through Core_CallShell.
+00447222	f	Sound_Play04	Plays sound 0x04 at volume 0x3ac (Sound_PlayFromList); its neighbours to 0x4478e9 are the same for other ids.
+00447250	f	Sound_Play05	Plays sound 0x05.
+00447274	f	Sound_Play2C	Plays sound 0x2c at volume 0x3c0.
+004472a2	f	Sound_Play06	Plays sound 0x06.
+004472f0	f	Sound_Play07HoldOff	Plays sound 0x07 unless the hold-off at 0x5199e0 runs, then sets it to 6.
+00447327	f	Sound_Play30	Plays sound 0x30 at volume 0x384.
+00447355	f	Sound_Play0C	Plays sound 0x0c.
+00447379	f	Sound_Play0B	Plays sound 0x0b at the volume in ECX.
+004473a3	f	Sound_Play09	Plays sound 0x09 (flags 1).
+004473c7	f	Sound_Play0A	Plays sound 0x0a.
+004473eb	f	Sound_Play0D	Plays sound 0x0d (flags 1).
+004474b3	f	Sound_Play1F	Plays sound 0x1f at the volume in ECX.
+004475c1	f	Sound_Play28To2A	Plays one of sounds 0x28-0x2a, panned by EAX, at volume 0x3e8.
+00447670	f	Sound_Play0E	Plays sound 0x0e, panned by EAX, at volume 0x3e8.
+004476a3	f	Sound_Play15	Plays sound 0x15.
+0044779f	f	Sound_Play12	Plays sound 0x12 at the volume in ECX.
+004471ce	f	Sound_Play03	Plays sound 0x03 at the volume in ECX.
+004471f8	f	Sound_Play2CAt	Plays sound 0x2c at the volume in ECX.
+004472c6	f	Sound_Play08	Plays sound 0x08 at the volume in ECX.
+0041b563	f	Enemy_SpawnBullets	Bullets along the aim (Core_LookupSigned with the distance in EBX, +0x46ff44, wrapped), a muzzle effect (0x46ff84) and 0x46ff42 pairs 0x46ff40 apart, through Core_SpawnShot.
+0041b53f	f	Core_AimAngle	Core_LookupSigned, plus the angle offset at 0x46ff44, wrapped (runs on into Core_WrapAngle16).

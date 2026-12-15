@@ -99,6 +99,138 @@ HAND_FN(41b740)
     x86_ret();
 }
 
+/*
+ * The enemies' bullet spawner, entered at 0x41b563 (shared helper,
+ * helpers.h). 0x41b53f turns the aim (0x46ffc8 / 0x46ffcc, left by
+ * Core_PlayerDistance) and the distance in EBX into an angle
+ * (Core_LookupSigned), adds the offset at 0x46ff44 and wraps it into
+ * [0, 0x2d0) (it runs on into Core_WrapAngle16). 0x41b568 then makes the
+ * muzzle effect if 0x46ff84 names one (a record from Core_FindFreeSlot100
+ * placed by the bullet type's sprite, EDI an offset into the table at
+ * 0x4b1050), and the bullet (Core_SpawnShot, 0x41b676) at the angle times
+ * 32, then 0x46ff42 pairs more, 0x46ff40 apart on either side (angles mod
+ * 0x5a00). EBP and EDI are kept; the flags are those of the last pair's
+ * DEC (or of the compare with no pairs).
+ */
+#define G_SHOT_STEP     0x46ff40u   /* word: the angle between the pairs */
+#define G_SHOT_SPREAD   0x46ff42u   /* word: pairs of bullets beyond the first */
+#define G_SHOT_ANGLE    0x46ff44u   /* word: added to the aim's angle */
+#define G_SHOT_FROM     0x46ff64u   /* dword: where the bullets start (x, y words, times 16) */
+#define G_SHOT_EFFECT   0x46ff84u   /* dword: the muzzle effect (0: none) */
+#define G_SHOT_SPEED    0x46ffc4u   /* dword */
+
+/* Core_SpawnShot (0x41b676): the next free bullet (12-byte records after the
+ * one at ESI; word 2 = live) at G_SHOT_FROM, type DI, moving at the angle BP
+ * (rounded to 32, mod 0x5a00, as an offset into the sine/cosine pairs). */
+static void spawn_shot_r(regs32 *r)
+{
+    do { r->esi = add32(r->esi, 0xc); cmp16(rd16(r->esi), 0); } while (!flag(R_ZF));
+    wr16(r->esi + 0xa, (uint16_t)r->edi);
+    wr16(r->esi, 2);
+    r->eax = rd32(G_SHOT_FROM);
+    wr32(r->esi + 2, r->eax);
+    uint16_t bp = add16((uint16_t)r->ebp, 0x10);
+    bp &= 0xffe0;
+    cmp16(bp, 0x5a00);
+    if (!flag(R_CF)) bp = sub16(bp, 0x5a00);
+    bp = (uint16_t)(bp >> 3);
+    set_lo16(&r->ebp, bp);
+    r->ebp = add32(r->ebp, rd32(G_ARENA_BASE));
+    int64_t p = (int64_t)(int16_t)rd16(r->ebp + 0x1f4f74u) * (int32_t)rd32(G_SHOT_SPEED);
+    p = (int64_t)(int32_t)(uint32_t)p * (int32_t)rd32(0x4b104cu);
+    r->edx = sar32((uint32_t)((uint64_t)p >> 32) + 0x100u, 9);
+    wr16(r->esi + 6, (uint16_t)r->edx);
+    p = (int64_t)(int16_t)rd16(r->ebp + 0x1f4f76u) * (int32_t)rd32(G_SHOT_SPEED);
+    r->edx = (uint32_t)((uint64_t)p >> 32);
+    r->eax = sar32(add32((uint32_t)p, 0x200), 0xa);
+    wr16(r->esi + 8, (uint16_t)r->eax);
+}
+
+static void spawn_bullets_r(regs32 *r)
+{
+    lookup_signed_r(r);                                             /* 0x41b53f */
+    uint16_t bx = add16((uint16_t)r->ebx, rd16(G_SHOT_ANGLE));
+    cmp16(bx, 0);                                                   /* Core_WrapAngle16 */
+    if (!cond_ge()) bx = add16(bx, 0x2d0);
+    cmp16(bx, 0x2d0);
+    if (!cond_l()) bx = sub16(bx, 0x2d0);
+    set_lo16(&r->ebx, bx);
+
+    const uint32_t ebp = r->ebp;                                    /* PUSH EBP */
+    r->esi = rd32(G_SHOT_EFFECT);
+    if (r->esi) {
+        const uint32_t slot = free_slot100();                       /* EBX, EDI pushed around it */
+        if (slot) {
+            wr32(slot, r->esi);
+            wr16(slot + 4, 0);
+            const uint32_t sprite = rd32(r->edi + 0x4b1050u);
+            uint16_t cx = (uint16_t)(0x1b - rd16(sprite + 0x14));
+            const uint16_t sbx = (uint16_t)(0x20 - rd16(sprite + 0x12));
+            cx = (uint16_t)(cx * 0x1e);
+            wr16(slot + 6, (uint16_t)(((int16_t)rd16(G_SHOT_FROM + 2) >> 4) - sbx));
+            r->eax = (uint32_t)(((int32_t)(int16_t)rd16(G_SHOT_FROM) * 0x1e) >> 4);
+            set_lo16(&r->eax, (uint16_t)(r->eax - cx));
+            wr16(slot + 8, (uint16_t)r->eax);
+            wr32(slot + 0xa, 0);
+            wr32(slot + 0xe, 0);
+            wr16(slot + 0x12, 0);
+            wr16(slot + 0x14, 0);
+            wr16(slot + 0x16, 0x20);
+            wr16(slot + 0x18, 0x1b);
+            wr16(slot + 0x1a, 1);
+            wr16(slot + 0x1c, 0);
+            wr8(slot + 0x1e, 2);
+            wr8(slot + 0x1f, 8);
+            set_lo16(&r->ecx, cx);
+            wr16(0x4b04c8u, (uint16_t)(rd16(0x4b04c8u) + 1));
+        }
+    }
+    bx = (uint16_t)((uint16_t)r->ebx << 5);                         /* SHL BX, 5 */
+    set_lo16(&r->ebx, bx);
+    r->ebp = bx;
+    r->esi = 0x51f498u;
+    wr16(0x4b1048u, (uint16_t)(rd16(0x4b1048u) + 1));
+    spawn_shot_r(r);
+    cmp16(rd16(G_SHOT_SPREAD), 0);
+    if (!flag(R_ZF)) {
+        uint16_t cx = bx;
+        do {
+            wr16(0x4b1048u, (uint16_t)(rd16(0x4b1048u) + 2));
+            set_lo16(&r->edx, 0x5a00);
+            bx = (uint16_t)(bx + rd16(G_SHOT_STEP));
+            cx = sub16(cx, rd16(G_SHOT_STEP));
+            if (flag(R_SF)) cx = (uint16_t)(cx + 0x5a00);
+            if (bx >= 0x5a00) bx = (uint16_t)(bx - 0x5a00);
+            set_lo16(&r->ebx, bx);
+            set_lo16(&r->ecx, cx);
+            r->ebp = bx;
+            spawn_shot_r(r);
+            r->ebp = cx;
+            spawn_shot_r(r);
+            wr16(G_SHOT_SPREAD, dec16(rd16(G_SHOT_SPREAD)));
+        } while (!flag(R_ZF));
+    }
+    r->ebp = ebp;                                                   /* POP EBP */
+}
+
+void spawn_bullets(uint32_t dist, uint32_t type)
+{
+    const regs32 before = regs_load();
+    regs32 r = before;
+    r.ebx = dist;
+    r.edi = type;
+    spawn_bullets_r(&r);
+    diff_poison_regs(&before, &r);
+}
+
+HAND_FN(41b563)
+{
+    regs32 r = regs_load();
+    spawn_bullets_r(&r);
+    regs_store(&r);
+    x86_ret();
+}
+
 /* 414a91: eight pairs (counter word, flag word) at ESI: a nonzero counter counts down and the flag toggles whenever it reaches a multiple of 8. */
 static void timer_pairs_r(regs32 *r)
 {

@@ -331,7 +331,6 @@ static void ship_disassemble(unsigned p)
 {
     static const rt_func copy_fn[2] = {f_4096ae, f_4096df};
     static const uint32_t ret_copy[2] = {0x414b40u, 0x414dd6u};
-    static const uint32_t ret_music[2] = {0x414d50u, 0x414fe6u};
     pw_set(p, P1_PARTS_X, (uint16_t)((int16_t)pw(p, P1_X) >> 1));
     pw_set(p, P1_PARTS_Y, (uint16_t)((int16_t)pw(p, P1_Y) >> 1));
     pb_set(p, P1_LAST_SHIP, pb(p, P1_SHIP_TYPE));
@@ -352,8 +351,7 @@ static void ship_disassemble(unsigned p)
     if (ship_piece(0, x, y, 0x4abbacu, 0x1c))
         ship_piece(0xfffd, x, y, 0x4abc6cu, 0xffe4);
     if (pb(p, P1_LAST_SHIP) == 9 && pb(p ^ 1, P1_SHIP_TYPE) != 9) {
-        wr32(0x556aecu, 0xd);
-        core_call(f_4470f4, ret_music[p]);
+        sound_stop(0xd);
     }
 }
 
@@ -638,7 +636,7 @@ static void assembly_draw(unsigned p)
     if (pb(p, P1_ASSEMBLING) == 4) wr32(player_field(p, P1_SHIELD_SIZE), 0x88);
     if (pb(p, P1_ASSEMBLING) == 9) {
         pw_set(p, 0x470086u, 0);
-        if (pb(p ^ 1, P1_SHIP_TYPE) != 9) core_call(f_4473eb, 0x4177d5u + 0x250u * p);
+        if (pb(p ^ 1, P1_SHIP_TYPE) != 9) sound(0x4473eb, 0);
     }
 }
 
@@ -696,7 +694,7 @@ HAND_FN(418278)
             wr16(disc, (uint16_t)(rd16(disc) + (steps << 6)));
             if (rd16(disc) >= 0x1400) {
                 wr16(disc, 0x400);
-                core_call(f_447355, 0x4182cfu + 0xa1u * p);
+                sound(0x447355, 0);
             }
             if (!(pw(p, P1_CHARGE) & 1)) {
                 const uint16_t size = (uint16_t)(rd16(disc) + 0x9a);
