@@ -94,11 +94,10 @@ Three stages; the first two are done, the third is the way to plain C.
 
 ### Stage C tasks
 
-Where it stands (2026-12-14, default build): 217 functions hand-written (80
-game-state entries, 136 register-exact from stage B, 1 unchecked), 32
-unreachable ones stubbed (`re/unreachable.tsv`), 117 generated functions
-dropped by the linker, 906 generated functions still linked (~1.38 MB of
-compiled code; the stubbed ones and what left with them were ~0.51 MB).
+Where it stands (2026-12-15, default build): 265 functions hand-written (105
+game-state entries, 158 register-exact, 2 unchecked), 314 unreachable or
+superseded ones stubbed (`re/unreachable.tsv`), 536 generated functions still
+linked (~1.13 MB of compiled code).
 
 Order from here:
 
@@ -270,16 +269,23 @@ Order from here:
         (`0x4422d6`, `0x41b494`), the bullet spawner `0x41b563`, the 3D
         helpers, the death routines (also used by the collision code) and
         class 6's turret aim and volley. Collision (`Player_CheckContact_q`,
-        and the collision passes the enemy step runs, `0x434c32`..`0x435bd6`
-        from `0x4350f4` on, which test boxes against the object lists through
-        the shared scan `0x435cd4`) and spawning (the level script's
-        handlers at `0x438xxx`) go with the script
+        and the collision passes the enemy step runs, `0x434c32`..`0x435bd6`)
+        and spawning are items of their own below
     - [x] Classes 1-7 (`0x424512`, `0x4247d5`/`0x424828`, `0x424b55`/
           `0x424bb7`, `0x424ff8`, `0x425219`, `0x425403`, `0x425ec0`)
     - [x] Classes 8 and 9 (`0x4259eb`, `0x42622b`); class 8's effect, sound
           and launch slot calls (`0x41bea9`, `0x44779f`, `0x41c27d`,
           `0x4137f4`) stay register-level too
-    - [ ] Collision and spawning (see above), and the other objects the
+    - [x] The players' shots against everything they can hit
+          (`src/core/collide.c`): the 25 collision passes
+          (`0x434c32`..`0x435bd6`), the shared scan `0x435cd4` (also used by
+          `movers.c`), its 282 handlers (11 weapons by 30 kinds of target,
+          one routine on two tables) and the sparks and blasts they make.
+          Four sound helpers became plain C with them. The handlers are
+          stubbed in `re/unreachable.tsv`. The scan's handler variable
+          `0x46ffb0` is also the sounds' callback variable; the C keeps what
+          the original does then (the comment at the top of `collide.c`)
+    - [ ] The hit routines and spawning, and the other objects the
           frame's enemy step drives (`0x4264e0`, table `0x52a760`). With them
           the routines the collision passes share with the contact code
           (moved here from the helpers library): the enemies' hit routines
@@ -336,8 +342,7 @@ Order from here:
           with `contacts.c`) and every enemy list (0x4000 damage for nobody's
           score) (`0x4140b8`, `0x414697` and the hit handlers), and the boxed
           ones against the other objects (`0x435c2e`). The shared box scan
-          `0x435cd4` stays register-level (the enemy step's collision passes
-          use it too)
+          `0x435cd4` is plain C in `collide.c`
   - [ ] Level script interpreter (`Script_Run`, the largest generated
         function left) and the wave spawner, together with the enemies'
         spawning above
@@ -367,11 +372,10 @@ Order from here:
       `Script_Run`'s checks of the setting. Left before the bosses and the
       script: rare situations (the bot can produce many of these). The generated functions no recording runs
       (triage of 2026-12-14, 170 functions, ~0.1 MB of compiled code):
-  - [ ] The enemy collision passes' handler tables (`0x47094c`-`0x4709e4`
-        and `0x4709ec`-`0x470dbc`, read by `0x434e68`..`0x4357e6`): 135
-        handlers never run, combinations of weapon or object and enemy type
-        that no recording produced. Some may be impossible; that is decided
-        when the enemy collision is rewritten
+  - [x] The enemy collision passes' handler tables (`0x470898`-`0x470dbf`,
+        282 handlers, of which the recordings run 131): one table-driven
+        routine now (`collide.c`); the fuzz check runs it against the
+        original's handlers
   - [~] Pickup handlers (table `0x471014`: 32 kinds for player 1, then 32
         for player 2, called by `Pickups_Collect`). 19 handlers never ran,
         more than the triage listed. `replay-full-bot-two-players-pickups`

@@ -1,0 +1,710 @@
+/*
+ * The players' shots against everything they can hit (stage C, docs/plan.md),
+ * in plain C. The frame's enemy steps run one pass per kind of target
+ * (0x434c32..0x435bd6, HAND_STATE in replaced.h): for each record its box,
+ * then the shared scan (0x435cd4), which tests the box against the players'
+ * shot lists, the blasts (two boxes each) and the two players' ships while
+ * they sweep. The level script's boxed objects use the same scan (movers.c).
+ *
+ * The original keeps 11 handlers per kind of target, one per weapon
+ * (0x437678..0x440066, 282 routines; pointer tables from 0x470898). They all
+ * do the same: take the damage, call the target's hit routine, make a spark,
+ * remove the shot, and tell the scan whether the shot list is empty and
+ * whether the targets are gone. Here that is one routine on two tables
+ * (k_weapons, k_targets).
+ *
+ * The targets' hit routines (and the deaths they lead to) are still
+ * register-level: they get the registers the original hands them.
+ *
+ * An oddity of the original kept here: the scan calls its handler through
+ * 0x46ffb0, which is also the shell callback's variable, and every sound sets
+ * it (sound.c). After a hit that made a sound, the next shot of the same list
+ * to hit the same target calls the sound routine instead of the handler.
+ */
+#include "core.h"
+
+#define G_LIST_LEFT     0x46ff3cu   /* word: shots of the list still to test */
+#define G_PART_X        0x46ff42u   /* words: the big enemy's part being tested, */
+#define G_PART_Y        0x46ff44u   /*        its centre, */
+#define G_PART_LEVEL    0x46ff4au   /*        a value by part, */
+#define G_PART_AT       0x46ff74u   /* dword: and its record's offset */
+#define G_LOOP_LEFT     0x46ffa4u   /* word: targets still to test */
+#define G_HANDLER       0x46ffb0u   /* dword: the handler being called */
+#define G_HANDLER2      0x46ffb4u   /* dword: the one of a blast's second box */
+#define G_SCORE_AT      0x46ffe8u   /* dword: the score the hit counts for */
+#define G_SCORES        0x46ffecu   /* dwords: the players' scores, by a shot's owner */
+#define G_BOX_L         0x470888u   /* words: the target's box: left, right, top, bottom */
+#define G_BOX_R         0x47088au
+#define G_BOX_T         0x47088cu
+#define G_BOX_B         0x47088eu
+#define G_EFFECTS_1     0x4accceu   /* word: effects in the slots, layers 0 and 1 */
+#define G_EFFECTS_2     0x4accd0u   /* word: the same, layer 2 */
+#define G_BLASTS        0x4b0ca8u   /* word: blasts */
+
+static void set16(unsigned r, uint32_t v) { WR_REG(r, 2, v & 0xffff); }
+static void set32(unsigned r, uint32_t v) { WR_REG(r, 4, v); }
+static int16_t s16(uint32_t at) { return (int16_t)rd16(at); }
+static uint16_t sar(uint16_t v, unsigned n) { return (uint16_t)((int16_t)v >> n); }
+
+/* A box in screen pixels, 16-bit as the original computes it. */
+typedef struct { uint16_t l, t, r, b; } box;
+static box sized(uint32_t l, uint32_t t, uint32_t w, uint32_t h)
+{
+    return (box){(uint16_t)l, (uint16_t)t, (uint16_t)(l + w), (uint16_t)(t + h)};
+}
+
+/* ---- the weapons ------------------------------------------------------------------------ */
+
+enum { GUN, MISSILE, BOMB, SMALL, WAVE, STAR, HEAVY, BEAM, BLAST, BLAST_EDGE, SHIP, WEAPONS };
+
+static const struct {
+    uint32_t count, base, stride, score;    /* score: the shot's owner field */
+} k_weapons[WEAPONS] = {
+    [GUN]        = {0x4b08e4, 0x51db34, 0x0c, 0x08},
+    [MISSILE]    = {0x4b093c, 0x51ddea, 0x26, 0x22},
+    [BOMB]       = {0x4b0a10, 0x51e058, 0x18, 0x14},
+    [SMALL]      = {0x4b0bb0, 0x51e4b0, 0x10, 0x0c},
+    [WAVE]       = {0x4b0aa0, 0x51e3c4, 0x0c, 0x08},
+    [STAR]       = {0x4b0c60, 0x51e6f4, 0x0c, 0x08},
+    [HEAVY]      = {0x4b0c94, 0x51ed82, 0x0e, 0x0a},
+    [BEAM]       = {0x4b0d80, 0x51f0ca, 0x1a, 0x16},
+    [BLAST]      = {G_BLASTS, 0x51ef10, 0x24, 0x20},
+    [BLAST_EDGE] = {G_BLASTS, 0x51ef10, 0x24, 0x20},
+};
+
+static box shot_box(int w, uint32_t s)
+{
+    switch (w) {
+    case GUN:     return sized(rd16(s + 2) + 0x1au, rd16(s) - 0x2eu, 8, 0xe);
+    case MISSILE: return sized(rd16(s + 2) + 4u, sar(rd16(s + 4), 5) + 4u, 8, 0x12);
+    case BOMB:    return sized(rd16(s + 6) + 6u, rd16(s + 2) - 0x1au, 0xa, 0xc);
+    case SMALL:   return sized(sar(rd16(s + 2), 5) + 0x14u, sar(rd16(s + 4), 5) + 0x10u, 0xa, 8);
+    case WAVE:    return sized(rd16(s + 2) + 0x1eu, rd16(s) - 0x3cu, 0x16, 0x18);
+    case STAR:    return sized(rd16(s + 2) + 0x22u, rd16(s) - 0x34u, 0xa, 0x10);
+    case HEAVY:   return sized(rd16(s + 2) + 6u, rd16(s) - 0x20u, 0x14, 0x1c);
+    case BEAM:    return sized(rd16(s + 0xc) + 0xcu, rd16(s + 0xe) + 0xau, 0x20, 0x1c);
+    case BLAST:   return sized(rd16(s + 2) + rd16(s + 0xc), rd16(s + 4) + rd16(s + 0xe), rd16(s + 0x10), rd16(s + 0x12));
+    default:      return sized(rd16(s + 2) + rd16(s + 0x14), rd16(s + 4) + rd16(s + 0x16), rd16(s + 0x18), rd16(s + 0x1a));
+    }
+}
+
+/* A shot's box against the target's (touching edges count). */
+static bool overlaps(box s)
+{
+    return (int16_t)s.l <= s16(G_BOX_R) && (int16_t)s.r >= s16(G_BOX_L) &&
+           (int16_t)s.t <= s16(G_BOX_B) && (int16_t)s.b >= s16(G_BOX_T);
+}
+
+/* ---- the targets ------------------------------------------------------------------------ */
+
+/* What else a hit does to a boss: it wears its stagger counter down, and the
+ * hit routine gets the values of the shake (ECX, EBX, EDX) for when it runs out. */
+typedef enum { SHAKE_NONE, SHAKE_HEAD, SHAKE_ARM } shake;
+
+#define ALWAYS 0xffu
+
+typedef struct {
+    uint32_t handlers;          /* the original's pointer table: which weapons can hit it */
+    uint32_t count;             /* how many are left (0: the record's own health) */
+    bool count32;
+    rt_func hit;                /* its hit routine */
+    uint32_t tables;            /* damage by shot strength: MISSILE 5 words, BEAM 2, BLAST 4, BLAST_EDGE 4 */
+    uint8_t damage[WEAPONS];    /* the other weapons' */
+    uint8_t layer;              /* of its sparks (below) */
+    uint8_t alive;              /* sparks only while this word of the record is set (MISSILE always) */
+    uint16_t no_spark;          /* weapons (bits) that make none */
+    uint8_t blast_layer, blast_wear;    /* what a hit takes from a blast (0: nothing) */
+    bool boss;                  /* a blast wears down before its hit, not after */
+    bool no_score;
+    shake shake;
+    uint32_t shake_at;          /* the stagger counter (SHAKE_ARM: in the record) */
+    uint32_t shake_tables;      /* a blast's shake by strength: EBX and EDX, 4 words each */
+} target;
+
+#define NO_SPARKS 0x7f
+
+static const target
+    k_pickup   = {.handlers = 0x47091c, .count = 0x471006, .hit = f_437774, .no_spark = NO_SPARKS},
+    k_object1  = {.handlers = 0x470948, .count = 0x4711b6, .hit = f_4379a8, .no_spark = NO_SPARKS, .blast_layer = 2, .blast_wear = 8},
+    k_object2  = {.handlers = 0x470974, .count = 0x496334, .hit = f_437c3a, .no_spark = NO_SPARKS, .blast_layer = 2, .blast_wear = 10},
+    k_object3  = {.handlers = 0x4709a0, .count = 0x496650, .hit = f_437ea0, .no_spark = NO_SPARKS, .blast_layer = 2, .blast_wear = 8},
+    k_object4  = {.handlers = 0x4709cc, .count = 0x4967fc, .hit = f_4384b7, .no_spark = NO_SPARKS, .blast_layer = 2, .blast_wear = 8},
+    k_armoured = {.handlers = 0x470ad4, .count = 0x496eb8, .hit = f_43a6b9, .tables = 0x470e56, .damage = {2, 0, 7, 3, 6, 4, 8, 0, 0, 0, 10},
+                  .alive = 0x1a, .blast_wear = 10},
+    k_enemy1   = {.handlers = 0x4709f8, .count = 0x4711e8, .hit = f_438c23, .tables = 0x470dc0, .damage = {4, 0, 10, 3, 6, 5, 8, 0, 0, 0, 3},
+                  .layer = 1, .blast_layer = 1, .blast_wear = 6},
+    k_enemy2   = {.handlers = 0x470a24, .count = 0x47125a, .hit = f_439024, .tables = 0x470dde, .damage = {5, 0, 10, 4, 8, 7, 10, 0, 0, 0, 5},
+                  .blast_wear = 6},
+    k_enemy3   = {.handlers = 0x470a50, .count = 0x479608, .hit = f_439421, .tables = 0x470dfc, .damage = {5, 0, 15, 4, 10, 8, 20, 0, 0, 0, 3},
+                  .blast_wear = 6},
+    k_enemy4   = {.handlers = 0x470a7c, .count = 0x494010, .hit = f_439bb9, .tables = 0x470e1a, .damage = {4, 0, 10, 4, 6, 6, 12, 0, 0, 0, 3},
+                  .layer = 1, .no_spark = 1 << BOMB | 1 << HEAVY, .blast_layer = 1, .blast_wear = 6},
+    k_enemy5   = {.handlers = 0x470aa8, .count = 0x494560, .hit = f_439ffe, .tables = 0x470e38, .damage = {4, 0, 12, 4, 8, 5, 12, 0, 0, 0, 3},
+                  .layer = 1, .blast_layer = 1, .blast_wear = 8},
+    k_enemy6   = {.handlers = 0x470b2c, .count = 0x49512c, .hit = f_43ba76, .tables = 0x470e68, .damage = {8, 0, 36, 10, 20, 12, 42, 0, 0, 0, 10},
+                  .blast_wear = 8},
+    k_enemy7   = {.handlers = 0x470b58, .count = 0x495bb8, .hit = f_43c0b3, .tables = 0x470e86, .damage = {8, 0, 32, 15, 24, 12, 40, 0, 0, 0, 15},
+                  .blast_wear = 8},
+    k_enemy8   = {.handlers = 0x470b84, .count = 0x495588, .hit = f_43c54c, .tables = 0x470ea4, .damage = {8, 0, 36, 12, 22, 13, 42, 0, 0, 0, 15},
+                  .blast_wear = 8},
+    k_enemy9   = {.handlers = 0x470d3c, .count = 0x495db4, .hit = f_43fa51, .tables = 0x470ec2, .damage = {4, 0, 12, 4, 8, 5, 20, 0, 0, 0, 3},
+                  .blast_wear = 10},
+    k_class10  = {.handlers = 0x470d68, .count = 0x496090, .hit = f_43fdf2, .tables = 0x470ee0, .damage = {8, 0, 36, 12, 20, 13, 42, 0, 0, 0, 15},
+                  .blast_wear = 8},
+    k_big      = {.handlers = 0x470b00, .count = 0x497908, .hit = f_43aa70, .tables = 0x470efe, .damage = {8, 0, 35, 12, 30, 10, 42, 0, 0, 0, 7},
+                  .blast_wear = 5},
+    k_boss2    = {.handlers = 0x470bb0, .count = 0x497ae0, .hit = f_43ca17, .tables = 0x470f1c, .damage = {8, 0, 30, 14, 25, 7, 35, 0, 0, 0, 4},
+                  .alive = ALWAYS, .blast_wear = 10, .boss = true, .shake = SHAKE_HEAD, .shake_at = 0x497b38, .shake_tables = 0x470f4a},
+    k_boss2arm = {.handlers = 0x470bdc, .count = 0, .hit = f_43d0dd, .tables = 0x470f1c, .damage = {8, 0, 30, 14, 25, 7, 35, 0, 0, 0, 4},
+                  .alive = ALWAYS, .blast_wear = 10, .boss = true, .shake = SHAKE_ARM, .shake_at = 0x38, .shake_tables = 0x470f3a},
+    k_boss3    = {.handlers = 0x470c08, .count = 0x4983a0, .hit = f_43d536, .tables = 0x470f5a, .damage = {6, 0, 30, 14, 25, 7, 35, 0, 0, 0, 3},
+                  .alive = ALWAYS, .blast_wear = 10, .boss = true, .shake = SHAKE_HEAD, .shake_at = 0x4983dc, .shake_tables = 0x470f88},
+    k_boss4    = {.handlers = 0x470c34, .count = 0x498904, .hit = f_43da54, .tables = 0x470f98, .damage = {8, 0, 30, 14, 25, 7, 35, 0, 0, 0, 4},
+                  .alive = ALWAYS, .blast_wear = 10, .boss = true},
+    k_boss5    = {.handlers = 0x470c60, .count = 0x49e250, .hit = f_43e0fd, .tables = 0x470fb6, .damage = {8, 0, 30, 14, 25, 7, 35, 0, 0, 0, 10},
+                  .alive = ALWAYS, .blast_wear = 10, .boss = true},
+    k_final1   = {.handlers = 0x470c8c, .count = 0x4a95b4, .count32 = true, .hit = f_43e6ba, .tables = 0x470fd4,
+                  .damage = {8, 0, 30, 14, 25, 7, 35, 0, 0, 0, 10}, .layer = 2, .alive = ALWAYS, .blast_wear = 10, .boss = true},
+    k_dome     = {.handlers = 0x470cb8, .count = 0x4a9774, .count32 = true, .hit = f_43ef55, .layer = 2, .alive = ALWAYS,
+                  .blast_wear = 10, .boss = true, .no_score = true},
+    k_turret   = {.handlers = 0x470ce4, .count = 0x4a964c, .hit = f_43f263, .tables = 0x470fd4,
+                  .damage = {8, 0, 30, 14, 25, 7, 35, 0, 0, 0, 10}, .layer = 2, .alive = ALWAYS, .blast_wear = 10, .boss = true},
+    k_core     = {.handlers = 0x470d10, .count = 0x4a9990, .count32 = true, .hit = f_43f66e, .tables = 0x470fd4,
+                  .damage = {8, 0, 30, 14, 25, 7, 35, 0, 0, 0, 10}, .layer = 2, .alive = ALWAYS, .blast_wear = 10, .boss = true},
+    k_mover    = {.handlers = 0x470d94, .count = 0x4aa27c, .alive = ALWAYS, .blast_wear = 10},
+    /* those that only stop beams and sweeping ships: their end is brought on (absorbed, below) */
+    k_shot     = {.handlers = 0x470898, .count = 0x4b1048},
+    k_hazard   = {.handlers = 0x4708c4, .count = 0x4b135a},
+    k_shape    = {.handlers = 0x4708f0, .count = 0x4b16b6};
+
+/* None of them left. */
+static bool gone(const target *t, uint32_t e)
+{
+    if (!t->count) return !rd16(e);
+    return t->count32 ? !rd32(t->count) : !rd16(t->count);
+}
+
+/* ---- sparks ----------------------------------------------------------------------------- */
+
+static void effect_count(int layer)
+{
+    const uint32_t at = layer == 2 ? G_EFFECTS_2 : G_EFFECTS_1;
+    wr16(at, (uint16_t)(rd16(at) + 1));
+}
+
+/* The spark a shot leaves where it hit (0x441e24..0x4422c1; three routines per
+ * weapon), an effect in layer 0 (whose x is halved and does not scroll), 1 or 2. */
+static void spark(int w, uint32_t s, int layer)
+{
+    uint32_t frames = 0;                /* four frame lists, one picked at random; or */
+    uint32_t frame = 0;                 /* the only one */
+    uint32_t sound_at = 0x447476, volume = 0x3ac;
+    uint16_t x, y, width = 0x40, height = 0x36;
+    uint8_t last = 0x10;
+    uint16_t dx = 0;                    /* subtracted after the halving (the double in the others) */
+    unsigned shift = 0;                 /* x in 1/32 pixels */
+    switch (w) {
+    case GUN:
+        x = (uint16_t)(rd16(s + 2) - 0x22); y = (uint16_t)(rd16(s) - 0x6e);
+        sound_at = 0x447439; volume = 0x3a2;
+        break;
+    case MISSILE: {
+        const uint32_t type = rd32(rd32(rd32(s + 0x22) + 0x4b0940u));
+        x = rd16(s + 2); y = (uint16_t)(sar(rd16(s + 4), 5) + rd16(s + 0xc) - 0x40); dx = 0x1c;
+        sound_at = 0x44740f; volume = type * 6 + 0x3ac;
+        frames = rd32(type * 4 + 0x4ae508u);
+        break;
+    }
+    case BOMB:
+        x = (uint16_t)(rd16(s + 6) - 0x34); y = (uint16_t)(rd16(s + 2) - 0x3e);
+        frame = 0x4ae464; height = 0x2a; volume = 0x3a2;
+        break;
+    case SMALL:
+        x = rd16(s + 2); y = (uint16_t)(sar(rd16(s + 4), 5) - 0x23); dx = 0x16; shift = 5;
+        sound_at = 0x44740f; volume = 0x3bb; frames = 0x4ae53c;
+        break;
+    case WAVE:
+        x = (uint16_t)(rd16(s + 2) - 0x17); y = (uint16_t)(rd16(s) - 0x76);
+        frames = 0x4ae5c4;
+        break;
+    case STAR:
+        x = (uint16_t)(rd16(s + 2) - 0xd); y = (uint16_t)(rd16(s) - 0x5f);
+        frame = 0x4ae43c; width = 0x35; height = 0x2d; last = 8;
+        break;
+    default: /* HEAVY */
+        x = (uint16_t)(rd16(s + 2) - 0x30); y = (uint16_t)(rd16(s) - 0x5a);
+        frames = 0x4ae5d4; volume = 0x384;
+        break;
+    }
+    if (layer == 0) x = (uint16_t)(sar(x, shift + 1) - dx);
+    else x = (uint16_t)(sar(x, shift) + rd16(G_SCROLL_X) - 2 * dx);
+
+    const uint32_t slot = free_slot200();
+    if (slot) {
+        wr16(slot + 4, 0);
+        wr16(slot + 6, x);
+        wr16(slot + 8, (uint16_t)(y * 0x1e));
+        if (w == GUN) frames = rd32(rd32(s + 8) + 0x4ae59cu);       /* by its owner */
+        if (!frame) frame = rd32(frames + (core_random() & 0xcu));
+        wr32(slot, frame);
+        wr16(slot + 0xa, width);
+        wr16(slot + 0x12, height);
+        wr8(slot + 0xc, 0);
+        wr8(slot + 0xd, 1);
+        wr8(slot + 0xe, 1);
+        wr8(slot + 0xf, 1);
+        wr8(slot + 0x10, (uint8_t)layer);
+        wr8(slot + 0x11, last);
+        effect_count(layer);
+    }
+    sound(sound_at, volume);
+}
+
+/* A hit takes `wear` from a blast (0x441ce3, 0x441d4e, 0x441db9, by layer); one
+ * used up bursts. True when that was the last. */
+static bool wear_blast(uint32_t s, uint16_t wear, int layer)
+{
+    const int left = s16(s) - (int16_t)wear;
+    wr16(s, (uint16_t)left);
+    if (left > 0) return false;
+    const uint32_t strength = rd32(s + 0x1c);                       /* (times 2) */
+    const uint32_t slot = free_slot200();
+    if (slot) {
+        copy_forward(slot, strength * 0xa + 0x4b0d30u, 0x14);
+        wr16(slot + 0x10, (uint16_t)(0x800 + layer));
+        const uint16_t x = (uint16_t)(rd16(s + 2) + rd16(slot + 6));
+        wr16(slot + 6, layer == 0 ? sar(x, 1) : (uint16_t)(x + rd16(G_SCROLL_X)));
+        wr16(slot + 8, (uint16_t)(rd16(slot + 8) + rd16(s + 4) * 0x1e));
+        effect_count(layer);
+    }
+    sound_panned(0x447559, (uint32_t)(int32_t)s16(s + 2), strength * 0xc + 0x3a0);
+    wr16(s, 0);
+    wr16(G_BLASTS, (uint16_t)(rd16(G_BLASTS) - 1));
+    return !rd16(G_BLASTS);
+}
+
+/* ---- a hit ------------------------------------------------------------------------------ */
+
+static uint16_t damage(const target *t, int w, uint32_t s)
+{
+    if (!t->tables) return 0;
+    switch (w) {
+    case MISSILE:
+        return rd16(rd32(rd32(rd32(s + 0x22) + 0x4b0940u)) * 2 + t->tables);
+    case BEAM: {                                                    /* its first frame, near the top: less */
+        const bool starting = rd16(s + 2) <= 0x28 && rd16(s + 0x14) == rd16(s);
+        return rd16(t->tables + 0xa + (starting ? 0 : 2));
+    }
+    case BLAST:
+        return rd16(rd32(s + 0x1c) + t->tables + (t == &k_armoured ? 0xau : 0xeu));
+    case BLAST_EDGE:
+        return rd16(rd32(s + 0x1c) + t->tables + (t == &k_armoured ? 0xau : 0x16u));
+    default:
+        return t->damage[w];
+    }
+}
+
+/* What a hit takes off the armour (its second health), in CX. */
+static uint16_t armour_damage(int w, uint32_t s)
+{
+    static const uint8_t fixed[WEAPONS] = {4, 0, 8, 4, 7, 4, 8, 0, 0, 0, 4};
+    if (w == MISSILE) return rd16(rd32(rd32(rd32(s + 0x22) + 0x4b0940u)) * 2 + 0x496ebau);
+    if (w == BLAST || w == BLAST_EDGE) return rd16(rd32(s + 0x1c) + 0x496ec4u);
+    return fixed[w];
+}
+
+/* The stagger counter's loss and the shake in ECX, EBX, EDX. */
+static void shake_boss(const target *t, int w, uint32_t s, uint32_t e)
+{
+    uint16_t loss;
+    uint32_t ebx, edx;
+    switch (w) {
+    case STAR:  loss = 0x14; ebx = 0x1e; edx = t->shake == SHAKE_ARM ? 0x20 : 0x18; break;
+    case HEAVY: loss = t->shake == SHAKE_ARM ? 0x23 : 0x32; ebx = 0x28; edx = 0x10; break;
+    case SHIP:  loss = 8; ebx = 0x28; edx = 0x30; break;
+    case BLAST:
+        if (rd16(s)) return;                                        /* only as it bursts */
+        loss = 0x64;
+        ebx = rd16(rd32(s + 0x1c) + t->shake_tables);
+        edx = rd16(rd32(s + 0x1c) + t->shake_tables + 8);
+        break;
+    default: return;
+    }
+    if (t->shake == SHAKE_ARM) ebx *= rd32(e + 0x34);               /* which way it points */
+    else set32(R_ECX, 0x5a0000);
+    set32(R_EBX, ebx);
+    set32(R_EDX, edx);
+    const uint32_t at = t->shake == SHAKE_ARM ? e + t->shake_at : t->shake_at;
+    wr16(at, (uint16_t)(rd16(at) - loss));
+}
+
+/* The registers a handler starts with. */
+static void handler_regs(uint32_t s, uint32_t e, box b, uint32_t through)
+{
+    set32(R_ESI, s);
+    set32(R_EDI, e);
+    set32(R_EBP, through);
+    set16(R_EAX, b.t);
+    set16(R_EBX, b.b);
+    set16(R_ECX, b.l);
+    set16(R_EDX, b.r);
+}
+
+static void hit_target(const target *t, int w, uint32_t s, uint32_t e)
+{
+    if (!t->hit) return;
+    if (t->shake) shake_boss(t, w, s, e);
+    if (t == &k_armoured) set16(R_ECX, armour_damage(w, s));
+    if (t->tables || t->no_score) set32(R_EAX, damage(t, w, s));
+    if (w != SHIP && !t->no_score) {                                /* (a ship's: the scan sets it) */
+        const uint32_t score = rd32(rd32(s + k_weapons[w].score) + G_SCORES);
+        set32(R_EBP, score);
+        wr32(G_SCORE_AT, score);
+    }
+    core_call(t->hit, 0x4389f4u);
+}
+
+/* A beam or a ship through an enemy's shot, a hazard or a shape: it goes to
+ * the end of its life (0x44000c, 0x440028, 0x440044). */
+static void absorbed(const target *t, uint32_t e)
+{
+    if (t == &k_shape) {
+        const uint32_t type = rd32(rd16(e + 0x16) + 0x4b16b8u);
+        wr32(e + 0x1a, rd32(type + 0x18) + rd32(type + 0x1c));
+        wr16(e, 1);
+    } else {
+        const uint32_t type = t == &k_shot ? rd32(rd16(e + 0xa) + 0x4b1050u) : rd32(rd16(e + 0x16) + 0x4b1634u);
+        wr16(e, rd16(type + 1));
+    }
+}
+
+/* Weapon w's shot s hits e: true when the targets are all gone (the pass
+ * ends); *list_done when w's list is empty. */
+static bool shot_hits(const target *t, int w, uint32_t s, uint32_t e, bool *list_done)
+{
+    *list_done = false;
+    if (t == &k_shot || t == &k_hazard || t == &k_shape) {
+        absorbed(t, e);
+        return gone(t, e);
+    }
+    const bool wears = t->blast_wear && (w == BLAST || (w == BLAST_EDGE && t == &k_armoured));
+    if (wears && t->boss) {
+        *list_done = wear_blast(s, t->blast_wear, t->blast_layer);
+        hit_target(t, w, s, e);
+        return gone(t, e);
+    }
+    hit_target(t, w, s, e);
+    if (wears) *list_done = wear_blast(s, t->blast_wear, t->blast_layer);
+    if (w <= HEAVY) {
+        if (!(t->no_spark & 1u << w) && (w == MISSILE || t->alive == ALWAYS || rd16(e + t->alive))) spark(w, s, t->layer);
+        if (w == BOMB) wr32(s, 0);
+        else wr16(s, 0);
+        const uint32_t count = k_weapons[w].count;
+        wr16(count, (uint16_t)(rd16(count) - 1));
+        *list_done = !rd16(count);
+    }
+    return gone(t, e);
+}
+
+/* The scan's call of the handler, through the variable at `through`: w's
+ * shot_hits, or what a sound has put there since (see the top). */
+static bool call_handler(const target *t, int w, uint32_t through, uint32_t s, uint32_t e, box b, bool *list_done)
+{
+    const uint32_t handler = rd32(through);
+    handler_regs(s, e, b, through);
+    if (handler == rd32(t->handlers + 4 * (uint32_t)w)) return shot_hits(t, w, s, e, list_done);
+    cmp16(b.b, rd16(G_BOX_T));                                      /* the flags it is called with */
+    core_callind(handler, 0x435d87u);
+    *list_done = (EAX & 0xff) != 0;
+    return flag(R_ZF);
+}
+
+/* ---- the scan --------------------------------------------------------------------------- */
+
+/* One shot list against the box at G_BOX_L..: true when the targets are gone. */
+static bool scan_list(const target *t, int w, uint32_t e)
+{
+    const uint16_t n = rd16(k_weapons[w].count);
+    const uint32_t handler = rd32(t->handlers + 4 * (uint32_t)w);
+    if (!n || !handler) return false;
+    wr32(G_HANDLER, handler);
+    if (w == BLAST) wr32(G_HANDLER2, rd32(t->handlers + 4 * BLAST_EDGE));
+    wr16(G_LIST_LEFT, n);
+    uint32_t s = k_weapons[w].base;
+    do {
+        do s += k_weapons[w].stride; while (w == BOMB ? !rd32(s) : !rd16(s));
+        box b = shot_box(w, s);
+        bool hit = overlaps(b), done = false, over = false;
+        if (hit) {
+            over = call_handler(t, w, G_HANDLER, s, e, b, &done);
+        } else if (w == BLAST) {
+            b = shot_box(BLAST_EDGE, s);
+            if (overlaps(b)) over = call_handler(t, BLAST_EDGE, G_HANDLER2, s, e, b, &done);
+        }
+        if (over) return true;
+        if (done) return false;
+        wr16(G_LIST_LEFT, (uint16_t)(rd16(G_LIST_LEFT) - 1));
+    } while (rd16(G_LIST_LEFT));
+    return false;
+}
+
+/* Player p's ship, while its beam (the gauge at 0x4b0e04 / 0x4b0e10) is in
+ * mid-charge: everything above the ship. */
+static bool scan_ship(const target *t, unsigned p, uint32_t e)
+{
+    const uint32_t gauge = rd32(0x4b0e04u + 0xc * p), handler = rd32(t->handlers + 4 * SHIP);
+    if (gauge < 0x1b || gauge > 0xc0 || !handler) return false;
+    wr32(G_HANDLER, handler);
+    const uint32_t f = PLAYER_STRIDE * p;
+    const box b = sized(rd16(P1_X + f) + 8u, 0, 0x30, rd16(P1_Y + f) + 0x18u);
+    if (!overlaps(b)) return false;
+    wr32(G_SCORE_AT, 0x470050u + f);
+    bool done;
+    return call_handler(t, SHIP, G_HANDLER, t->handlers, e, b, &done);
+}
+
+/* 0x435cd4: everything the players have in the air against target e with box
+ * b; true when the targets are all gone. */
+static bool scan(const target *t, uint32_t e, box b)
+{
+    wr16(G_BOX_L, b.l);
+    wr16(G_BOX_R, b.r);
+    wr16(G_BOX_T, b.t);
+    wr16(G_BOX_B, b.b);
+    if ((int16_t)b.l >= 0x280 || (int16_t)b.r < 0 || (int16_t)b.t >= 0x190 || (int16_t)b.b < 0) return false;
+    for (int w = GUN; w <= BLAST; w++)
+        if (scan_list(t, w, e)) return true;
+    return scan_ship(t, 0, e) || scan_ship(t, 1, e);
+}
+
+bool shots_against_mover(uint32_t m, uint16_t l, uint16_t t, uint16_t r, uint16_t b)
+{
+    return scan(&k_mover, m, (box){l, t, r, b});
+}
+
+/* ---- the passes ------------------------------------------------------------------------- */
+
+/* A list of targets. */
+typedef enum { FREE, SKIPPED, TESTED } state;       /* no record, one left out, one to test */
+typedef struct {
+    const target *t;
+    uint32_t count, base, stride;
+    state (*state)(uint32_t e);
+    box (*box)(uint32_t e);
+} list;
+
+static void pass(const list *k)
+{
+    const uint16_t n = rd16(k->count);
+    if (!n) return;
+    wr16(G_LOOP_LEFT, n);
+    uint32_t e = k->base;
+    do {
+        state st;
+        do st = k->state(e += k->stride); while (st == FREE);
+        if (st == TESTED && scan(k->t, e, k->box(e))) return;
+        wr16(G_LOOP_LEFT, (uint16_t)(rd16(G_LOOP_LEFT) - 1));
+    } while (rd16(G_LOOP_LEFT));
+}
+
+/* y in 1/30 pixels */
+static uint32_t y30(uint32_t at) { return (uint32_t)(s16(at) / 30); }
+/* a 17.15 coordinate, rounded or not */
+static uint32_t fix(uint32_t at) { return (uint32_t)((int32_t)rd32(at) >> 15); }
+static uint32_t fix_rounded(uint32_t at) { return (uint32_t)((int32_t)(rd32(at) + 0x4000) >> 15); }
+static uint32_t scroll(void) { return rd16(G_SCROLL_X); }
+#define F(off) rd16(e + (off))
+
+static state any(uint32_t e) { return rd16(e) ? TESTED : FREE; }
+static state only_1(uint32_t e) { return rd16(e) == 1 ? TESTED : FREE; }
+static state unless_6(uint32_t e) { return !rd16(e) ? FREE : F(6) ? SKIPPED : TESTED; }
+static state unless_14(uint32_t e) { return !rd16(e) ? FREE : F(0x14) ? SKIPPED : TESTED; }
+static state whole(uint32_t e) { return !rd16(e) ? FREE : rd16(e) != 1 || F(6) ? SKIPPED : TESTED; }
+static state bit_1(uint32_t e) { return !rd16(e) ? FREE : rd16(e) & 2 ? TESTED : SKIPPED; }
+
+/* Enemy shots, hazards and shapes, by their type records, until their end. */
+static uint32_t shot_type(uint32_t e) { return rd32(F(0xa) + 0x4b1050u); }
+static uint32_t hazard_type(uint32_t e) { return rd32(F(0x16) + 0x4b1634u); }
+static uint32_t shape_type(uint32_t e) { return rd32(F(0x16) + 0x4b16b8u); }
+static state shot_state(uint32_t e) { return !rd16(e) ? FREE : rd16(e) < rd16(shot_type(e) + 1) ? TESTED : SKIPPED; }
+static state hazard_state(uint32_t e) { return !rd16(e) ? FREE : rd16(e) < rd16(hazard_type(e) + 1) ? TESTED : SKIPPED; }
+static state shape_state(uint32_t e) { return !rd16(e) ? FREE : rd32(e + 0x1a) <= rd32(shape_type(e) + 0x18) ? TESTED : SKIPPED; }
+static box shot_target_box(uint32_t e)
+{
+    const uint32_t ty = shot_type(e);
+    return sized(sar(F(4), 4) - scroll() + rd16(ty + 0x16), sar(F(2), 4) + (uint32_t)rd16(ty + 0x18), rd16(ty + 0x1a), rd16(ty + 0x1c));
+}
+static box hazard_box(uint32_t e)
+{
+    const uint32_t ty = hazard_type(e);
+    return sized(fix_rounded(e + 2) - scroll() - rd16(ty + 0x18), fix_rounded(e + 6) - rd16(ty + 0x1a), rd16(ty + 0x1c), rd16(ty + 0x1e));
+}
+static box shape_box(uint32_t e)
+{
+    const uint32_t ty = shape_type(e);
+    return sized(fix_rounded(e + 2) - rd16(ty + 0x10), fix_rounded(e + 6) - rd16(ty + 0x12), rd16(ty + 0x14), rd16(ty + 0x16));
+}
+
+static box pickup_box(uint32_t e) { return sized(F(2) - scroll() + 2, y30(e + 4) - 0x20, 0x28, 0xe); }
+static box object1_box(uint32_t e) { return sized(F(2) + 8 - scroll(), y30(e + 4) - 0x2c, 0x28, 0x24); }
+static box object2_box(uint32_t e) { return sized(y30(e + 0x10) - scroll() + F(0x24), y30(e + 0x12) + F(0x26), F(0x28), F(0x2a)); }
+static box object34_box(uint32_t e) { return sized(F(0xa) - scroll() + F(0x2e), y30(e + 0xc) + F(0x30), F(0x32), F(0x34)); }
+static box armoured_box(uint32_t e) { return sized(sar(F(2), 5) + F(0x1c) - scroll(), y30(e + 4) + F(0x1e), F(0x20), F(0x22)); }
+
+/* The enemy classes: as the register-level hitbox routines the contacts use (hitbox.c). */
+static box enemy1_box(uint32_t e) { return sized(sar(F(6), 5) - scroll() + F(0x22), (uint32_t)F(4) + F(0x24), F(0x26), F(0x28)); }
+static box enemy2_box(uint32_t e) { return sized(2u * F(2) - F(0x7e), 2u * F(4) - F(0x80), F(0x82), F(0x84)); }
+static box enemy3_box(uint32_t e) { return sized(F(2) - scroll() - F(0x56), (uint32_t)F(4) - F(0x58), F(0x5a), F(0x5c)); }
+static box enemy4_box(uint32_t e) { return sized(sar(F(2), 5) - scroll() + F(0x28), 2u * F(4) + F(0x2a), F(0x2c), F(0x2e)); }
+static box enemy5_box(uint32_t e) { return sized(F(2) + F(0x24) - scroll(), (uint32_t)F(4) + F(0x26), F(0x28), F(0x2a)); }
+static box enemy6_box(uint32_t e) { return sized(2u * F(0xe) + F(0x62), 2u * F(0x10) + F(0x64), F(0x66), F(0x68)); }
+static box enemy7_box(uint32_t e) { return sized(2u * F(0xa) - scroll() + F(0x3a) + F(0x58), 2u * F(0xc) + F(0x5a), F(0x5c), F(0x5e)); }
+static box enemy8_box(uint32_t e) { return sized(F(0xe) - scroll() + F(0x64), (uint32_t)F(0x12) + F(0x66), F(0x68), F(0x6a)); }
+static box enemy9_box(uint32_t e) { return sized(fix(e + 4) - scroll() + F(0x36), fix(e + 8) + F(0x38), F(0x3a), F(0x3c)); }
+static box class10_box(uint32_t e)
+{
+    return sized((uint32_t)F(2) + F(0xc) - scroll() + F(0x3a), (uint32_t)F(4) + F(0xe) + F(0x3c), F(0x3e), F(0x40));
+}
+
+/* A box around a centre. */
+static box around(uint32_t x, uint32_t y, uint32_t half_w, uint32_t half_h)
+{
+    return (box){(uint16_t)(x - half_w), (uint16_t)(y - half_h), (uint16_t)(x + half_w), (uint16_t)(y + half_h)};
+}
+
+/* 0x4352c7: the big enemies, part by part: four of their own, then the six
+ * at EAX 0xc down to 2. The part tested stays in G_PART_* for the hit. */
+static bool big_part(uint32_t e, uint32_t part, uint32_t half_w, uint32_t half_h)
+{
+    const uint32_t at = rd16(part + rd32(e + 0x42)) + e;
+    const uint16_t x = (uint16_t)(2 * rd16(at + 0xb0)), y = (uint16_t)(2 * rd16(at + 0xb2));
+    wr16(G_PART_X, x);
+    wr16(G_PART_Y, y);
+    return scan(&k_big, e, around(x, y, half_w, half_h));
+}
+static void pass_big(void)
+{
+    static const struct { uint8_t part, at, level, half_w, half_h; } own[] = {
+        {0x12, 0x98, 4, 0xf, 0xd}, {0x10, 0xa2, 5, 0x12, 0x10}, {0xe, 0x8e, 3, 0x11, 0xf}, {0, 0x48, 3, 0xf, 0xd},
+    };
+    const uint16_t n = rd16(0x497908u);
+    if (!n) return;
+    wr16(G_LOOP_LEFT, n);
+    uint32_t e = 0x52b2bcu;
+    do {
+        do e += 0x5a4; while (!rd16(e));
+        for (unsigned i = 0; i < sizeof own / sizeof own[0]; i++) {
+            wr32(G_PART_AT, own[i].at);
+            wr16(G_PART_LEVEL, own[i].level);
+            if (big_part(e, own[i].part, own[i].half_w, own[i].half_h)) return;
+        }
+        wr32(G_PART_AT, 0x84);
+        wr16(G_PART_LEVEL, 2);
+        for (uint32_t part = 0xc; part; part -= 2) {
+            if (big_part(e, part, 0xf, 0xd)) return;
+            wr32(G_PART_AT, rd32(G_PART_AT) - 0xa);
+        }
+        wr16(G_LOOP_LEFT, (uint16_t)(rd16(G_LOOP_LEFT) - 1));
+    } while (rd16(G_LOOP_LEFT));
+}
+
+/* 0x43567d, 0x43587a: a boss's arm, its five joints from the body out. */
+static void pass_arm(const target *t, uint32_t alive_at, uint32_t e)
+{
+    if (!rd16(alive_at)) return;
+    for (uint32_t j = 0; j < 5; j++) {
+        const uint32_t x = fix(e + 0xc + 8 * j), y = fix(e + 0x10 + 8 * j);
+        if (scan(t, e, j < 4 ? around(x, y, 0x12, 0xf) : around(x, y, 0xc, 0xa))) return;
+    }
+}
+
+/* 0x4355f7: the level 2 boss. Its body's hit does not look at the record
+ * (EDI), which the original leaves as it was. */
+static void pass_boss2(void)
+{
+    if (!rd16(0x497ae0u)) return;
+    if (scan(&k_boss2, EDI, around(fix(0x497b00u), fix(0x497b04u), 0x3c, 0x32))) return;
+    for (uint32_t i = 0; i < 4; i++) pass_arm(&k_boss2arm, 0x497d58u + 0xb0 * i, 0x497d58u + 0xb0 * i);
+}
+
+/* 0x4357e6: the level 3 boss; its arms take the body's health. */
+static void pass_boss3(void)
+{
+    if (!rd16(0x4983a0u) || rd16(0x49880au)) return;
+    if (scan(&k_boss3, EDI, around(fix(0x49861cu), fix(0x498618u), 0x41, 0x28))) return;
+    for (uint32_t i = 0; i < 4; i++) pass_arm(&k_boss3, 0x4983a0u, 0x49862cu + 0x78 * i);
+}
+
+/* 0x4359e7: the level 4 boss's nine segments. */
+static void pass_boss4(void)
+{
+    if (!rd16(0x498904u)) return;
+    wr16(G_LOOP_LEFT, 9);
+    uint32_t e = 0x4989e4u;
+    do {
+        if (!F(0x10) && scan(&k_boss4, e, around(rd32(e + 4), rd32(e + 8), rd32(e + 0x1e), rd32(e + 0x22)))) return;
+        e += 0x40;
+        wr16(G_LOOP_LEFT, (uint16_t)(rd16(G_LOOP_LEFT) - 1));
+    } while (rd16(G_LOOP_LEFT));
+}
+
+/* 0x435a42: the level 5 boss. */
+static void pass_boss5(void)
+{
+    if (rd16(0x49e250u) && !rd16(0x49e26au)) scan(&k_boss5, EDI, around(rd32(0x49e270u), rd32(0x49e274u), 0x60, 0x50));
+}
+
+/* 0x435a81: the final boss: its first form, the dome, the turrets, the core. */
+static state turret_state(uint32_t e) { return !rd32(e + 4) ? FREE : rd32(e) ? TESTED : SKIPPED; }
+static box turret_box(uint32_t e) { return sized(F(8) - scroll() + 0x10, y30(e + 0xa) - 0x38, 0x34, 0x28); }
+static void pass_final(void)
+{
+    static const list turrets = {&k_turret, 0x4a964c, 0x52d114, 0x34, turret_state, turret_box};
+    if (rd32(0x4a95b4u) && rd32(0x4a95c4u) >= 0xf)
+        scan(&k_final1, EDI, sized(rd16(0x4a95c0u) - scroll() + 0x9d, y30(0x4a95c2u) - 0xc9, 0x5a, 0x50));
+    if (rd32(0x4a9774u))
+        scan(&k_dome, EDI, sized(rd16(0x4a9780u) - scroll() + 0x31, y30(0x4a9782u) - 0x6a, 0x5a, 0x46));
+    pass(&turrets);
+    if (rd32(0x4a9990u))
+        scan(&k_core, EDI, sized(rd16(0x4a999cu) - scroll() + 0x52, y30(0x4a999eu) - 0x96, 0x88, 0x54));
+}
+
+/* ---- the entries ------------------------------------------------------------------------ */
+
+#define PASS(addr, body)                                                    \
+    HAND_FN(addr)                                                           \
+    {                                                                       \
+        const entry_regs saved = entry_regs_save();                         \
+        body;                                                               \
+        entry_regs_restore(&saved);                                         \
+        x86_ret();                                                          \
+    }
+#define LIST(addr, t, count, base, stride, state, box)                      \
+    static const list k_##addr = {t, count, base, stride, state, box};      \
+    PASS(addr, pass(&k_##addr))
+
+LIST(434c32, &k_shot,     0x4b1048, 0x51f498, 0x0c, shot_state, shot_target_box)
+LIST(434cc7, &k_hazard,   0x4b135a, 0x51fb94, 0x18, hazard_state, hazard_box)
+LIST(434d5c, &k_shape,    0x4b16b6, 0x51fd6e, 0x1e, shape_state, shape_box)
+LIST(434df0, &k_pickup,   0x471006, 0x51f3b8, 0x08, only_1, pickup_box)
+LIST(434e68, &k_object1,  0x4711b6, 0x528f14, 0x14, only_1, object1_box)
+LIST(434ee0, &k_object2,  0x496334, 0x52a908, 0x44, unless_6, object2_box)
+LIST(434f67, &k_object3,  0x496650, 0x52aba2, 0x52, whole, object34_box)
+LIST(434fec, &k_object4,  0x4967fc, 0x52aed4, 0x54, whole, object34_box)
+LIST(435071, &k_armoured, 0x496eb8, 0x52b224, 0x4c, bit_1, armoured_box)
+LIST(4350f4, &k_enemy1,   0x4711e8, 0x527530, 0x38, any, enemy1_box)
+LIST(43514c, &k_enemy2,   0x47125a, 0x527816, 0x9a, unless_6, enemy2_box)
+LIST(4351ae, &k_enemy3,   0x479608, 0x527d88, 0x98, unless_6, enemy3_box)
+LIST(435210, &k_enemy4,   0x494010, 0x5289be, 0x42, any, enemy4_box)
+LIST(435268, &k_enemy5,   0x494560, 0x528fb2, 0x3e, unless_14, enemy5_box)
+LIST(4354e9, &k_enemy6,   0x49512c, 0x529542, 0xbe, any, enemy6_box)
+LIST(435544, &k_enemy7,   0x495bb8, 0x529fa0, 0x74, any, enemy7_box)
+LIST(43559c, &k_enemy8,   0x495588, 0x529842, 0xb6, any, enemy8_box)
+LIST(435b7e, &k_enemy9,   0x495db4, 0x52a27e, 0x4e, any, enemy9_box)
+LIST(435bd6, &k_class10,  0x496090, 0x52a70e, 0x52, any, class10_box)
+PASS(4352c7, pass_big())
+PASS(4355f7, pass_boss2())
+PASS(4357e6, pass_boss3())
+PASS(4359e7, pass_boss4())
+PASS(435a42, pass_boss5())
+PASS(435a81, pass_final())

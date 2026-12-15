@@ -75,29 +75,34 @@ typedef struct {
     uint8_t flags;
     source pan, volume;
     uint32_t volume_value;
-    bool hold_off;              /* 0x4472f0: not while SND_PLAYING, which it then sets to 6 */
+    uint32_t hold_off;          /* a hold-off (dword, frames): silent while set, */
+    uint32_t hold_frames;       /* and then set to this */
 } sound_helper;
 
 static const sound_helper k_helpers[] = {
-    {0x4471ce, 1, {0x03}, 4, FROM_NONE, FROM_ARG, 0, false},
-    {0x4471f8, 1, {0x2c}, 4, FROM_NONE, FROM_ARG, 0, false},
-    {0x447222, 1, {0x04}, 4, FROM_NONE, FROM_CONST, 0x3ac, false},
-    {0x447250, 1, {0x05}, 0, FROM_NONE, FROM_NONE, 0, false},
-    {0x447274, 1, {0x2c}, 4, FROM_NONE, FROM_CONST, 0x3c0, false},
-    {0x4472a2, 1, {0x06}, 0, FROM_NONE, FROM_NONE, 0, false},
-    {0x4472c6, 1, {0x08}, 4, FROM_NONE, FROM_ARG, 0, false},
-    {0x4472f0, 1, {0x07}, 0, FROM_NONE, FROM_NONE, 0, true},
-    {0x447327, 1, {0x30}, 4, FROM_NONE, FROM_CONST, 0x384, false},
-    {0x447355, 1, {0x0c}, 0, FROM_NONE, FROM_NONE, 0, false},
-    {0x447379, 1, {0x0b}, 4, FROM_NONE, FROM_ARG, 0, false},
-    {0x4473a3, 1, {0x09}, 1, FROM_NONE, FROM_NONE, 0, false},
-    {0x4473c7, 1, {0x0a}, 0, FROM_NONE, FROM_NONE, 0, false},
-    {0x4473eb, 1, {0x0d}, 1, FROM_NONE, FROM_NONE, 0, false},
-    {0x4474b3, 1, {0x1f}, 4, FROM_NONE, FROM_ARG, 0, false},
-    {0x4475c1, 3, {0x28, 0x29, 0x2a}, 6, FROM_ARG, FROM_CONST, 0x3e8, false},
-    {0x447670, 1, {0x0e}, 6, FROM_ARG, FROM_CONST, 0x3e8, false},
-    {0x4476a3, 1, {0x15}, 0, FROM_NONE, FROM_NONE, 0, false},
-    {0x44779f, 1, {0x12}, 4, FROM_NONE, FROM_ARG, 0, false},
+    {0x4471ce, 1, {0x03}, 4, FROM_NONE, FROM_ARG, 0, 0, 0},
+    {0x4471f8, 1, {0x2c}, 4, FROM_NONE, FROM_ARG, 0, 0, 0},
+    {0x447222, 1, {0x04}, 4, FROM_NONE, FROM_CONST, 0x3ac, 0, 0},
+    {0x447250, 1, {0x05}, 0, FROM_NONE, FROM_NONE, 0, 0, 0},
+    {0x447274, 1, {0x2c}, 4, FROM_NONE, FROM_CONST, 0x3c0, 0, 0},
+    {0x4472a2, 1, {0x06}, 0, FROM_NONE, FROM_NONE, 0, 0, 0},
+    {0x4472c6, 1, {0x08}, 4, FROM_NONE, FROM_ARG, 0, 0, 0},
+    {0x4472f0, 1, {0x07}, 0, FROM_NONE, FROM_NONE, 0, SND_PLAYING, 6},
+    {0x447327, 1, {0x30}, 4, FROM_NONE, FROM_CONST, 0x384, 0, 0},
+    {0x447355, 1, {0x0c}, 0, FROM_NONE, FROM_NONE, 0, 0, 0},
+    {0x447379, 1, {0x0b}, 4, FROM_NONE, FROM_ARG, 0, 0, 0},
+    {0x4473a3, 1, {0x09}, 1, FROM_NONE, FROM_NONE, 0, 0, 0},
+    {0x4473c7, 1, {0x0a}, 0, FROM_NONE, FROM_NONE, 0, 0, 0},
+    {0x4473eb, 1, {0x0d}, 1, FROM_NONE, FROM_NONE, 0, 0, 0},
+    {0x44740f, 1, {0x1c}, 4, FROM_NONE, FROM_ARG, 0, 0, 0},
+    {0x447439, 1, {0x1d}, 4, FROM_NONE, FROM_ARG, 0, 0x5199e4, 4},
+    {0x447476, 1, {0x1e}, 4, FROM_NONE, FROM_ARG, 0, 0x5199e8, 4},
+    {0x4474b3, 1, {0x1f}, 4, FROM_NONE, FROM_ARG, 0, 0, 0},
+    {0x447559, 1, {0x25}, 6, FROM_ARG, FROM_ARG, 0, 0, 0},
+    {0x4475c1, 3, {0x28, 0x29, 0x2a}, 6, FROM_ARG, FROM_CONST, 0x3e8, 0, 0},
+    {0x447670, 1, {0x0e}, 6, FROM_ARG, FROM_CONST, 0x3e8, 0, 0},
+    {0x4476a3, 1, {0x15}, 0, FROM_NONE, FROM_NONE, 0, 0, 0},
+    {0x44779f, 1, {0x12}, 4, FROM_NONE, FROM_ARG, 0, 0, 0},
 };
 
 static const sound_helper *helper(uint32_t addr)
@@ -112,7 +117,7 @@ static const sound_helper *helper(uint32_t addr)
 static void helper_run(const sound_helper *h, uint32_t pan, uint32_t volume)
 {
     if (h->hold_off) {
-        cmp32(rd32(SND_PLAYING), 0);
+        cmp32(rd32(h->hold_off), 0);
         if (!flag(R_ZF)) return;
     }
     wr32(SND_COUNT, h->n);
@@ -122,12 +127,18 @@ static void helper_run(const sound_helper *h, uint32_t pan, uint32_t volume)
     if (h->volume == FROM_CONST) wr32(SND_VOLUME, h->volume_value);
     else if (h->volume == FROM_ARG) wr32(SND_VOLUME, volume);
     play_from_list();
-    if (h->hold_off) wr32(SND_PLAYING, 6);
+    if (h->hold_off) wr32(h->hold_off, h->hold_frames);
 }
 
 void sound(uint32_t addr, uint32_t arg)
 {
     helper_run(helper(addr), arg, arg);
+    DIFF_POISON_FLAGS();
+}
+
+void sound_panned(uint32_t addr, uint32_t pan, uint32_t volume)
+{
+    helper_run(helper(addr), pan, volume);
     DIFF_POISON_FLAGS();
 }
 

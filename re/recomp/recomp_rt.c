@@ -211,11 +211,11 @@ static void diff_forget(size_t from)
     diff_len = from;
 }
 
-static struct diff_stat { uint32_t addr; const char *name; unsigned long calls, nested, unchecked; } diff_stats[256];
+static struct diff_stat { uint32_t addr; const char *name; unsigned long calls, nested, unchecked; } diff_stats[512];
 
 static struct diff_stat *diff_stat_for(uint32_t addr, const char *name)
 {
-    for (int i = 0; i < 256; i++) {
+    for (int i = 0; i < 512; i++) {
         if (!diff_stats[i].name) { diff_stats[i].addr = addr; diff_stats[i].name = name; }
         if (diff_stats[i].addr == addr) return &diff_stats[i];
     }
@@ -224,7 +224,7 @@ static struct diff_stat *diff_stat_for(uint32_t addr, const char *name)
 
 static void diff_report(void)
 {
-    for (int i = 0; i < 256 && diff_stats[i].name; i++)
+    for (int i = 0; i < 512 && diff_stats[i].name; i++)
         if (diff_stats[i].unchecked)
             fprintf(stderr, "diff: %s (%06x): %lu calls run unchecked (dispatcher); %lu more inside other checks\n",
                     diff_stats[i].name, diff_stats[i].addr, diff_stats[i].unchecked, diff_stats[i].nested);

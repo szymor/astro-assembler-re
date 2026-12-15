@@ -97,6 +97,8 @@ void start_object28(uint32_t a2, uint32_t a6, uint16_t w16, uint16_t w18, uint32
  * `arg` stands for the caller's EAX (a pan) or ECX (a volume) where the
  * helper takes one. */
 void sound(uint32_t helper, uint32_t arg);
+/* The same for a helper that takes both a pan and a volume. */
+void sound_panned(uint32_t helper, uint32_t pan, uint32_t volume);
 /* Sound_PlayFromList (0x44705b) on the list the caller set up (0x5188ec..). */
 void sound_play_list(void);
 /* 0x4470f4: the shell's Sound_Stop for sound `id` (as the caller's store
@@ -114,3 +116,7 @@ bool player_distance(uint16_t y, uint16_t x, uint32_t *dist);
  * the distance `dist` (EBX, as Core_PlayerDistance leaves it), with the
  * muzzle effect, angle offset and spread pairs set at 0x46ff40.. . */
 void spawn_bullets(uint32_t dist, uint32_t type);
+
+/* The scan of the players' shots (0x435cd4, collide.c) for the level script's
+ * boxed object m with the box l..r, t..b; true when those objects are gone. */
+bool shots_against_mover(uint32_t m, uint16_t l, uint16_t t, uint16_t r, uint16_t b);

@@ -241,7 +241,7 @@ static void timer_pairs_r(regs32 *r)
         if (!flag(R_ZF)) {
             const uint16_t c = (uint16_t)(rd16(esi) - 1);
             wr16(esi, c);
-            ax = (uint16_t)((c % 8) << 8 | c / 8);
+            ax = (uint16_t)((c % 8) << 8 | (uint8_t)(c / 8));
             if ((ax >> 8) == 0) wr16(esi + 2, rd16(esi + 2) ^ 1);
         }
         esi = add32(esi, 4);

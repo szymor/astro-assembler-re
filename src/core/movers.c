@@ -10,8 +10,8 @@
  *             polygon whose edges Core_Cross4 tests against the other's box)
  *             or, boxed ones, its box; a player is hit (0x433bd3, 8 energy),
  *             an enemy takes 0x4000 damage for nobody's score (0x46fff8)
- *   0x435c2e  each boxed one against the other objects' lists (0x435cd4,
- *             shared with the beams and still register-level)
+ *   0x435c2e  each boxed one against the players' shots (the scan in
+ *             collide.c)
  *
  * The record, 0x46 bytes from 0x51bfa2 (the first one unused), 100 of them,
  * the count at 0x4aa27c:
@@ -29,9 +29,8 @@
  *
  * The register-level callees read: the hitboxes EDI (some the flags of the
  * scan's CMP), Core_Cross4 EAX EBX EBP EDI, the enemies' hit routines AX and
- * EDI, the player's hit DL CX and EBP's upper half, 0x435cd4 ESI (its handlers
- * EAX's upper half): those are set as the original sets them. The entry
- * leaves the registers as it found them.
+ * EDI, the player's hit DL CX and EBP's upper half: those are set as the
+ * original sets them. The entry leaves the registers as it found them.
  */
 #include "core.h"
 #include "render.h"
@@ -305,33 +304,19 @@ static void movers_collide(void)
 static void movers_scan(void)
 {
     const uint16_t n = rd16(G_MOVERS);
-    set16(R_EAX, n);
     if (!n) return;
     wr16(G_LOOP_LEFT, n);
-    set32(R_ESI, 0x470d94);                                         /* the handlers, one per list */
     uint32_t m = MOVER0;
     do {
         do m += MOVER_SIZE; while (!rd16(m));                       /* (its low word only) */
-        set16(R_EAX, rd16(m));
-        if (!rd16(m + 0x44)) continue;
-        uint32_t edx;
-        uint16_t l = screen_x(m, &edx), t = (uint16_t)screen_y(m);
-        l = (uint16_t)(l + rd16(m + 0x24));
-        t = (uint16_t)(t + rd16(m + 0x26));
-        const uint16_t r = (uint16_t)(l + rd16(m + 0x28)), b = (uint16_t)(t + rd16(m + 0x2a));
-        wr16(G_BOX_L, (uint16_t)(l + l));
-        wr16(G_BOX_T, (uint16_t)(t + t));
-        wr16(G_BOX_R, (uint16_t)(r + r));
-        wr16(G_BOX_B, (uint16_t)(b + b));
-        set16(R_EAX, (uint16_t)(l + l));
-        set16(R_ECX, (uint16_t)(t + t));
-        set32(R_EDX, (edx & 0xffff0000u) | (uint16_t)(r + r));
-        set32(R_EBX, (screen_y(m) & 0xffff0000u) | (uint16_t)(b + b));
-        set32(R_EDI, m);
-        core_call(f_435cd4, 0x435cc4u);
-        if (!flag(R_ZF)) return;                                    /* the objects are all gone */
-        m = EDI;                                                    /* (as the handlers leave it) */
-    } while ((wr16(G_LOOP_LEFT, dec16(rd16(G_LOOP_LEFT))), rd16(G_LOOP_LEFT)));
+        if (rd16(m + 0x44)) {
+            uint32_t edx;
+            const uint16_t l = (uint16_t)(screen_x(m, &edx) + rd16(m + 0x24)), t = (uint16_t)(screen_y(m) + rd16(m + 0x26));
+            const uint16_t r = (uint16_t)(l + rd16(m + 0x28)), b = (uint16_t)(t + rd16(m + 0x2a));
+            if (shots_against_mover(m, (uint16_t)(2 * l), (uint16_t)(2 * t), (uint16_t)(2 * r), (uint16_t)(2 * b))) return;
+        }
+        wr16(G_LOOP_LEFT, (uint16_t)(rd16(G_LOOP_LEFT) - 1));
+    } while (rd16(G_LOOP_LEFT));
 }
 
 /* 0x413f32: the moving objects' frame step. */
