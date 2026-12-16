@@ -94,10 +94,10 @@ Three stages; the first two are done, the third is the way to plain C.
 
 ### Stage C tasks
 
-Where it stands (2026-12-16, default build): 264 functions hand-written (105
-game-state entries, 157 register-exact, 2 unchecked), 454 unreachable or
-superseded ones stubbed (`re/unreachable.tsv`), 397 generated functions still
-linked (~0.74 MB of compiled code).
+Where it stands (2026-12-16, default build): 265 functions hand-written (109
+game-state entries, 154 register-exact, 2 unchecked), 519 unreachable or
+superseded ones stubbed (`re/unreachable.tsv`), 331 generated functions still
+linked (~0.64 MB of compiled code).
 
 Order from here:
 
@@ -351,10 +351,20 @@ Order from here:
           `0x435cd4` is plain C in `collide.c`
   - [x] Level script interpreter (`Script_Run`, `0x41f109`, 2 577
         instructions; `src/core/script.c`): the commands and the stops
-        (docs/formats.md, "Level scripts"). The text routine `0x4161ab`, the
-        CD fade `0x44703d` and the first moves of the bosses of levels 4 and 5
-        (`0x42f6c3`, `0x42fdb8`) stay generated: other callers need them
-  - [ ] Bosses of levels 1-6
+        (docs/formats.md, "Level scripts"). The text routine `0x4161ab` and
+        the CD fade `0x44703d` stay generated: other callers need them
+  - [ ] Bosses: what they do every frame (their hits and set-ups are above)
+    - [x] Levels 4 and 5 (`src/core/boss45.c`): the chain and the five-part
+          model on their recorded courses, drawn before or after the others
+          (`Boss4_Step` `0x42f457`, `Boss5_Step` `0x42fd83`, `Boss45_Draw`
+          `0x4267c3`), and their guns. `0x41bc3e` (a hazard) stays generated
+    - [x] The final boss (`finalboss.c`, `FinalBoss_Step` `0x43060a`): the
+          outer part, the turrets and the dome (one routine set), the core
+          and its six attacks; with them the script's objects 4 (`0x423e4e`)
+    - [ ] Big enemies (`0x4267ce`, about 800 instructions): the boss of
+          level 1, and two in level 4
+    - [ ] Levels 2 and 3 (`0x4274f3`, `0x42bee4` and their drawing
+          `0x4267b8`, about 6 100 instructions)
   - [ ] Capsules, ship parts, items and other pickups
   - [ ] HUD, score, lives, hall of fame
   - [ ] **Milestone: all gameplay in C** (menus and set-up still generated)

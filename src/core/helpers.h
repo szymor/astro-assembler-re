@@ -123,6 +123,22 @@ bool player_distance(uint16_t y, uint16_t x, uint32_t *dist);
  * the distance `dist` (EBX, as Core_PlayerDistance leaves it), with the
  * muzzle effect, angle offset and spread pairs set at 0x46ff40.. . */
 void spawn_bullets(uint32_t dist, uint32_t type);
+/* 0x41b6e8: `n` bullets of `type` from the point Core_PlayerDistance left, the
+ * first at `angle`, each `step` further; with the muzzle effect. */
+void spawn_fan(uint16_t angle, uint16_t step, uint16_t n, uint32_t type);
+
+/* An angle wrapped once into [0, 0x2d0) (Core_WrapAngle16, 0x41b54b), and a
+ * byte offset into the sine table into [0, 0xb40) (Core_WrapIndex, 0x41cf6b). */
+static inline uint16_t wrap_angle(uint16_t a)
+{
+    if ((int16_t)a < 0) a = (uint16_t)(a + 0x2d0);
+    return (int16_t)a >= 0x2d0 ? (uint16_t)(a - 0x2d0) : a;
+}
+static inline uint32_t wrap_index(uint32_t a)
+{
+    if ((int32_t)a < 0) a += 0xb40;
+    return (int32_t)a >= 0xb40 ? a - 0xb40 : a;
+}
 
 /* The scan of the players' shots (0x435cd4, collide.c) for the level script's
  * boxed object m with the box l..r, t..b; true when those objects are gone. */

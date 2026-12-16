@@ -160,7 +160,7 @@ of a record. The kinds marked * are left out while a speed list runs
 | `1f` | 26 | objects 4 (`0x52d0c8`, at most 4) |
 | `15`, `1c` | 26 in all | the bosses of levels 2 and 3 |
 | `1d`, `1e` | 0 | the bosses of levels 4 and 5 |
-| `20`, `21`, `22` | 0 | the final boss: outer, middle, core |
+| `20`, `21`, `22` | 0 | the final boss: outer part, core, dome (the one to destroy) |
 | `23` | 14 | its turrets (`0x52d148`) |
 
 ## Music: CD tracks → FLAC

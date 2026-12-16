@@ -146,16 +146,9 @@ static void spawn_shot_r(regs32 *r)
     wr16(r->esi + 8, (uint16_t)r->eax);
 }
 
-static void spawn_bullets_r(regs32 *r)
+static void spawn_angle_r(regs32 *r)                                /* 0x41b568 */
 {
-    lookup_signed_r(r);                                             /* 0x41b53f */
-    uint16_t bx = add16((uint16_t)r->ebx, rd16(G_SHOT_ANGLE));
-    cmp16(bx, 0);                                                   /* Core_WrapAngle16 */
-    if (!cond_ge()) bx = add16(bx, 0x2d0);
-    cmp16(bx, 0x2d0);
-    if (!cond_l()) bx = sub16(bx, 0x2d0);
-    set_lo16(&r->ebx, bx);
-
+    uint16_t bx;
     const uint32_t ebp = r->ebp;                                    /* PUSH EBP */
     r->esi = rd32(G_SHOT_EFFECT);
     if (r->esi) {
@@ -211,6 +204,36 @@ static void spawn_bullets_r(regs32 *r)
         } while (!flag(R_ZF));
     }
     r->ebp = ebp;                                                   /* POP EBP */
+}
+
+static void spawn_bullets_r(regs32 *r)
+{
+    lookup_signed_r(r);                                             /* 0x41b53f */
+    uint16_t bx = add16((uint16_t)r->ebx, rd16(G_SHOT_ANGLE));
+    cmp16(bx, 0);                                                   /* Core_WrapAngle16 */
+    if (!cond_ge()) bx = add16(bx, 0x2d0);
+    cmp16(bx, 0x2d0);
+    if (!cond_l()) bx = sub16(bx, 0x2d0);
+    set_lo16(&r->ebx, bx);
+    spawn_angle_r(r);
+}
+
+/* 0x41b6e8 (its generated version serves the callers that are left). */
+void spawn_fan(uint16_t angle, uint16_t step, uint16_t n, uint32_t type)
+{
+    const regs32 before = regs_load();
+    regs32 r = before;
+    wr16(G_SHOT_STEP, step);
+    wr16(G_SHOT_ANGLE, n);
+    wr16(G_SHOT_SPREAD, 0);
+    r.edi = type;
+    do {
+        set_lo16(&r.ebx, angle);
+        spawn_angle_r(&r);
+        angle = wrap_angle((uint16_t)(angle + rd16(G_SHOT_STEP)));
+        wr16(G_SHOT_ANGLE, (uint16_t)(rd16(G_SHOT_ANGLE) - 1));
+    } while (rd16(G_SHOT_ANGLE));
+    diff_poison_regs(&before, &r);
 }
 
 void spawn_bullets(uint32_t dist, uint32_t type)

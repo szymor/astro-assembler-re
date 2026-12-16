@@ -13,6 +13,7 @@
  * (G_SPEED_LIST_ON: the level is being rushed to its end).
  */
 #include "core.h"
+#include "boss45.h"
 #include "script.h"
 
 #define G_GROUPS_LEFT   0x46ffa4u   /* word: the groups still to come (counted in memory) */
@@ -745,7 +746,7 @@ static uint32_t spawn_boss4(uint32_t s)
         wr32(seg + 0x1e, 0);
     }
     for (unsigned i = 0; i < sizeof k_words / sizeof *k_words; i++) wr16(k_words[i].at, (uint16_t)k_words[i].v);
-    core_call(f_42f6c3, 0x42217bu);
+    boss4_start_course();
     return s;
 }
 
@@ -765,12 +766,12 @@ static uint32_t spawn_boss5(uint32_t s)
     static const value k_dwords[] = {{0x49e25c, 0x57ec42}};
     health16(0x49e250u, k_health);
     SET_UP(k_zero, k_words, k_dwords);
-    core_call(f_42fdb8, 0x422353u);
+    boss5_follow_course();
     return s;
 }
 
 /* Kinds 0x20, 0x21 and 0x22, the final boss's parts: the outer one
- * (0x4223ed), the middle one (0x422519) and the core (0x42268d). */
+ * (0x4223ed), the core (0x422519) and the dome (0x42268d). */
 static uint32_t spawn_final_outer(uint32_t s)
 {
     static const uint16_t k_health[3] = {0x1f40, 0x23b6, 0x27c5};
@@ -785,7 +786,7 @@ static uint32_t spawn_final_outer(uint32_t s)
     wr16(0x4a95c2u, scrolled(0xfd30));
     return s;
 }
-static uint32_t spawn_final_middle(uint32_t s)
+static uint32_t spawn_final_core(uint32_t s)
 {
     static const uint16_t k_health[3] = {0x36b0, 0x3e80, 0x459a};
     static const span k_zero[] = {
@@ -804,7 +805,7 @@ static uint32_t spawn_final_middle(uint32_t s)
     wr16(0x4a9a3eu, lo(rd16(G_SHOT_MIN) - 2u));
     return s;
 }
-static uint32_t spawn_final_core(uint32_t s)
+static uint32_t spawn_final_dome(uint32_t s)
 {
     static const uint16_t k_health[3] = {0x7d00, 0x8edb, 0x9f17};
     static const span k_zero[] = {{0x4a9784, 6}, {0x4a9790, 4}, {0x4a979c, 2}, {0x4a97a2, 2}};
@@ -821,7 +822,7 @@ static uint32_t spawn_final_core(uint32_t s)
 static const struct { uint16_t kind; uint32_t (*spawn)(uint32_t s); } k_groups[] = {
     {0x04, spawn_pickups}, {0x05, spawn_enemy2}, {0x0c, spawn_carrier}, {0x0d, spawn_enemy5},
     {0x10, spawn_big_enemy}, {0x15, spawn_boss2}, {0x1c, spawn_boss3}, {0x1d, spawn_boss4},
-    {0x1e, spawn_boss5}, {0x20, spawn_final_outer}, {0x21, spawn_final_middle}, {0x22, spawn_final_core},
+    {0x1e, spawn_boss5}, {0x20, spawn_final_outer}, {0x21, spawn_final_core}, {0x22, spawn_final_dome},
 };
 
 /* One group; false for a kind the game does not have (the original gives up

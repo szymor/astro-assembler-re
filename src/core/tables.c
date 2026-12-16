@@ -163,10 +163,9 @@ HAND_FN(413849)
 /*
  * The bosses' damage flash. Each boss divides its health into stages (AX: 0 =
  * nearly destroyed, 7 or 8 and up = untouched); the stage selects how its hit
- * frames blink: every BX frames, for CX of them (1/0 = never). Three bosses
- * share one table in three copies of the code: Boss3_DamageFlash (0x42d0fc,
- * the level-3 robot), Boss4_DamageFlash (0x42f888) and Boss5_DamageFlash
- * (0x43029b): 1/0 for 7 and up, 0xa/1 for 6, 9/1 for 5, 8/1 for 4, 8/2 for 3,
+ * frames blink: every BX frames, for CX of them (1/0 = never).
+ * Boss3_DamageFlash (0x42d0fc, the level-3 robot; bosses 4 and 5 have the
+ * same table, boss45.c): 1/0 for 7 and up, 0xa/1 for 6, 9/1 for 5, 8/1 for 4, 8/2 for 3,
  * 8/3 for 2, 8/4 for 1, 8/5 for 0. Flags: those of the last compare of AX.
  */
 static void level_table(const uint16_t *bx, const uint16_t *cx, unsigned n)
@@ -189,22 +188,13 @@ static void level_effect(void)
     level_table(bx, cx, 7);
 }
 HAND_FN(42d0fc) { level_effect(); }
-HAND_FN(42f888) { level_effect(); }
-HAND_FN(43029b) { level_effect(); }
 
-/* Two more with eight stages (AX 8 and up gives 1/0): Boss2_DamageFlash
- * (0x42975e, also for its four arms; 8/6 at stage 0) and Boss6Mid_DamageFlash
- * (0x431c25, the level-6 boss before the final dome, and its parts). */
+/* One more with eight stages (AX 8 and up gives 1/0): Boss2_DamageFlash
+ * (0x42975e, also for its four arms; 8/6 at stage 0). */
 HAND_FN(42975e)
 {
     static const uint16_t bx[9] = {1, 0xa, 9, 8, 8, 8, 8, 8, 8};
     static const uint16_t cx[9] = {0, 1, 1, 1, 2, 3, 4, 5, 6};
-    level_table(bx, cx, 8);
-}
-HAND_FN(431c25)
-{
-    static const uint16_t bx[9] = {1, 0x10, 0xe, 0xc, 0xa, 9, 8, 7, 6};
-    static const uint16_t cx[9] = {0, 1, 1, 1, 1, 2, 2, 2, 2};
     level_table(bx, cx, 8);
 }
 

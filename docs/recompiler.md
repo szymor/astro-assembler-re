@@ -333,14 +333,14 @@ those inside the checks of other replaced functions):
 | `0x415e97` | `Core_FindEntryOrFree` | `tables.c` | 3 318 calls in the full-game recording |
 | `0x413849` | `Core_NextFrames` | `tables.c` | 130 092 calls in the full-game recording |
 | `0x42b030` | `Boss2_StartArmMoves_q` | `init.c` | 4 calls in the full-game recording |
-| `0x42d0fc`, `0x42f888`, `0x43029b` | `Boss3_DamageFlash`, `Boss4_DamageFlash`, `Boss5_DamageFlash` | `tables.c` | 4 303, 5 945 and 7 188 calls in the full-game recording |
+| `0x42d0fc` | `Boss3_DamageFlash` | `tables.c` | 4 303 calls in the full-game recording |
 | `0x4135ba` | `Palette_StartFade` | `tables.c` | one call (its 720 components) in the full-game recording |
 | `0x42e61e` | `Boss3_StartLimbMoves_q` | `tables.c` | 15 calls in the full-game recording |
 | `0x430874` | `Core_SetRecordFields` | `tables.c` | 9 calls in the full-game recording (which of its four cases are reached is not recorded) |
 | `0x41b676` | `Core_SpawnShot` | `vectors.c` | 6 607 calls in the full-game recording |
 | `0x42d318` | `Boss3_FollowPath` | `vectors.c` | 4 303 calls in the full-game recording |
 | `0x419819` / `0x41aa6d` | `Core_StepEntries24` / `Core_StepEntries14` | `tables.c` | 130 092 calls each in the full-game recording |
-| `0x42975e`, `0x431c25` | `Boss2_DamageFlash`, `Boss6Mid_DamageFlash` | `tables.c` | 17 475 and 11 726 calls in the full-game recording |
+| `0x42975e` | `Boss2_DamageFlash` | `tables.c` | 17 475 calls in the full-game recording |
 | `0x4097d9` | `Core_CopyTiles` | `init.c` | 2 calls in the full-game recording |
 | `0x415a58` | `Core_MaskBlit` | `init.c` | 3 calls in the full-game recording |
 | `0x433acd` | `Core_Cross4` | `init.c` | 151 974 calls in the full-game recording |
@@ -422,6 +422,8 @@ the callee returns anywhere else.
 | `0x41c05a`, `0x429182`, `0x44763b` | `Core_Spawn`, `Core_Explosion`, `Sound_PlaySequence` | `effects.c`, `sound.c` | entries for the generated callers that are left (the level 2 boss's wreck, `0x42753e`): a burst's script, a large explosion, a sequence of sounds | inside the checks above; fuzz calls of each |
 | `0x41f109` | `Script_Run` | `script.c`, `waves.c` | the level script: the commands (layers, speeds, texts, fades, music, jumps) and the stops with everything they bring in: one table for the 15 kinds of group that are lists of records, seven routines for the other kinds, and the bosses' set-ups as tables of zeros and constants. `Math_PlanMove3D` became plain C with it | every recording; fuzz inputs with every command (also those the game's scripts do not use), every kind of group, full tables, all ship-part sets and the bosses' memory filled with junk first: every line of both files. Of 45 planted bugs (with the next entry's) one is not caught, because it changes nothing: the fast-forward puts the field back |
 | `0x4264e0` | `Class10_Step` | `enemies.c` | the class 10 ships: the course, the gun (bullets, or a fan of hazards through the generated `0x41bc3e`), the sprite | recordings; fuzz inputs: every line |
+| `0x42f457`, `0x42fd83`, `0x4267c3` | `Boss4_Step`, `Boss5_Step`, `Boss45_Draw` | `boss45.c` | the bosses of levels 4 and 5: health stages and the fire delays they set, the recorded courses, the models (sorted segments; a body with four turning arms), what is drawn before and after the other enemies, eight guns | recordings; fuzz inputs on short courses: every line |
+| `0x43060a` | `FinalBoss_Step` | `finalboss.c` | the final boss: the outer part that opens and shuts with four attacks, the turrets and the dome, the core with six attacks, its smoke; one timing routine for all twelve attacks; and the script's objects 4 | recordings; fuzz inputs: every line. Of 39 planted bugs (with the bosses above) three are not caught, and reading the code shows why they have no effect: the guns' range divisors are constants, so the quotient's high word is always 0; of the level 5 boss's arms only two ever count as turning, so the order they are checked in is the same; and `Core_SpawnShot` wraps a fan's angle itself |
 
 ## Known gaps / next steps
 

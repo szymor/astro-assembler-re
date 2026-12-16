@@ -2216,6 +2216,252 @@ static void in_class10(void)
     wr16(0x4b16b6, live);
     for (uint32_t i = 1; i <= 20; i++) wr16(0x51f498 + 12 * i, i < 8 && chance(30) ? 2 : 0);
 }
+/* The bosses of levels 4, 5 and 6 (boss45.c, finalboss.c). Room for all they
+ * can fire, the aim's tables, and the players somewhere near. */
+static void boss_world(void)
+{
+    const uint32_t arena = rd32(G_ARENA_BASE);
+    targets_world();
+    enemy_world();
+    rand_bytes(arena + 0x1f4e73, 0x101);
+    sine_table();
+    for (uint32_t i = 1; i <= 100; i++) wr16(0x51f498 + 12 * i, i < 20 && chance(30) ? 2 : 0);
+    static const struct { uint32_t count, base, stride; } lists[] = {
+        {0x4b135a, 0x51fb94, 0x18}, {0x4b16b6, 0x51fd6e, 0x1e}, {0x4b1b28, 0x520220, 0x1c},
+    };
+    for (unsigned l = 0; l < 3; l++) {
+        uint16_t live = 0;
+        for (uint32_t i = 1; i <= (l == 2 ? 70u : 14u); i++) {
+            const bool use = i < 8 && chance(30);
+            wr16(lists[l].base + lists[l].stride * i, use);
+            live += use;
+        }
+        wr16(lists[l].count, live);
+    }
+    wr16(0x470ff4, (uint16_t)(2 + below(8)));                   /* the shots' speeds */
+    wr16(0x470ff6, (uint16_t)(rd16(0x470ff4) + below(8)));
+    wr32(0x4b104c, below(0x400));
+    wr32(0x46ffa0, rnd());
+}
+/* A count-down: the word before it is what it starts again from. */
+static void countdown(uint32_t at) { wr16(at - 2, (uint16_t)(1 + below(60))); wr16(at, (uint16_t)below(chance(60) ? 3 : 20)); }
+/* A course of 48 records of `size` bytes in scratch memory, the last six its
+ * end (a step is up to five); its offset. */
+#define COURSES 4
+static uint32_t course(uint32_t k, uint32_t size)
+{
+    const uint32_t at = SCRATCH + 0x2000 + 0x1000 * k;
+    for (uint32_t i = 0; i < 48; i++) {
+        const uint32_t r = at + size * i;
+        wr32(r, i >= 42 || (i && chance(5)) ? 0x80000000u : below(0x2000000) - 0x1000000);
+        wr32(r + 4, below(0x2000000) - 0x1000000);              /* (x, up, and away) */
+        wr32(r + 8, 0x3000000 + below(0x3000000));
+        for (uint32_t o = 12; o < 18; o += 2) wr16(r + o, (uint16_t)(8 * below(0x168)));
+        if (size == 0x16) {                                     /* boss 4: angle 3, behind, mode */
+            wr16(r + 18, (uint16_t)(8 * below(0x168)));
+            wr8(r + 20, (uint8_t)chance(40));
+            wr8(r + 21, (uint8_t)below(4));
+        } else {                                                /* boss 5: the arms, behind, mode */
+            for (uint32_t o = 18; o < 22; o++) wr8(r + o, (uint8_t)(chance(50) ? 0 : below(0x20) - 0x10));
+            wr8(r + 22, (uint8_t)chance(30));
+            wr8(r + 23, (uint8_t)below(4));
+        }
+    }
+    return at - rd32(G_ARENA_BASE);
+}
+/* Health for a stage 0 .. 13. */
+static void staged_health(uint32_t at, bool wide)
+{
+    const uint32_t divisor = 1 + below(0x600), health = chance(5) ? 1 : divisor * below(14) + 1 + below(divisor);
+    if (wide) { wr32(at + 4, divisor); wr32(at, health); }
+    else { wr16(at + 2, (uint16_t)divisor); wr16(at, (uint16_t)health); }
+}
+static uint32_t boss_age(void) { return chance(40) ? below(0x2000) : chance(50) ? 0x20ce + below(3) : 0x20d0 + 8 * below(4) - below(2); }
+static void at_boss4(void)
+{
+    staged_health(0x498904, false);
+    wr32(0x498908, boss_age());
+    wr32(0x49890c, 1u << (16 + below(6)));
+    uint32_t courses[COURSES];
+    for (uint32_t i = 0; i < COURSES; i++) courses[i] = course(i, 0x16);
+    for (uint32_t i = 0; i < 16; i++) wr32(0x498938 + 4 * i, courses[i % COURSES]);
+    wr32(0x498910, courses[below(COURSES)]);
+    wr32(0x498914, 0x16 * below(6));
+    wr16(0x49891a, (uint16_t)(1 + below(8))); wr16(0x49891c, (uint16_t)below(5));
+    for (uint32_t i = 0; i < 9; i++) {
+        const uint32_t e = 0x4989e4 + 0x40 * i;
+        wr32(0x498978 + 4 * i, 0x16 * below(4));
+        wr32(e, 0x16 * below(43));
+        wr32(e + 4, below(0x280)); wr32(e + 8, below(0x180)); wr32(e + 0xc, 8 * below(0x168));
+        wr16(e + 0x10, (uint16_t)chance(40));
+        wr16(e + 0x28, (uint16_t)(chance(70) ? 0 : 1 + below(3)));
+        wr32(e + 0x2a, SCRATCH + 0x1000);
+        wr32(e + 0x2e, chance(50) ? 0 : 4 * below(8));
+        wr32(0x4989c0 + 4 * i, e);                              /* (the draw's order, from the step) */
+    }
+    for (uint32_t i = 0; i < 8; i++) wr32(SCRATCH + 0x1000 + 4 * i, 4 * below(3));
+    wr16(0x49e1d0, (uint16_t)below(4));
+    static const uint32_t words[] = {0x49e1d2, 0x49e1d8, 0x49e1de, 0x49e1e4, 0x49e1ec};
+    for (unsigned i = 0; i < 5; i++) wr16(words[i], (uint16_t)below(0x140));
+    static const uint32_t counts[] = {0x49e1d6, 0x49e1dc, 0x49e1e2, 0x49e1e8, 0x49e1f0};
+    for (unsigned i = 0; i < 5; i++) countdown(counts[i]);
+    wr16(0x49e1ea, (uint16_t)below(0x2d0));
+}
+static void at_boss5(void)
+{
+    staged_health(0x49e250, false);
+    wr32(0x49e254, boss_age());
+    wr32(0x49e258, 1u << (16 + below(6)));
+    uint32_t courses[COURSES];
+    for (uint32_t i = 0; i < COURSES; i++) courses[i] = course(i, 0x18);
+    for (uint32_t i = 0; i < 16; i++) wr32(0x49e2ec + 4 * i, courses[i % COURSES]);
+    wr32(0x49e25c, courses[below(COURSES)]);
+    wr32(0x49e260, 0x18 * below(48));
+    wr16(0x49e26a, (uint16_t)chance(40));
+    wr16(0x49e26c, (uint16_t)below(4));
+    wr16(0x49e266, (uint16_t)(1 + below(8))); wr16(0x49e268, (uint16_t)below(5));
+    wr32(0x49e270, below(0x280)); wr32(0x49e274, below(0x180));
+    wr32(0x49e278, chance(50) ? 0 : 4 * below(4));
+    wr32(0x49e28c, chance(50) ? 0 : 0xffffffffu);
+    for (uint32_t a = 0x49e29c; a < 0x49e2d8; a += 4) {
+        wr16(a, (uint16_t)(8 * below(0x168)));
+        wr16(a + 2, (uint16_t)(chance(50) ? 0 : below(0x20) - 0x10));
+    }
+    wr32(0x49e290, below(0x2000000) - 0x1000000); wr32(0x49e294, below(0x2000000) - 0x1000000);
+    wr32(0x49e298, 0x3000000 + below(0x3000000));
+    static const uint32_t words[] = {0x49e2d8, 0x49e2e0, 0x49e2e6};
+    for (unsigned i = 0; i < 3; i++) wr16(words[i], (uint16_t)below(0x140));
+    static const uint32_t counts[] = {0x49e2dc, 0x49e2e4, 0x49e2ea};
+    for (unsigned i = 0; i < 3; i++) countdown(counts[i]);
+    wr16(0x49e2de, (uint16_t)(4 * below(0x2d0)));
+}
+static void in_boss4(void) { boss_world(); at_boss4(); }
+static void in_boss5(void) { boss_world(); at_boss5(); }
+static void in_boss45(void)
+{
+    boss_world();
+    wr16(0x498904, 0); wr16(0x49e250, 0);
+    if (chance(50)) at_boss4(); else at_boss5();
+}
+
+/* A volley near one of its steps. */
+static void volley_at(uint32_t v, uint32_t at)
+{
+    const uint16_t from = (uint16_t)(2 + below(20));
+    wr16(v, (uint16_t)chance(60));
+    wr16(v + 2, from);
+    wr16(v + 4, (uint16_t)(chance(60) ? 1 + below(from) : from + below(4)));
+    wr16(v + 6, (uint16_t)below(5));
+    wr16(v + at, (uint16_t)(1 + below(5)));
+    wr16(v + at + 2, (uint16_t)(1 + below(3)));
+    wr16(v + at + 4, (uint16_t)(1 + below(3)));
+}
+static void pixel_at(uint32_t offset, uint8_t colour)
+{
+    const uint32_t at = rd32(G_ARENA_BASE) + offset;
+    wr16(at, 0); wr16(at + 2, 1); wr8(at + 4, colour); wr16(at + 5, 0xffff);
+}
+/* A turret's record, or the dome's 4 bytes further. */
+static void turning_gun(uint32_t e, uint32_t turns)
+{
+    const uint16_t at = (uint16_t)(chance(40) && turns == 0x78 ? (chance(50) ? 5 : 0x37) : below(turns));
+    wr16(e + 8, (uint16_t)below(0x280));
+    wr16(e + 0xa, (uint16_t)(30 * (0x20 + below(0x140))));
+    wr16(e + 0xc, at);
+    wr16(e + 0xe, chance(70) ? at : (uint16_t)below(turns));
+    wr16(e + 0x10, (uint16_t)(chance(50) ? 1 : -1));
+    wr32(e + 0x18, chance(50) ? 0 : 4 * below(8));
+    wr32(e + 0x1c, SCRATCH + 0x1000);
+    countdown(e + 0x22);
+    volley_at(e + 0x24, 0xa);
+    wr16(e + 0x2c, (uint16_t)below(12));
+}
+static void in_final_boss(void)
+{
+    boss_world();
+    for (uint32_t i = 0; i < 8; i++) wr32(SCRATCH + 0x1000 + 4 * i, 8 * below(2));
+    wr16(0x4b1f98, (uint16_t)below(0x40));
+    static const uint32_t pictures[] = {0x522e49, 0x50ed55, 0x58abbc}, tables[] = {0x4a95f8, 0x4a95ec, 0x4a99e4};
+    for (uint32_t i = 0; i < 3; i++)
+        for (uint32_t s = 0; s < 2; s++) pixel_at(pictures[i] + rd32(tables[i] + 8 * s), (uint8_t)(1 + 2 * i + s));
+    static const uint32_t parts[] = {0x528d66, 0x528f37, 0x527510, 0x528486, 0x526f05, 0x527eff};
+    for (uint32_t i = 0; i < 6; i++) pixel_at(parts[i], (uint8_t)(10 + i));
+    for (uint32_t i = 0; i <= 0x48; i++) pixel_at(0x529175 + rd32(0x4a9650 + 4 * i), (uint8_t)(20 + i));
+    for (uint32_t i = 0; i <= 0x78; i++) pixel_at(0x5403f9 + rd32(0x4a97ac + 4 * i), (uint8_t)(100 + i));
+
+    for (uint32_t i = 0; i < 2; i++) {                          /* the outer part and the core */
+        const uint32_t e = i ? 0x4a9990 : 0x4a95b4, lost = i ? 0x4a99a8 : 0x4a95dc, flash = i ? 0x4a99b0 : 0x4a95e4;
+        staged_health(e, true);
+        if (chance(40)) wr32(e, 0);
+        wr16(e + 0xc, (uint16_t)(below(0x180) - 0x80));
+        wr16(e + 0xe, (uint16_t)(chance(10) ? (i ? 0x47f4 : 0x549c) - below(0x40) : 30 * (0xa0 + below(0x100)) + below(30)));
+        wr32(lost, below(0x3e9));
+        wr32(lost + 4, below(6));
+        wr32(flash, chance(50) ? 0 : 4 * below(8));
+        wr32(flash + 4, SCRATCH + 0x1000);
+    }
+    const bool opens = chance(50);
+    wr32(0x4a95c4, opens ? 0x20 + below(5) : below(0x25));
+    wr32(0x4a95c8, 1 + below(4));
+    wr32(0x4a95cc, chance(70) ? 1 : 0xffffffffu);
+    wr32(0x4a95d0, below(4));
+    static const struct { uint32_t v, at; } volleys[] = {
+        {0x4a9604, 8}, {0x4a9616, 8}, {0x4a9628, 8}, {0x4a963a, 8}, {0x4a99f4, 8}, {0x4a9a0a, 8}, {0x4a9a20, 8},
+        {0x4a9a34, 0xc}, {0x4a9a4c, 8}, {0x4a9a60, 8},
+    };
+    const unsigned quiet = below(8);
+    for (unsigned i = 0; i < 10; i++) {
+        volley_at(volleys[i].v, volleys[i].at);
+        if (i >= 4) {
+            if (quiet < 6 && i - 4 != quiet) wr16(volleys[i].v, 0);   /* one at a time, as they take turns */
+            if (quiet == 6) wr16(volleys[i].v, 0);
+            countdown(volleys[i].v - 2);
+        }
+    }
+    static const uint32_t fan[] = {0x4a9624, 0x4a9626, 0x4a9636, 0x4a9638, 0x4a9648, 0x4a964a};
+    for (unsigned i = 0; i < 6; i++) wr16(fan[i], (uint16_t)below(0x2d0));
+    static const uint32_t ring[] = {0x4a9612, 0x4a9614, 0x4a9a02, 0x4a9a04, 0x4a9a18, 0x4a9a1a, 0x4a9a2e, 0x4a9a46};
+    for (unsigned i = 0; i < 8; i++) wr16(ring[i], (uint16_t)(4 * below(0x2d0)));
+    wr16(0x4a9a3e, (uint16_t)(4 + below(8)));
+    wr16(0x4a9a3c, (uint16_t)(rd16(0x4a9a3e) - below(3)));
+
+    uint16_t live = 0;
+    for (uint32_t i = 0; i < 4; i++) {
+        const uint32_t e = 0x52d148 + 0x34 * i;
+        turning_gun(e, 0x48);
+        const bool on = chance(60);
+        live += on;
+        wr32(e + 4, on);
+        wr32(e, chance(80) ? below(0xbb * 10) : 0);
+        if (chance(10)) wr16(e + 0xa, (uint16_t)(0x3750 - below(0x40)));
+    }
+    wr16(0x4a964c, live);
+    turning_gun(0x4a9778, 0x78);
+    staged_health(0x4a9774, true);
+    if (chance(20)) wr32(0x4a9774, 0);
+    wr32(0x4a977c, chance(70));
+    if (chance(10)) wr16(0x4a9782, (uint16_t)(0x3f84 - below(0x40)));
+
+    live = 0;                                                   /* the script's objects 4 */
+    const uint32_t sprites = enemy_sprites(SCRATCH, 8);
+    for (uint32_t i = 0; i < 4; i++) {
+        const uint32_t e = 0x52d0c8 + 0x20 * i, list = SCRATCH + 0x100;
+        const bool on = chance(50);
+        live += on;
+        wr16(e, on);
+        wr16(e + 2, (uint16_t)below(0x280));
+        wr16(e + 4, (uint16_t)(chance(10) ? 0x2ee0 - below(0x40) : below(0x2e00)));
+        wr32(e + 6, chance(70) ? 0 : 1 + below(3));
+        wr32(e + 0xa, 4 * below(6));
+        wr32(e + 0xe, 4 * below(3));
+        wr32(e + 0x12, list);
+        wr32(e + 0x16, sprites);
+        wr16(e + 0x1a, (uint16_t)(1 + below(40))); wr16(e + 0x1c, (uint16_t)(1 + below(40)));
+        wr16(e + 0x1e, (uint16_t)(chance(50) ? 0 : 8 + 4 * below(2)));
+        for (uint32_t k = 0; k < 6; k++) wr32(list + 4 * k, k > 2 && (k == 5 || chance(30)) ? 0xffffffffu : 8 * below(8));
+    }
+    wr16(0x4a9528, live);
+}
 
 typedef struct {
     const char *name;
@@ -2309,6 +2555,10 @@ static const target k_targets[] = {
     {"Enemy8_Step", f_4259eb, in_enemy8, 25},
     {"Enemy9_Step", f_42622b, in_enemy9, 25},
     {"Class10_Step", f_4264e0, in_class10, 50},
+    {"Boss4_Step", f_42f457, in_boss4, 50},
+    {"Boss5_Step", f_42fd83, in_boss5, 25},
+    {"Boss45_Draw", f_4267c3, in_boss45, 100},
+    {"FinalBoss_Step", f_43060a, in_final_boss, 100},
     {"Player_Move", f_4162a4, in_player_move, 50},
     {"Player_ShipState", f_414884, in_ship_state, 50},
     {"Player_DrawShips", f_4174fd, in_draw_ships, 25},
