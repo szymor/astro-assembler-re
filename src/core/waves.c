@@ -534,7 +534,7 @@ static uint32_t spawn_enemy5(uint32_t s)
 }
 
 /* Kind 0x10, a big enemy (0x41fe56): its ten parts' health from the script,
- * its sprite map (+b0) blank, its first path by Obj_PickPath_q. */
+ * its sprite map (+b0) blank, its first path. */
 static uint32_t spawn_big_enemy(uint32_t s)
 {
     count_up(0x497908u, 1);
@@ -558,9 +558,7 @@ static uint32_t spawn_big_enemy(uint32_t s)
     wr16(e + 0x1a, 0);
     wr16(e + 0x1c, rd16(s + 6));
     wr16(0x49790au, rd16(0x49790au) | rd16(s + 8));
-    WR_REG(R_EBP, 4, e);
-    core_call(f_427312, 0x41ff1fu);
-    wr32(e + 0x16, ESI);
+    wr32(e + 0x16, big_enemy_path(e));
     return s + 0xa;
 }
 

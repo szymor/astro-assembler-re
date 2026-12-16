@@ -143,3 +143,7 @@ static inline uint32_t wrap_index(uint32_t a)
 /* The scan of the players' shots (0x435cd4, collide.c) for the level script's
  * boxed object m with the box l..r, t..b; true when those objects are gone. */
 bool shots_against_mover(uint32_t m, uint16_t l, uint16_t t, uint16_t r, uint16_t b);
+
+/* 0x427312 (bigenemy.c): the next path of the big enemy at e, picked at random:
+ * its start and first point into the record; returns the place in the path. */
+uint32_t big_enemy_path(uint32_t e);

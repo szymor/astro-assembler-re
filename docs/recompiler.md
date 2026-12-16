@@ -384,7 +384,6 @@ those inside the checks of other replaced functions):
 | `0x42aab2` | `Math_VectorAngle` | `math.c` | 61 933 calls; the x87 square root through `x87_isqrt` |
 | `0x4438bc` | `Core_SortDescending` | `math.c` | quicksort; registers pass through `cpu` around the recursive calls. Its callers `0x424c0d` and `0x42f64e`; `Render_DrawFaces` sorts with a plain-C copy (`faces.c`), which returns the registers the recursion leaves, as the original goes on with them |
 | `0x4431db`, `0x44334b` | `Math_RotateVertices`, `Math_RotateVerticesScaled` | `math.c` | 165 637 and 71 443 calls in the full-game recording (they patch the rotation matrix into their own IMUL immediates) |
-| `0x427312`, `0x4273e3` | `Obj_PickPath_q`, `Obj_NextPathPoint_q` | `level.c` | 4 and 253 calls (they fall into each other) |
 | `0x442f91` | `Math_AngleToTable` | `texture.c` | 202 calls in the full-game recording (outside the texture mapper, which now converts the angle in plain C) and 4 000 fuzz calls |
 
 ### Stage C modules
@@ -424,6 +423,7 @@ the callee returns anywhere else.
 | `0x4264e0` | `Class10_Step` | `enemies.c` | the class 10 ships: the course, the gun (bullets, or a fan of hazards through the generated `0x41bc3e`), the sprite | recordings; fuzz inputs: every line |
 | `0x42f457`, `0x42fd83`, `0x4267c3` | `Boss4_Step`, `Boss5_Step`, `Boss45_Draw` | `boss45.c` | the bosses of levels 4 and 5: health stages and the fire delays they set, the recorded courses, the models (sorted segments; a body with four turning arms), what is drawn before and after the other enemies, eight guns | recordings; fuzz inputs on short courses: every line |
 | `0x43060a` | `FinalBoss_Step` | `finalboss.c` | the final boss: the outer part that opens and shuts with four attacks, the turrets and the dome, the core with six attacks, its smoke; one timing routine for all twelve attacks; and the script's objects 4 | recordings; fuzz inputs: every line. Of 39 planted bugs (with the bosses above) three are not caught, and reading the code shows why they have no effect: the guns' range divisors are constants, so the quotient's high word is always 0; of the level 5 boss's arms only two ever count as turning, so the order they are checked in is the same; and `Core_SpawnShot` wraps a fan's angle itself |
+| `0x4267ce` | `BigEnemies_Step` | `bigenemy.c` | the big enemies (the boss of level 1, two in level 4): the head on random paths or after the player, the trail its ten parts are drawn along, the rays and two guns, the next script when they are gone | recordings; fuzz inputs: every line. Of 51 planted bugs two are not caught and have no effect: a fire delay of 200 set to 200, and a lower limit the range divisor (a constant) never lets the count reach |
 
 ## Known gaps / next steps
 

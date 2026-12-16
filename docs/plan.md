@@ -94,10 +94,10 @@ Three stages; the first two are done, the third is the way to plain C.
 
 ### Stage C tasks
 
-Where it stands (2026-12-16, default build): 265 functions hand-written (109
-game-state entries, 154 register-exact, 2 unchecked), 519 unreachable or
-superseded ones stubbed (`re/unreachable.tsv`), 331 generated functions still
-linked (~0.64 MB of compiled code).
+Where it stands (2026-12-16, default build): 264 functions hand-written (110
+game-state entries, 152 register-exact, 2 unchecked), 525 unreachable or
+superseded ones stubbed (`re/unreachable.tsv`), 326 generated functions still
+linked (~0.61 MB of compiled code).
 
 Order from here:
 
@@ -361,8 +361,8 @@ Order from here:
     - [x] The final boss (`finalboss.c`, `FinalBoss_Step` `0x43060a`): the
           outer part, the turrets and the dome (one routine set), the core
           and its six attacks; with them the script's objects 4 (`0x423e4e`)
-    - [ ] Big enemies (`0x4267ce`, about 800 instructions): the boss of
-          level 1, and two in level 4
+    - [x] The big enemies (`bigenemy.c`, `BigEnemies_Step` `0x4267ce`): the
+          boss of level 1, and two in level 4
     - [ ] Levels 2 and 3 (`0x4274f3`, `0x42bee4` and their drawing
           `0x4267b8`, about 6 100 instructions)
   - [ ] Capsules, ship parts, items and other pickups

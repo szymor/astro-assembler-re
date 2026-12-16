@@ -557,3 +557,10 @@
 4477c9	Sound_Play14	superseded by sound.c (its callers are plain C)
 4478e9	Sound_Play4D	superseded by sound.c (its callers are plain C)
 447b88	Sound_Play31	superseded by sound.c (its callers are plain C)
+#   The big enemies (src/core/bigenemy.c).
+427306	BigEnemy_PathStep	superseded by bigenemy.c
+427312	Obj_PickPath_q	superseded by bigenemy.c
+4273e3	Obj_NextPathPoint_q	superseded by bigenemy.c
+427400	BigEnemy_FollowPlayer	superseded by bigenemy.c
+427443	BigEnemy_TurnTo	superseded by bigenemy.c
+44793d	Sound_Play33	superseded by sound.c (its callers are plain C)

@@ -2344,6 +2344,96 @@ static void in_boss45(void)
     if (chance(50)) at_boss4(); else at_boss5();
 }
 
+/* The big enemies (bigenemy.c): none, one or two, on short paths in scratch
+ * memory or after a player. */
+static uint32_t big_path(uint32_t at)                           /* one to five points, the end */
+{
+    const uint32_t n = 1 + below(5);
+    for (uint32_t i = 0; i < n; i++) {
+        wr16(at + 4 * i, (uint16_t)(1 + below(chance(50) ? 3 : 20)));
+        wr16(at + 4 * i + 2, (uint16_t)(4 * (int)below(9) - 16));
+    }
+    wr16(at + 4 * n, 0xffff);
+    return at + 4 * below(n + 1);
+}
+static void in_big_enemies(void)
+{
+    boss_world();
+    static const uint16_t edge_x[2] = {0x57, 0x1e8}, edge_y[2] = {0x54, 0x108};   /* where a path is too near */
+    for (uint32_t p = 0; p < 2; p++) {
+        if (chance(40)) wr16(p ? 0x4702bc : P1_X, (uint16_t)(edge_x[below(2)] + below(2)));
+        if (chance(40)) wr16(p ? 0x4702be : P1_Y, (uint16_t)(edge_y[below(2)] + below(2)));
+    }
+    const uint32_t arena = rd32(G_ARENA_BASE), paths = SCRATCH + 0x1800, lists = SCRATCH + 0x1000;
+    for (uint32_t i = 0; i < 0x4000; i++) wr8(SCRATCH2 + i, chance(25) ? 0 : (uint8_t)rnd());
+    for (uint32_t i = 0; i < 9; i++) {                          /* every other starts where no player is near */
+        const uint32_t path = paths + 0x40 * i;
+        wr32(0x497938 + 4 * i, path - arena);
+        if (i == 8) { big_path(path); break; }
+        wr32(path, (i & 1 ? below(0x400) - 0xc0 : below(0x280)) << 15);
+        wr32(path + 4, (chance(20) ? 0x18f + below(3) : i & 1 ? below(0x300) - 0xc0 : below(0x190)) << 15);
+        wr16(path + 8, (uint16_t)(4 * below(0x2d0)));
+        big_path(path + 10);
+    }
+    for (uint32_t i = 0; i < 0x40; i++) wr32(lists + 4 * i, 0x10 * below(0x40) + (i < 0x20 ? SCRATCH2 - arena : 0));
+    wr16(0x49790c, (uint16_t)below(8));
+    wr32(0x497910, 1u << (16 + below(6)));
+    wr16(0x497914, (uint16_t)(4 * below(4)));
+    wr16(0x49790a, (uint16_t)below(5));
+    wr32(0x4c1d98, 1 + below(6));
+    wr32(0x556abc, below(3));
+    wr32(0x4b1f64, rd32(rd32(0x4c1da4 + 4 * (rd32(0x4c1d98) - 1)) + 4 * (3 * (1 + below(2)) + rd32(0x556abc))));
+
+    uint16_t live = 0;
+    for (uint32_t i = 1; i <= 3; i++) {
+        const uint32_t e = 0x52b2bc + 0x5a4 * i;
+        wr16(e, 0);
+        wr16(e + 0x59c, (uint16_t)(chance(20) ? 0x31 + below(3) : below(0x200)));
+        wr16(e + 0x59e, (uint16_t)below(chance(60) ? 14 : 0x200));
+        wr16(e + 0x5a0, (uint16_t)(chance(20) ? 0x63 + below(3) : below(0x400)));
+        wr16(e + 0x5a2, (uint16_t)below(chance(60) ? 12 : 0x200));
+        if (i == 3 || !chance(60)) continue;                    /* (the table holds two) */
+        live++;
+        wr16(e + 2, (uint16_t)(1 + below(0x400)));
+        wr16(e, (uint16_t)(chance(5) ? 1 : rd16(e + 2) * below(9) + 1 + below(rd16(e + 2))));
+        wr16(e + 4, (uint16_t)(chance(50) ? 0 : below(chance(50) ? 8 : 0x200)));
+        wr16(e + 6, (uint16_t)below(chance(50) ? 8 : 0x200));
+        wr32(e + 8, (below(0x300) - 0x40) << 15 | below(0x8000));
+        wr32(e + 0xc, (below(0x200) - 0x40) << 15 | below(0x8000));
+        wr16(e + 0x10, (uint16_t)(4 * below(0x2d0)));
+        wr16(e + 0x12, (uint16_t)(4 * (int)below(9) - 16));
+        wr16(e + 0x14, (uint16_t)(1 + below(8)));
+        wr32(e + 0x16, big_path(SCRATCH + 0x1b00 + 0x40 * i));
+        wr16(e + 0x1a, (uint16_t)(chance(40) ? below(3) : chance(30) ? -(int)(0x62 + below(4)) : below(0x40)));
+        wr16(e + 0x46, (uint16_t)(1 + below(8)));
+        static const uint8_t frames[4] = {0x1e, 0x2a, 0x32, 0x3a}, pictures[5] = {0x22, 0x26, 0x2e, 0x36, 0x3e};
+        for (uint32_t k = 0; k < 4; k++) {
+            wr16(e + frames[k], (uint16_t)(4 * below(8)));
+            wr16(e + frames[k] + 2, 0x20);
+        }
+        for (uint32_t k = 0; k < 5; k++) wr32(e + pictures[k], lists + 0x74);     /* (three states, then the frames) */
+        for (uint32_t k = 0; k < 10; k++) {
+            const uint32_t r = e + 0x48 + 0xa * k;
+            const bool all = chance(50);
+            wr16(r, (uint16_t)(1 + below(6)));
+            wr16(r + 2, (uint16_t)below(3));
+            wr32(r + 4, all ? 0x497aa8 : 0x497ab0);
+            wr16(r + 8, (uint16_t)(2 * below(all ? 4 : 5)));
+        }
+        wr32(e + 0x42, SCRATCH + 0x1f00 + 0x20 * i);
+        for (uint32_t k = 0; k < 10; k++) wr16(SCRATCH + 0x1f00 + 0x20 * i + 2 * k, (uint16_t)(6 * below(0xd2)));
+        for (uint32_t t = e + 0xb0; t < e + 0x59c; t += 6) {
+            wr16(t, (uint16_t)(chance(95) ? below(0x160) - 0x10 : 0x200));
+            wr16(t + 2, (uint16_t)(chance(95) ? below(0xd8) - 0x10 : 0x200));
+            wr16(t + 4, (uint16_t)(4 * below(0x2d0)));
+        }
+        wr16(e + 0xac, (uint16_t)below(4));
+        wr16(e + 0xae, (uint16_t)(chance(40) ? 0x20 * below(0x40) : below(0x800)));
+        wr16(e + 0x1c, (uint16_t)(chance(50) ? rd16(e + 0xae) - 8 * below(4) + 1 : below(0x800)));
+    }
+    wr16(0x497908, live);
+}
+
 /* A volley near one of its steps. */
 static void volley_at(uint32_t v, uint32_t at)
 {
@@ -2558,6 +2648,7 @@ static const target k_targets[] = {
     {"Boss4_Step", f_42f457, in_boss4, 50},
     {"Boss5_Step", f_42fd83, in_boss5, 25},
     {"Boss45_Draw", f_4267c3, in_boss45, 100},
+    {"BigEnemies_Step", f_4267ce, in_big_enemies, 100},
     {"FinalBoss_Step", f_43060a, in_final_boss, 100},
     {"Player_Move", f_4162a4, in_player_move, 50},
     {"Player_ShipState", f_414884, in_ship_state, 50},
