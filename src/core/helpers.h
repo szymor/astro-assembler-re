@@ -99,6 +99,8 @@ void start_object28(uint32_t a2, uint32_t a6, uint16_t w16, uint16_t w18, uint32
 void sound(uint32_t helper, uint32_t arg);
 /* The same for a helper that takes both a pan and a volume. */
 void sound_panned(uint32_t helper, uint32_t pan, uint32_t volume);
+/* 0x44763b: the sounds of `list` one after the other (an entry of ten). */
+void sound_sequence(uint32_t pan, uint32_t volume, uint32_t list);
 /* Sound_PlayFromList (0x44705b) on the list the caller set up (0x5188ec..). */
 void sound_play_list(void);
 /* 0x4470f4: the shell's Sound_Stop for sound `id` (as the caller's store

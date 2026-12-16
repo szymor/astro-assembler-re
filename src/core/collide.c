@@ -13,8 +13,7 @@
  * whether the targets are gone. Here that is one routine on two tables
  * (k_weapons, k_targets).
  *
- * The targets' hit routines (and the deaths they lead to) are still
- * register-level: they get the registers the original hands them.
+ * What a hit does to a target, and how it dies, is in deaths.c and bosses.c.
  *
  * An oddity of the original kept here: the scan calls its handler through
  * 0x46ffb0, which is also the shell callback's variable, and every sound sets
@@ -22,6 +21,7 @@
  * to hit the same target calls the sound routine instead of the handler.
  */
 #include "core.h"
+#include "deaths.h"
 
 #define G_LIST_LEFT     0x46ff3cu   /* word: shots of the list still to test */
 #define G_PART_X        0x46ff42u   /* words: the big enemy's part being tested, */
@@ -98,7 +98,7 @@ static bool overlaps(box s)
 /* ---- the targets ------------------------------------------------------------------------ */
 
 /* What else a hit does to a boss: it wears its stagger counter down, and the
- * hit routine gets the values of the shake (ECX, EBX, EDX) for when it runs out. */
+ * hit routine gets the values of the shake for when it runs out. */
 typedef enum { SHAKE_NONE, SHAKE_HEAD, SHAKE_ARM } shake;
 
 #define ALWAYS 0xffu
@@ -107,7 +107,7 @@ typedef struct {
     uint32_t handlers;          /* the original's pointer table: which weapons can hit it */
     uint32_t count;             /* how many are left (0: the record's own health) */
     bool count32;
-    rt_func hit;                /* its hit routine */
+    hit_func hit;               /* its hit routine (deaths.h) */
     uint32_t tables;            /* damage by shot strength: MISSILE 5 words, BEAM 2, BLAST 4, BLAST_EDGE 4 */
     uint8_t damage[WEAPONS];    /* the other weapons' */
     uint8_t layer;              /* of its sparks (below) */
@@ -115,61 +115,61 @@ typedef struct {
     uint16_t no_spark;          /* weapons (bits) that make none */
     uint8_t blast_layer, blast_wear;    /* what a hit takes from a blast (0: nothing) */
     bool boss;                  /* a blast wears down before its hit, not after */
-    bool no_score;
+    bool no_score;              /* a hit leaves the score it counts for alone */
     shake shake;
     uint32_t shake_at;          /* the stagger counter (SHAKE_ARM: in the record) */
-    uint32_t shake_tables;      /* a blast's shake by strength: EBX and EDX, 4 words each */
+    uint32_t shake_tables;      /* a blast's shake by strength: how hard and how long, 4 words each */
 } target;
 
 #define NO_SPARKS 0x7f
 
 static const target
-    k_pickup   = {.handlers = 0x47091c, .count = 0x471006, .hit = f_437774, .no_spark = NO_SPARKS},
-    k_object1  = {.handlers = 0x470948, .count = 0x4711b6, .hit = f_4379a8, .no_spark = NO_SPARKS, .blast_layer = 2, .blast_wear = 8},
-    k_object2  = {.handlers = 0x470974, .count = 0x496334, .hit = f_437c3a, .no_spark = NO_SPARKS, .blast_layer = 2, .blast_wear = 10},
-    k_object3  = {.handlers = 0x4709a0, .count = 0x496650, .hit = f_437ea0, .no_spark = NO_SPARKS, .blast_layer = 2, .blast_wear = 8},
-    k_object4  = {.handlers = 0x4709cc, .count = 0x4967fc, .hit = f_4384b7, .no_spark = NO_SPARKS, .blast_layer = 2, .blast_wear = 8},
-    k_armoured = {.handlers = 0x470ad4, .count = 0x496eb8, .hit = f_43a6b9, .tables = 0x470e56, .damage = {2, 0, 7, 3, 6, 4, 8, 0, 0, 0, 10},
+    k_pickup   = {.handlers = 0x47091c, .count = 0x471006, .hit = pickup_hit, .no_spark = NO_SPARKS},
+    k_object1  = {.handlers = 0x470948, .count = 0x4711b6, .hit = object1_hit, .no_spark = NO_SPARKS, .blast_layer = 2, .blast_wear = 8},
+    k_object2  = {.handlers = 0x470974, .count = 0x496334, .hit = object2_hit, .no_spark = NO_SPARKS, .blast_layer = 2, .blast_wear = 10},
+    k_object3  = {.handlers = 0x4709a0, .count = 0x496650, .hit = object3_hit, .no_spark = NO_SPARKS, .blast_layer = 2, .blast_wear = 8},
+    k_object4  = {.handlers = 0x4709cc, .count = 0x4967fc, .hit = object4_hit, .no_spark = NO_SPARKS, .blast_layer = 2, .blast_wear = 8},
+    k_armoured = {.handlers = 0x470ad4, .count = 0x496eb8, .hit = armoured_hit, .tables = 0x470e56, .damage = {2, 0, 7, 3, 6, 4, 8, 0, 0, 0, 10},
                   .alive = 0x1a, .blast_wear = 10},
-    k_enemy1   = {.handlers = 0x4709f8, .count = 0x4711e8, .hit = f_438c23, .tables = 0x470dc0, .damage = {4, 0, 10, 3, 6, 5, 8, 0, 0, 0, 3},
+    k_enemy1   = {.handlers = 0x4709f8, .count = 0x4711e8, .hit = enemy1_hit, .tables = 0x470dc0, .damage = {4, 0, 10, 3, 6, 5, 8, 0, 0, 0, 3},
                   .layer = 1, .blast_layer = 1, .blast_wear = 6},
-    k_enemy2   = {.handlers = 0x470a24, .count = 0x47125a, .hit = f_439024, .tables = 0x470dde, .damage = {5, 0, 10, 4, 8, 7, 10, 0, 0, 0, 5},
+    k_enemy2   = {.handlers = 0x470a24, .count = 0x47125a, .hit = enemy2_hit, .tables = 0x470dde, .damage = {5, 0, 10, 4, 8, 7, 10, 0, 0, 0, 5},
                   .blast_wear = 6},
-    k_enemy3   = {.handlers = 0x470a50, .count = 0x479608, .hit = f_439421, .tables = 0x470dfc, .damage = {5, 0, 15, 4, 10, 8, 20, 0, 0, 0, 3},
+    k_enemy3   = {.handlers = 0x470a50, .count = 0x479608, .hit = enemy3_hit, .tables = 0x470dfc, .damage = {5, 0, 15, 4, 10, 8, 20, 0, 0, 0, 3},
                   .blast_wear = 6},
-    k_enemy4   = {.handlers = 0x470a7c, .count = 0x494010, .hit = f_439bb9, .tables = 0x470e1a, .damage = {4, 0, 10, 4, 6, 6, 12, 0, 0, 0, 3},
+    k_enemy4   = {.handlers = 0x470a7c, .count = 0x494010, .hit = enemy4_hit, .tables = 0x470e1a, .damage = {4, 0, 10, 4, 6, 6, 12, 0, 0, 0, 3},
                   .layer = 1, .no_spark = 1 << BOMB | 1 << HEAVY, .blast_layer = 1, .blast_wear = 6},
-    k_enemy5   = {.handlers = 0x470aa8, .count = 0x494560, .hit = f_439ffe, .tables = 0x470e38, .damage = {4, 0, 12, 4, 8, 5, 12, 0, 0, 0, 3},
+    k_enemy5   = {.handlers = 0x470aa8, .count = 0x494560, .hit = enemy5_hit, .tables = 0x470e38, .damage = {4, 0, 12, 4, 8, 5, 12, 0, 0, 0, 3},
                   .layer = 1, .blast_layer = 1, .blast_wear = 8},
-    k_enemy6   = {.handlers = 0x470b2c, .count = 0x49512c, .hit = f_43ba76, .tables = 0x470e68, .damage = {8, 0, 36, 10, 20, 12, 42, 0, 0, 0, 10},
+    k_enemy6   = {.handlers = 0x470b2c, .count = 0x49512c, .hit = enemy6_hit, .tables = 0x470e68, .damage = {8, 0, 36, 10, 20, 12, 42, 0, 0, 0, 10},
                   .blast_wear = 8},
-    k_enemy7   = {.handlers = 0x470b58, .count = 0x495bb8, .hit = f_43c0b3, .tables = 0x470e86, .damage = {8, 0, 32, 15, 24, 12, 40, 0, 0, 0, 15},
+    k_enemy7   = {.handlers = 0x470b58, .count = 0x495bb8, .hit = enemy7_hit, .tables = 0x470e86, .damage = {8, 0, 32, 15, 24, 12, 40, 0, 0, 0, 15},
                   .blast_wear = 8},
-    k_enemy8   = {.handlers = 0x470b84, .count = 0x495588, .hit = f_43c54c, .tables = 0x470ea4, .damage = {8, 0, 36, 12, 22, 13, 42, 0, 0, 0, 15},
+    k_enemy8   = {.handlers = 0x470b84, .count = 0x495588, .hit = enemy8_hit, .tables = 0x470ea4, .damage = {8, 0, 36, 12, 22, 13, 42, 0, 0, 0, 15},
                   .blast_wear = 8},
-    k_enemy9   = {.handlers = 0x470d3c, .count = 0x495db4, .hit = f_43fa51, .tables = 0x470ec2, .damage = {4, 0, 12, 4, 8, 5, 20, 0, 0, 0, 3},
+    k_enemy9   = {.handlers = 0x470d3c, .count = 0x495db4, .hit = enemy9_hit, .tables = 0x470ec2, .damage = {4, 0, 12, 4, 8, 5, 20, 0, 0, 0, 3},
                   .blast_wear = 10},
-    k_class10  = {.handlers = 0x470d68, .count = 0x496090, .hit = f_43fdf2, .tables = 0x470ee0, .damage = {8, 0, 36, 12, 20, 13, 42, 0, 0, 0, 15},
+    k_class10  = {.handlers = 0x470d68, .count = 0x496090, .hit = class10_hit, .tables = 0x470ee0, .damage = {8, 0, 36, 12, 20, 13, 42, 0, 0, 0, 15},
                   .blast_wear = 8},
-    k_big      = {.handlers = 0x470b00, .count = 0x497908, .hit = f_43aa70, .tables = 0x470efe, .damage = {8, 0, 35, 12, 30, 10, 42, 0, 0, 0, 7},
+    k_big      = {.handlers = 0x470b00, .count = 0x497908, .hit = big_enemy_hit, .tables = 0x470efe, .damage = {8, 0, 35, 12, 30, 10, 42, 0, 0, 0, 7},
                   .blast_wear = 5},
-    k_boss2    = {.handlers = 0x470bb0, .count = 0x497ae0, .hit = f_43ca17, .tables = 0x470f1c, .damage = {8, 0, 30, 14, 25, 7, 35, 0, 0, 0, 4},
+    k_boss2    = {.handlers = 0x470bb0, .count = 0x497ae0, .hit = boss2_hit, .tables = 0x470f1c, .damage = {8, 0, 30, 14, 25, 7, 35, 0, 0, 0, 4},
                   .alive = ALWAYS, .blast_wear = 10, .boss = true, .shake = SHAKE_HEAD, .shake_at = 0x497b38, .shake_tables = 0x470f4a},
-    k_boss2arm = {.handlers = 0x470bdc, .count = 0, .hit = f_43d0dd, .tables = 0x470f1c, .damage = {8, 0, 30, 14, 25, 7, 35, 0, 0, 0, 4},
+    k_boss2arm = {.handlers = 0x470bdc, .count = 0, .hit = boss2_arm_hit, .tables = 0x470f1c, .damage = {8, 0, 30, 14, 25, 7, 35, 0, 0, 0, 4},
                   .alive = ALWAYS, .blast_wear = 10, .boss = true, .shake = SHAKE_ARM, .shake_at = 0x38, .shake_tables = 0x470f3a},
-    k_boss3    = {.handlers = 0x470c08, .count = 0x4983a0, .hit = f_43d536, .tables = 0x470f5a, .damage = {6, 0, 30, 14, 25, 7, 35, 0, 0, 0, 3},
+    k_boss3    = {.handlers = 0x470c08, .count = 0x4983a0, .hit = boss3_hit, .tables = 0x470f5a, .damage = {6, 0, 30, 14, 25, 7, 35, 0, 0, 0, 3},
                   .alive = ALWAYS, .blast_wear = 10, .boss = true, .shake = SHAKE_HEAD, .shake_at = 0x4983dc, .shake_tables = 0x470f88},
-    k_boss4    = {.handlers = 0x470c34, .count = 0x498904, .hit = f_43da54, .tables = 0x470f98, .damage = {8, 0, 30, 14, 25, 7, 35, 0, 0, 0, 4},
+    k_boss4    = {.handlers = 0x470c34, .count = 0x498904, .hit = boss4_hit, .tables = 0x470f98, .damage = {8, 0, 30, 14, 25, 7, 35, 0, 0, 0, 4},
                   .alive = ALWAYS, .blast_wear = 10, .boss = true},
-    k_boss5    = {.handlers = 0x470c60, .count = 0x49e250, .hit = f_43e0fd, .tables = 0x470fb6, .damage = {8, 0, 30, 14, 25, 7, 35, 0, 0, 0, 10},
+    k_boss5    = {.handlers = 0x470c60, .count = 0x49e250, .hit = boss5_hit, .tables = 0x470fb6, .damage = {8, 0, 30, 14, 25, 7, 35, 0, 0, 0, 10},
                   .alive = ALWAYS, .blast_wear = 10, .boss = true},
-    k_final1   = {.handlers = 0x470c8c, .count = 0x4a95b4, .count32 = true, .hit = f_43e6ba, .tables = 0x470fd4,
+    k_final1   = {.handlers = 0x470c8c, .count = 0x4a95b4, .count32 = true, .hit = final_outer_hit, .tables = 0x470fd4,
                   .damage = {8, 0, 30, 14, 25, 7, 35, 0, 0, 0, 10}, .layer = 2, .alive = ALWAYS, .blast_wear = 10, .boss = true},
-    k_dome     = {.handlers = 0x470cb8, .count = 0x4a9774, .count32 = true, .hit = f_43ef55, .layer = 2, .alive = ALWAYS,
+    k_dome     = {.handlers = 0x470cb8, .count = 0x4a9774, .count32 = true, .hit = final_dome_hit, .layer = 2, .alive = ALWAYS,
                   .blast_wear = 10, .boss = true, .no_score = true},
-    k_turret   = {.handlers = 0x470ce4, .count = 0x4a964c, .hit = f_43f263, .tables = 0x470fd4,
+    k_turret   = {.handlers = 0x470ce4, .count = 0x4a964c, .hit = final_turret_hit, .tables = 0x470fd4,
                   .damage = {8, 0, 30, 14, 25, 7, 35, 0, 0, 0, 10}, .layer = 2, .alive = ALWAYS, .blast_wear = 10, .boss = true},
-    k_core     = {.handlers = 0x470d10, .count = 0x4a9990, .count32 = true, .hit = f_43f66e, .tables = 0x470fd4,
+    k_core     = {.handlers = 0x470d10, .count = 0x4a9990, .count32 = true, .hit = final_core_hit, .tables = 0x470fd4,
                   .damage = {8, 0, 30, 14, 25, 7, 35, 0, 0, 0, 10}, .layer = 2, .alive = ALWAYS, .blast_wear = 10, .boss = true},
     k_mover    = {.handlers = 0x470d94, .count = 0x4aa27c, .alive = ALWAYS, .blast_wear = 10},
     /* those that only stop beams and sweeping ships: their end is brought on (absorbed, below) */
@@ -304,7 +304,7 @@ static uint16_t damage(const target *t, int w, uint32_t s)
     }
 }
 
-/* What a hit takes off the armour (its second health), in CX. */
+/* What a hit takes off the armour (its plate's health). */
 static uint16_t armour_damage(int w, uint32_t s)
 {
     static const uint8_t fixed[WEAPONS] = {4, 0, 8, 4, 7, 4, 8, 0, 0, 0, 4};
@@ -313,32 +313,29 @@ static uint16_t armour_damage(int w, uint32_t s)
     return fixed[w];
 }
 
-/* The stagger counter's loss and the shake in ECX, EBX, EDX. */
-static void shake_boss(const target *t, int w, uint32_t s, uint32_t e)
+/* The stagger counter's loss and the shake. */
+static void shake_boss(const target *t, int w, uint32_t s, uint32_t e, blow *hit)
 {
     uint16_t loss;
-    uint32_t ebx, edx;
     switch (w) {
-    case STAR:  loss = 0x14; ebx = 0x1e; edx = t->shake == SHAKE_ARM ? 0x20 : 0x18; break;
-    case HEAVY: loss = t->shake == SHAKE_ARM ? 0x23 : 0x32; ebx = 0x28; edx = 0x10; break;
-    case SHIP:  loss = 8; ebx = 0x28; edx = 0x30; break;
+    case STAR:  loss = 0x14; hit->strength = 0x1e; hit->frames = t->shake == SHAKE_ARM ? 0x20 : 0x18; break;
+    case HEAVY: loss = t->shake == SHAKE_ARM ? 0x23 : 0x32; hit->strength = 0x28; hit->frames = 0x10; break;
+    case SHIP:  loss = 8; hit->strength = 0x28; hit->frames = 0x30; break;
     case BLAST:
         if (rd16(s)) return;                                        /* only as it bursts */
         loss = 0x64;
-        ebx = rd16(rd32(s + 0x1c) + t->shake_tables);
-        edx = rd16(rd32(s + 0x1c) + t->shake_tables + 8);
+        hit->strength = rd16(rd32(s + 0x1c) + t->shake_tables);
+        hit->frames = rd16(rd32(s + 0x1c) + t->shake_tables + 8);
         break;
     default: return;
     }
-    if (t->shake == SHAKE_ARM) ebx *= rd32(e + 0x34);               /* which way it points */
-    else set32(R_ECX, 0x5a0000);
-    set32(R_EBX, ebx);
-    set32(R_EDX, edx);
+    if (t->shake == SHAKE_ARM) hit->strength *= rd32(e + 0x34);     /* which way it points */
+    else hit->angle = 0x5a0000;
     const uint32_t at = t->shake == SHAKE_ARM ? e + t->shake_at : t->shake_at;
     wr16(at, (uint16_t)(rd16(at) - loss));
 }
 
-/* The registers a handler starts with. */
+/* The registers the original calls its handlers with. */
 static void handler_regs(uint32_t s, uint32_t e, box b, uint32_t through)
 {
     set32(R_ESI, s);
@@ -353,15 +350,12 @@ static void handler_regs(uint32_t s, uint32_t e, box b, uint32_t through)
 static void hit_target(const target *t, int w, uint32_t s, uint32_t e)
 {
     if (!t->hit) return;
-    if (t->shake) shake_boss(t, w, s, e);
-    if (t == &k_armoured) set16(R_ECX, armour_damage(w, s));
-    if (t->tables || t->no_score) set32(R_EAX, damage(t, w, s));
-    if (w != SHIP && !t->no_score) {                                /* (a ship's: the scan sets it) */
-        const uint32_t score = rd32(rd32(s + k_weapons[w].score) + G_SCORES);
-        set32(R_EBP, score);
-        wr32(G_SCORE_AT, score);
-    }
-    core_call(t->hit, 0x4389f4u);
+    blow hit = {.damage = damage(t, w, s)};
+    if (t->shake) shake_boss(t, w, s, e, &hit);
+    if (t == &k_armoured) hit.armour = armour_damage(w, s);
+    if (w != SHIP && !t->no_score)                                  /* (a ship's: the scan sets it) */
+        wr32(G_SCORE_AT, rd32(rd32(s + k_weapons[w].score) + G_SCORES));
+    t->hit(e, &hit);
 }
 
 /* A beam or a ship through an enemy's shot, a hazard or a shape: it goes to
@@ -411,8 +405,8 @@ static bool shot_hits(const target *t, int w, uint32_t s, uint32_t e, bool *list
 static bool call_handler(const target *t, int w, uint32_t through, uint32_t s, uint32_t e, box b, bool *list_done)
 {
     const uint32_t handler = rd32(through);
-    handler_regs(s, e, b, through);
     if (handler == rd32(t->handlers + 4 * (uint32_t)w)) return shot_hits(t, w, s, e, list_done);
+    handler_regs(s, e, b, through);
     cmp16(b.b, rd16(G_BOX_T));                                      /* the flags it is called with */
     core_callind(handler, 0x435d87u);
     *list_done = (EAX & 0xff) != 0;
@@ -623,7 +617,7 @@ static void pass_arm(const target *t, uint32_t alive_at, uint32_t e)
 static void pass_boss2(void)
 {
     if (!rd16(0x497ae0u)) return;
-    if (scan(&k_boss2, EDI, around(fix(0x497b00u), fix(0x497b04u), 0x3c, 0x32))) return;
+    if (scan(&k_boss2, 0, around(fix(0x497b00u), fix(0x497b04u), 0x3c, 0x32))) return;
     for (uint32_t i = 0; i < 4; i++) pass_arm(&k_boss2arm, 0x497d58u + 0xb0 * i, 0x497d58u + 0xb0 * i);
 }
 
@@ -631,7 +625,7 @@ static void pass_boss2(void)
 static void pass_boss3(void)
 {
     if (!rd16(0x4983a0u) || rd16(0x49880au)) return;
-    if (scan(&k_boss3, EDI, around(fix(0x49861cu), fix(0x498618u), 0x41, 0x28))) return;
+    if (scan(&k_boss3, 0, around(fix(0x49861cu), fix(0x498618u), 0x41, 0x28))) return;
     for (uint32_t i = 0; i < 4; i++) pass_arm(&k_boss3, 0x4983a0u, 0x49862cu + 0x78 * i);
 }
 
@@ -651,7 +645,7 @@ static void pass_boss4(void)
 /* 0x435a42: the level 5 boss. */
 static void pass_boss5(void)
 {
-    if (rd16(0x49e250u) && !rd16(0x49e26au)) scan(&k_boss5, EDI, around(rd32(0x49e270u), rd32(0x49e274u), 0x60, 0x50));
+    if (rd16(0x49e250u) && !rd16(0x49e26au)) scan(&k_boss5, 0, around(rd32(0x49e270u), rd32(0x49e274u), 0x60, 0x50));
 }
 
 /* 0x435a81: the final boss: its first form, the dome, the turrets, the core. */
@@ -661,12 +655,12 @@ static void pass_final(void)
 {
     static const list turrets = {&k_turret, 0x4a964c, 0x52d114, 0x34, turret_state, turret_box};
     if (rd32(0x4a95b4u) && rd32(0x4a95c4u) >= 0xf)
-        scan(&k_final1, EDI, sized(rd16(0x4a95c0u) - scroll() + 0x9d, y30(0x4a95c2u) - 0xc9, 0x5a, 0x50));
+        scan(&k_final1, 0, sized(rd16(0x4a95c0u) - scroll() + 0x9d, y30(0x4a95c2u) - 0xc9, 0x5a, 0x50));
     if (rd32(0x4a9774u))
-        scan(&k_dome, EDI, sized(rd16(0x4a9780u) - scroll() + 0x31, y30(0x4a9782u) - 0x6a, 0x5a, 0x46));
+        scan(&k_dome, 0, sized(rd16(0x4a9780u) - scroll() + 0x31, y30(0x4a9782u) - 0x6a, 0x5a, 0x46));
     pass(&turrets);
     if (rd32(0x4a9990u))
-        scan(&k_core, EDI, sized(rd16(0x4a999cu) - scroll() + 0x52, y30(0x4a999eu) - 0x96, 0x88, 0x54));
+        scan(&k_core, 0, sized(rd16(0x4a999cu) - scroll() + 0x52, y30(0x4a999eu) - 0x96, 0x88, 0x54));
 }
 
 /* ---- the entries ------------------------------------------------------------------------ */

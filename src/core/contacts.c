@@ -7,18 +7,19 @@
  * enemy, boss part and hazard (0x4329f9). The three are shared by both
  * players, which 0x46ff80 tells apart (0 or 4).
  *
- * The enemies' hit routines, the boxes of their records, the segment test
- * (Core_Cross4), the pixel test and the player's own hit (0x433bd3) stay
- * register-level, and several read registers the original only leaves
- * behind (EBP's upper half after a slot search, ECX and EDX after a segment
- * test, the scan pointer EDI after a hit): so the register writes the
- * original makes are made here too. A hit that costs the player its ship
- * returns with CF set and the original unwinds the whole scan (the ESP
+ * What a contact does to the enemy is in deaths.c and bosses.c: the small
+ * ones die, the big ones and the bosses take a hit. The boxes of the small
+ * ones' records, the segment test (Core_Cross4) and the pixel test stay
+ * register-level; the boxes are handed on in the registers they leave (CX,
+ * DX, AX, BX) and the record being tested in EDI. A hit that costs the player
+ * its ship ends with CF set and the original unwinds the whole scan (the ESP
  * saved at 0x46ff7c); a box halved for a boss is then left halved.
  *
  * The entries leave the registers as they found them.
  */
 #include "core.h"
+#include "deaths.h"
+#include "effects.h"
 
 #define G_SHOT_OWNER    0x46ff80u   /* dword: the player (0 or 4) */
 #define G_SCORE_AT      0x46ffe8u   /* dword: that player's score */
@@ -49,113 +50,23 @@ static void cue_ecx(uint32_t id, uint32_t b)
     DIFF_POISON(R_EBX, 4);
 }
 
-/* 0x433d4d: the main ship explodes at (x, y): the explosion's frames
- * (0x4accd4.., Core_Spawn 0x41c05a from 0x4ad6dc), a flash, sparks, a
- * shock ring and (three frames in four) smoke, each in its list while
- * there is room; a sound placed by its x. */
+/* 0x433d4d: the main ship explodes at (x, y), in layer 0: a burst, a ring,
+ * smoke, debris and (three frames in four) a shock wave, each while there is
+ * room in its list. */
 static void explode(uint16_t x, uint16_t y)
 {
+    static const puff_kind smoke = {0x58, 0x32, 0, 1, 1, 0xc0};
+    static const piece_kind shock = {0x10d, 0x3e, 1, 1, 1, 0, 0x10};
     x = (uint16_t)(x + 0x20);
     y = (uint16_t)(y + 0x24);
-    set16(R_EBX, x);
-    set16(R_EAX, y);
-    wr16(0x4accdc, x);
-    wr16(0x4accde, y);
     const uint16_t ex = (uint16_t)((int16_t)x >> 1), ey = (uint16_t)(y * 0x1e);
-    set16(R_EBX, ex);
-    set16(R_EAX, ey);
-    wr16(0x4accd4, ex);
-    wr16(0x4accd6, ey);
-    static const uint32_t frames[14] = {0x4ae7bc, 0x4ae84c, 0x4ae8d0, 0x4ae950, 0x4ae9c4, 0x4aea50, 0x4aeadc,
-                                        0x4aeb54, 0x4aebd0, 0x4aec90, 0x4aed18, 0x4aedbc, 0x4afd64, 0x4afd50};
-    for (uint32_t i = 0; i < 14; i++) {
-        const uint32_t at = 0x4accec + 0xc * i;
-        wr32(at, frames[i]);
-        wr16(at + 4, i < 12 ? 0x40 : 0x78);
-        wr16(at + 6, i < 12 ? 0x36 : 0x64);
-        wr32(at + 8, 0);
-    }
-    wr32(0x4acce0, 0x42);
-    wr32(0x4acce4, 0x37);
-    wr8(0x4acce8, 1);
-    wr8(0x4acce9, 1);
-    wr8(0x4accea, 1);
-    wr8(0x4acceb, 0);
-    set32(R_ESI, 0x4ad6dc);
-    core_call(f_41c05a, 0x433fc4u);
-    const uint32_t arena = rd32(G_ARENA_BASE);
-    do {
-        uint32_t s = free_slot10();                      /* the flash */
-        if (!s) break;
-        wr16(s, 0x58);
-        set16(R_EBX, rd16(0x4accd4));
-        set16(R_EAX, rd16(0x4accd6));
-        wr16(s + 2, rd16(0x4accd4));
-        wr16(s + 4, rd16(0x4accd6));
-        set32(R_EAX, 0x229d24 + arena);
-        wr32(s + 6, 0x229d24 + arena);
-        wr16(s + 0xa, 0x64);
-        wr16(s + 0xc, 0);
-        wr16(s + 0xe, 0);
-        wr16(0x4acb64, (uint16_t)(rd16(0x4acb64) + 1));
-        fill_random_pairs(s);
-        s = free_slot30();                               /* sparks */
-        if (!s) break;
-        wr16(s, 0x58);
-        wr16(s + 0xa, 0x32);
-        set16(R_EBX, rd16(0x4accd4));
-        set16(R_EAX, rd16(0x4accd6));
-        wr16(s + 2, rd16(0x4accd4));
-        wr16(s + 4, rd16(0x4accd6));
-        set32(R_EAX, 0x207724 + arena);
-        wr32(s + 6, 0x207724 + arena);
-        wr8(s + 0xc, 0);
-        wr8(s + 0xd, 0);
-        wr8(s + 0xe, 1);
-        wr8(s + 0xf, 1);
-        wr16(0x4acab0, (uint16_t)(rd16(0x4acab0) + 1));
-        fill_random_flags(s, 0xc0);
-        DIFF_POISON(R_EDX, 2);                           /* DX = 0xc0 in the original */
-        s = free_slot25();                               /* the shock ring */
-        if (!s) break;
-        wr16(s, 0x1e);
-        wr16(s + 0x2a, 0);
-        set16(R_EBX, rd16(0x4accd4));
-        set16(R_EAX, rd16(0x4accd6));
-        wr16(s + 2, rd16(0x4accd4));
-        wr16(s + 4, rd16(0x4accd6));
-        wr32(s + 6, 0x4000);
-        wr32(s + 0xa, 0x4000);
-        wr32(s + 0xe, 0x3ac);
-        wr32(s + 0x12, 0x7800);
-        wr32(s + 0x16, 0x2ee);
-        wr32(s + 0x1a, 0x355);
-        wr16(s + 0x1e, 0);
-        wr16(s + 0x20, 2);
-        wr16(s + 0x22, 8);
-        wr32(s + 0x24, 0x4ab8e8);
-        wr16(s + 0x28, 0);
-        wr16(0x4ab678, (uint16_t)(rd16(0x4ab678) + 1));
-        if (!(rd32(G_GAME_TIME) & 3)) break;
-        s = free_slot200();                              /* smoke */
-        if (!s) break;
-        wr32(s, 0x4b0400);
-        wr16(s + 4, 0);
-        const uint16_t bx = (uint16_t)(rd16(0x4accd4) - 0x86), ax = (uint16_t)(rd16(0x4accd6) - 0x744);
-        set16(R_EBX, bx);
-        set16(R_EAX, ax);
-        wr16(s + 6, bx);
-        wr16(s + 8, ax);
-        wr16(s + 0xa, 0x10d);
-        wr16(s + 0x12, 0x3e);
-        wr8(s + 0xc, 0);
-        wr8(s + 0xd, 1);
-        wr8(s + 0xe, 1);
-        wr8(s + 0xf, 1);
-        wr8(s + 0x10, 0);
-        wr8(s + 0x11, 0x10);
-        wr16(0x4accce, (uint16_t)(rd16(0x4accce) + 1));
-    } while (0);
+    burst_at(x, y);
+    burst_at_fine(ex, ey);
+    burst_layer(0);
+    burst(BURST_SHIP);
+    if (ring(RING_WIDE, 0x64, ex, ey, 0, 0) && puff(ex, ey, &smoke) && debris(ex, ey, 0, &k_debris_medium)
+        && rd32(G_GAME_TIME) & 3)
+        piece(0x4b0400, 0, (uint16_t)(ex - 0x86), (uint16_t)(ey - 0x744), &shock);
     cue_ecx(0x4bbe60, 8);
     sound(0x4475c1, rd16(0x4accdc));
     DIFF_POISON(R_EAX, 4);                         /* the pan, left in EAX */
@@ -233,10 +144,17 @@ static bool overlaps(void)
              || r16(R_EAX) > (int16_t)rd16(G_BOX_B) || r16(R_EBX) < (int16_t)rd16(G_BOX_T));
 }
 
-/* The player's hit (0x433bd3) by DL and CX; true when it unwinds the scan. */
-static bool player_hit(uint8_t dl, uint16_t cx, uint32_t at)
+static void set_box(uint16_t l, uint16_t r, uint16_t t, uint16_t b)
 {
-    (void)at;                                      /* its CALL: 0x433bd3 is plain C here */
+    set16(R_ECX, l);
+    set16(R_EDX, r);
+    set16(R_EAX, t);
+    set16(R_EBX, b);
+}
+
+/* The player's hit (0x433bd3) by DL and CX; true when it unwinds the scan. */
+static bool player_hit(uint8_t dl, uint16_t cx)
+{
     set8(R_EDX, dl);
     set16(R_ECX, cx);
     return hit_player();
@@ -276,8 +194,9 @@ static bool list_next(void)
 
 typedef struct {
     uint32_t count, base, stride, skip;       /* skip: a word that, set, leaves the record out */
-    rt_func box, hit;
-    uint32_t box_at, hit_at, hit_bd3;         /* the CALLs' addresses */
+    rt_func box;
+    unsigned enemy_class;
+    uint32_t box_at;                          /* its CALL */
     uint8_t dl;
     uint16_t cx;
 } enemy_list;
@@ -290,65 +209,57 @@ static bool enemies(const enemy_list *k)
         if (k->skip && rd16(EDI + k->skip)) continue;
         core_call(k->box, k->box_at + 5);
         if (!overlaps()) continue;
-        core_call(k->hit, k->hit_at + 5);
-        if (player_hit(k->dl, k->cx, k->hit_bd3)) return true;
+        enemy_die(k->enemy_class, EDI);
+        if (player_hit(k->dl, k->cx)) return true;
     } while (list_next());
     return false;
 }
 
-static const enemy_list k_class1 = {0x4711e8, 0x527530, 0x38, 0, f_4342e0, f_438c3b, 0x432a1e, 0x432a47, 0x432a52, 6, 0xc};
-static const enemy_list k_class2 = {0x47125a, 0x527816, 0x9a, 6, f_43430a, f_43903c, 0x432a92, 0x432abb, 0x432ac6, 8, 0x10};
-static const enemy_list k_class3 = {0x479608, 0x527d88, 0x98, 6, f_434338, f_439439, 0x432b06, 0x432b2f, 0x432b3a, 6, 0xc};
-static const enemy_list k_class4 = {0x494010, 0x5289be, 0x42, 0, f_43435e, f_439bd1, 0x432b70, 0x432b99, 0x432ba4, 6, 0xc};
-static const enemy_list k_class5 = {0x494560, 0x528fb2, 0x3e, 0x14, f_43438b, f_43a01e, 0x432be1, 0x432c0a, 0x432c15, 6, 0xc};
-static const enemy_list k_class6 = {0x49512c, 0x529542, 0xbe, 0, f_4343d4, f_43ba92, 0x432eea, 0x432f13, 0x432f1e, 0xc, 0x18};
-static const enemy_list k_class7 = {0x495bb8, 0x529fa0, 0x74, 0, f_4343f9, f_43c0cf, 0x432f54, 0x432f7d, 0x432f88, 0xc, 0x18};
-static const enemy_list k_class8 = {0x495588, 0x529842, 0xb6, 0, f_434429, f_43c568, 0x432fc1, 0x432fea, 0x432ff5, 0xc, 0x18};
-static const enemy_list k_class9 = {0x495db4, 0x52a27e, 0x4e, 0, f_43457c, f_43fa69, 0x433551, 0x43357a, 0x433585, 6, 0xc};
-static const enemy_list k_objects = {0x496090, 0x52a70e, 0x52, 0, f_4345a6, f_43fe0a, 0x4335bb, 0x4335e4, 0x4335ef, 6, 0xc};
+static const enemy_list k_class1 = {0x4711e8, 0x527530, 0x38, 0, f_4342e0, 1, 0x432a1e, 6, 0xc};
+static const enemy_list k_class2 = {0x47125a, 0x527816, 0x9a, 6, f_43430a, 2, 0x432a92, 8, 0x10};
+static const enemy_list k_class3 = {0x479608, 0x527d88, 0x98, 6, f_434338, 3, 0x432b06, 6, 0xc};
+static const enemy_list k_class4 = {0x494010, 0x5289be, 0x42, 0, f_43435e, 4, 0x432b70, 6, 0xc};
+static const enemy_list k_class5 = {0x494560, 0x528fb2, 0x3e, 0x14, f_43438b, 5, 0x432be1, 6, 0xc};
+static const enemy_list k_class6 = {0x49512c, 0x529542, 0xbe, 0, f_4343d4, 6, 0x432eea, 0xc, 0x18};
+static const enemy_list k_class7 = {0x495bb8, 0x529fa0, 0x74, 0, f_4343f9, 7, 0x432f54, 0xc, 0x18};
+static const enemy_list k_class8 = {0x495588, 0x529842, 0xb6, 0, f_434429, 8, 0x432fc1, 0xc, 0x18};
+static const enemy_list k_class9 = {0x495db4, 0x52a27e, 0x4e, 0, f_43457c, 9, 0x433551, 6, 0xc};
+static const enemy_list k_objects = {0x496090, 0x52a70e, 0x52, 0, f_4345a6, 10, 0x4335bb, 6, 0xc};
 
-/* One part of a big enemy (its box from 0x4343b1 by EAX, grown by dx, dy;
- * 0x46ff74 and 0x46ff4a for its hit routine 0x43aa70). */
-static bool big_part(uint32_t eax, uint16_t dx, uint16_t dy, uint8_t dl, uint16_t cx, uint32_t at)
+/* One part of a big enemy (0x46ff74 and 0x46ff4a: for its hit routine), by
+ * its offset in the part list: dx, dy around its centre. */
+static bool big_part(uint32_t at, uint16_t dx, uint16_t dy, uint8_t dl, uint16_t cx)
 {
-    set32(R_EAX, eax);
-    core_call(f_4343b1, at + 5);
-    wr16(0x46ff42u, (uint16_t)r16(R_ECX));
-    wr16(0x46ff44u, (uint16_t)r16(R_EAX));
-    set16(R_EAX, (uint32_t)(r16(R_EAX) - dy));
-    set16(R_ECX, (uint32_t)(r16(R_ECX) - dx));
-    set16(R_EBX, (uint32_t)(r16(R_EBX) + dy));
-    set16(R_EDX, (uint32_t)(r16(R_EDX) + dx));
+    static const blow b = {.damage = 0x190};
+    big_enemy_part(EDI, at);
+    const uint16_t x = rd16(G_BIG_X), y = rd16(G_BIG_Y);
+    set_box((uint16_t)(x - dx), (uint16_t)(x + dx), (uint16_t)(y - dy), (uint16_t)(y + dy));
     if (!overlaps()) return false;
-    set16(R_EAX, 0x190);
-    core_call(f_43aa70, at + 0x4a + 5);
-    return player_hit(dl, cx, at + 0x55);
+    big_enemy_hit(EDI, &b);
+    return player_hit(dl, cx);
 }
 
 /* The big enemies (0x52b2bc): four parts and six more. */
 static bool big_enemies(void)
 {
-    static const struct { uint32_t eax, f74; uint16_t f4a, dx, dy; uint8_t dl; uint16_t cx; uint32_t at; } parts[4] = {
-        {0x12, 0x98, 4, 0xc, 0xa, 6, 0xc, 0x432c6a}, {0x10, 0xa2, 5, 6, 5, 8, 0x10, 0x432ce2},
-        {0xe, 0x8e, 3, 0xa, 8, 6, 0xc, 0x432d5a}, {0, 0x48, 3, 5, 4, 6, 0xc, 0x432dd2},
+    static const struct { uint32_t at, record; uint16_t level, dx, dy; uint8_t dl; uint16_t cx; } parts[4] = {
+        {0x12, 0x98, 4, 0xc, 0xa, 6, 0xc}, {0x10, 0xa2, 5, 6, 5, 8, 0x10},
+        {0xe, 0x8e, 3, 0xa, 8, 6, 0xc}, {0, 0x48, 3, 5, 4, 6, 0xc},
     };
     if (!list_start(0x497908, 0x52b2bc)) return false;
     do {
         scan(0x5a4);
         for (int i = 0; i < 4; i++) {
-            wr32(0x46ff74u, parts[i].f74);
-            wr16(0x46ff4au, parts[i].f4a);
-            if (big_part(parts[i].eax, parts[i].dx, parts[i].dy, parts[i].dl, parts[i].cx, parts[i].at)) return true;
+            wr32(G_BIG_PART, parts[i].record);
+            wr16(G_BIG_LEVEL, parts[i].level);
+            if (big_part(parts[i].at, parts[i].dx, parts[i].dy, parts[i].dl, parts[i].cx)) return true;
         }
-        wr32(0x46ff74u, 0x84);
-        wr16(0x46ff4au, 2);
-        uint32_t eax = 0xc;
-        do {
-            if (big_part(eax, 4, 4, 4, 8, 0x432e4b)) return true;
-            wr32(0x46ff74u, rd32(0x46ff74u) - 0xa);
-            eax -= 2;
-            set32(R_EAX, eax);
-        } while (eax);
+        wr32(G_BIG_PART, 0x84);
+        wr16(G_BIG_LEVEL, 2);
+        for (uint32_t at = 0xc; at; at -= 2) {
+            if (big_part(at, 4, 4, 4, 8)) return true;
+            wr32(G_BIG_PART, rd32(G_BIG_PART) - 0xa);
+        }
     } while (list_next());
     return false;
 }
@@ -384,9 +295,8 @@ static bool cross(int a, int b, int c, int d, uint32_t at)
 }
 
 /* A boss's six-point outline at `points` (the tests 0x17 bytes apart from
- * `at`, the last one 0x16): inside, its hit routine (AX `ax`) and the
- * player's. */
-static bool outline6(uint32_t points, uint32_t at, rt_func hit, uint16_t ax)
+ * `at`, the last one 0x16): inside, its hit routine and the player's. */
+static bool outline6(uint32_t points, uint32_t at, hit_func hit)
 {
     set32(R_ESI, points);
     static const int8_t pts[6][4] = {{0, 2, 4, 6}, {4, 6, 8, 0xa}, {8, 0xa, 0xc, 0xe},
@@ -394,15 +304,15 @@ static bool outline6(uint32_t points, uint32_t at, rt_func hit, uint16_t ax)
     static const uint8_t step[6] = {0, 0x1b, 0x32, 0x49, 0x60, 0x76};
     for (int i = 0; i < 6; i++)
         if (!cross(pts[i][0], pts[i][1], pts[i][2], pts[i][3], at + step[i])) return false;
-    set16(R_EAX, ax);
-    core_call(hit, at + 0x81 + 5);
-    return player_hit(0xc, 0x18, at + 0x8c);
+    static const blow b = {.damage = 0x5dc};
+    hit(0, &b);
+    return player_hit(0xc, 0x18);
 }
 
 /* A boss arm of five segments (their boxes from 0x43444f..0x4344db), each
- * tested as 0x4344fe / 0x43453d do: inside, the arm's hit routine (AX
- * 0x4b0) and the player's. */
-static bool arm(uint32_t edi, uint32_t at, rt_func hit, uint32_t hit_ret, uint32_t bd3_ret)
+ * tested as 0x4344fe / 0x43453d do: inside, the hit routine and the
+ * player's. */
+static bool arm(uint32_t edi, uint32_t at, hit_func hit)
 {
     static const rt_func boxes[5] = {f_43444f, f_434472, f_434495, f_4344b8, f_4344db};
     set32(R_EDI, edi);
@@ -411,11 +321,9 @@ static bool arm(uint32_t edi, uint32_t at, rt_func hit, uint32_t hit_ret, uint32
         if (r16(R_EAX) > (int16_t)rd16(G_BOX_R) || r16(R_EBX) > (int16_t)rd16(G_BOX_B)
             || r16(R_ECX) < (int16_t)rd16(G_BOX_L) || r16(R_EDX) < (int16_t)rd16(G_BOX_T))
             continue;
-        set16(R_EAX, 0x4b0);
-        core_call(hit, hit_ret);
-        set8(R_EDX, 6);
-        set16(R_ECX, 0xc);
-        if (hit_player()) return true;
+        static const blow b = {.damage = 0x4b0};
+        hit(edi, &b);
+        if (player_hit(6, 0xc)) return true;
     }
     return false;
 }
@@ -426,7 +334,7 @@ static bool bosses(void)
     set16(R_EAX, rd16(0x497ae0));
     if (rd16(0x497ae0)) {
         box_halve();
-        if (outline6(0x497c1c, 0x433065, f_43ca17, 0x5dc)) return true;
+        if (outline6(0x497c1c, 0x433065, boss2_hit)) return true;
         box_restore();
         set16(R_EAX, 0);
     }
@@ -434,7 +342,7 @@ static bool bosses(void)
         const uint32_t edi = 0x497d58u + 0xb0 * i;
         set16(R_EAX, rd16(edi));
         if (!rd16(edi)) continue;
-        if (arm(edi, 0x433129u + 0x43 * i, f_43d0dd, 0x43452bu, 0x434536u)) return true;
+        if (arm(edi, 0x433129u + 0x43 * i, boss2_arm_hit)) return true;
         set16(R_EAX, 0);
     }
     /* the boss at 0x4983a0, unless 0x49880a, and its four arms */
@@ -442,10 +350,10 @@ static bool bosses(void)
     if (rd16(0x4983a0)) {
         if (!rd16(0x49880a)) {
             box_halve();
-            if (outline6(0x49847c, 0x43328e, f_43d536, 0x5dc)) return true;
+            if (outline6(0x49847c, 0x43328e, boss3_hit)) return true;
             box_restore();
             for (int i = 0; i < 4; i++)
-                if (arm(0x49862cu + 0x78 * i, 0x433346u + 0x37 * i, f_43d536, 0x43456au, 0x434575u)) return true;
+                if (arm(0x49862cu + 0x78 * i, 0x433346u + 0x37 * i, boss3_hit)) return true;
         }
         set16(R_EAX, 0);
     }
@@ -455,12 +363,14 @@ static bool bosses(void)
         wr16(G_LOOP_LEFT, 9);
         set32(R_EDI, 0x4989e4);
         do {
-            if (!rd16(EDI + 0x10)) {
-                core_call(f_4345d4, 0x433443u);
+            const uint32_t e = EDI;
+            if (!rd16(e + 0x10)) {
+                static const blow b = {.damage = 0x190};
+                const uint32_t x = rd32(e + 4), y = rd32(e + 8), dx = rd32(e + 0x1e), dy = rd32(e + 0x22);
+                set_box((uint16_t)(x - dx), (uint16_t)(x + dx), (uint16_t)(y - dy), (uint16_t)(y + dy));
                 if (overlaps()) {
-                    set16(R_EAX, 0x190);
-                    core_call(f_43da54, 0x433470u);
-                    if (player_hit(0xc, 0x18, 0x433476)) return true;
+                    boss4_hit(e, &b);
+                    if (player_hit(0xc, 0x18)) return true;
                 }
             }
             set32(R_EDI, EDI + 0x40);
@@ -472,19 +382,21 @@ static bool bosses(void)
     set16(R_EAX, rd16(0x49e250));
     if (rd16(0x49e250)) {
         if (!rd16(0x49e26a)) {
-            core_call(f_4345eb, 0x4334abu);
+            static const blow b = {.damage = 0x5dc};
+            const uint32_t x = rd32(0x49e270), y = rd32(0x49e274);
+            set_box((uint16_t)(x - 0x60), (uint16_t)(x + 0x60), (uint16_t)(y - 0x50), (uint16_t)(y + 0x50));
             if (overlaps()) {
-                set16(R_EAX, 0x5dc);
-                core_call(f_43e0fd, 0x4334d8u);
-                if (player_hit(0xc, 0x18, 0x4334de)) return true;
+                boss5_hit(0, &b);
+                if (player_hit(0xc, 0x18)) return true;
             }
         }
         set16(R_EAX, 0);
     }
     /* the boss at 0x4a9774: the player's hit only */
     if (rd32(0x4a9774)) {
-        core_call(f_434671, 0x4334fau);
-        if (overlaps() && player_hit(0xc, 0x18, 0x433524)) return true;
+        const uint16_t l = (uint16_t)(rd16(0x4a9780) - rd16(G_SCROLL_X) + 0x31), t = (uint16_t)((int16_t)rd16(0x4a9782) / 30 - 0x6a);
+        set_box(l, (uint16_t)(l + 0x5a), t, (uint16_t)(t + 0x46));
+        if (overlaps() && player_hit(0xc, 0x18)) return true;
         set16(R_EAX, 0);
     }
     return false;

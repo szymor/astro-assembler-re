@@ -1,0 +1,402 @@
+/*
+ * Two ways to hit everything at once (stage C, docs/plan.md), in plain C:
+ *
+ *   0x436399  the blasts that burst (the 14-byte records from 0x51f354, count
+ *             0x4b0dc8, whose first word counts down): at 10 the explosion
+ *             starts, at 1 everything within 30 steps of 8 pixels is hit, the
+ *             harder the nearer
+ *   0x4241f2  "destroy everything" (KillAll): the enemies die, the bosses and
+ *             the rest of the hazards too; the objects have their own,
+ *             0x424252
+ *
+ * The entries (HAND_STATE in replaced.h) leave the registers as they found them.
+ */
+#include "core.h"
+#include "deaths.h"
+#include "effects.h"
+
+#define G_SCORE_AT      0x46ffe8u   /* dword: whose score the points go to */
+#define G_CENTRE_Y      0x46ff3cu   /* words: the blast's middle, 1/32 pixels */
+#define G_CENTRE_X      0x46ff40u
+#define G_NEAREST       0x46ff4au   /* word: a boss's nearest arm: the hit's strength, */
+#define G_NEAREST_ANGLE 0x46ff48u   /* word: its angle, */
+#define G_NEAREST_ARM   0x46ff78u   /* dword: and its record */
+
+/* ---- a blast ------------------------------------------------------------------------------- */
+
+/* How hard the blast hits the point (x, y in 1/32 pixels of the screen): 30 at
+ * its middle, 0 out of reach (0x43763e). */
+typedef struct { uint16_t strength, angle; uint32_t high; } reach;
+static reach blast_reach(uint16_t x, uint16_t y)
+{
+    const int16_t dx = (int16_t)(x - rd16(G_CENTRE_X)), dy = (int16_t)(rd16(G_CENTRE_Y) - y);
+    WR_REG(R_ECX, 4, (uint32_t)(int32_t)dx);
+    WR_REG(R_EDX, 4, (uint32_t)((int32_t)((uint32_t)(int32_t)dy * 0x13333u) >> 16));
+    core_call(f_42aab2, 0x437663u);
+    const uint32_t steps = rd32(0x497b3c) >> 8;                     /* the distance */
+    const uint16_t left = (uint16_t)(0x1e - steps);
+    return (reach){left & 0x8000 ? 0 : left, (uint16_t)EBX, steps & 0xffff0000u};
+}
+
+/* A hit as hard as the reach allows; nothing out of reach. */
+static void blast_hits(hit_func hit, uint32_t e, uint16_t x, uint16_t y, uint16_t factor)
+{
+    const reach r = blast_reach((uint16_t)(x << 5), (uint16_t)(y << 5));
+    if (!r.strength) return;
+    const uint16_t damage = (uint16_t)(r.strength * factor);
+    const blow b = {.damage = r.high | damage, .armour = damage};
+    hit(e, &b);
+}
+
+/* The n-th live record after e. */
+static uint32_t next_live(uint32_t e, uint32_t stride)
+{
+    do e += stride; while (!rd16(e));
+    return e;
+}
+
+static const struct {
+    uint32_t count, before, stride;
+    uint8_t absent;             /* a word that, set, leaves the record out (0: none) */
+    hit_func hit;
+    uint8_t factor;
+} k_enemies[11] = {
+    [1]  = {0x4711e8, 0x527530, 0x38, 0,    enemy1_hit,  3},
+    [2]  = {0x47125a, 0x527816, 0x9a, 6,    enemy2_hit,  4},
+    [3]  = {0x479608, 0x527d88, 0x98, 6,    enemy3_hit,  0x1e},
+    [4]  = {0x494010, 0x5289be, 0x42, 0,    enemy4_hit,  3},
+    [5]  = {0x494560, 0x528fb2, 0x3e, 0x14, enemy5_hit,  3},
+    [6]  = {0x49512c, 0x529542, 0xbe, 0,    enemy6_hit,  0x1e},
+    [7]  = {0x495bb8, 0x529fa0, 0x74, 0,    enemy7_hit,  0x1e},
+    [8]  = {0x495588, 0x529842, 0xb6, 0,    enemy8_hit,  0x1e},
+    [9]  = {0x495db4, 0x52a27e, 0x4e, 0,    enemy9_hit,  3},
+    [10] = {0x496090, 0x52a70e, 0x52, 0,    class10_hit, 0x1c},
+};
+
+static void blast_enemies(unsigned c)
+{
+    uint32_t e = k_enemies[c].before;
+    for (uint16_t n = rd16(k_enemies[c].count); n; n--) {
+        e = next_live(e, k_enemies[c].stride);
+        if (k_enemies[c].absent && rd16(e + k_enemies[c].absent)) continue;
+        const uint16_t scroll = rd16(G_SCROLL_X);
+        if (c == 1) {                                               /* (its x is in 1/32 pixels) */
+            const reach r = blast_reach((uint16_t)(rd16(e + 6) - ((scroll - rd16(e + 0x1e)) << 5)),
+                                        (uint16_t)((rd16(e + 4) + rd16(e + 0x20)) << 5));
+            const blow b = {.damage = (uint16_t)(r.strength * 3)};
+            if (r.strength) enemy1_hit(e, &b);
+            continue;
+        }
+        const point p = enemy_centre(c, e);
+        blast_hits(k_enemies[c].hit, e, (uint16_t)(p.x - (c == 2 ? 0 : scroll)), p.y, k_enemies[c].factor);
+    }
+}
+
+/* The pickups (0x51f3c0, 8 bytes) and objects 1 (0x528f28, 0x14 bytes) that are
+ * there (state 1) and below the top of the level. */
+typedef void (*object_func)(uint32_t e);
+static void each_fallen(uint32_t count, uint32_t before, uint32_t stride, object_func f)
+{
+    uint32_t e = before;
+    for (uint16_t n = rd16(count); n; n--) {
+        do e += stride; while (rd16(e) != 1);
+        if (!(rd16(e + 4) & 0x8000)) f(e);
+    }
+}
+static void each_pickup(object_func f) { each_fallen(0x471006, 0x51f3b8, 8, f); }
+static void each_object1(object_func f) { each_fallen(0x4711b6, 0x528f14, 0x14, f); }
+
+/* The objects of the kinds 2 to 4 that can be hit: live (3 and 4: in state 1),
+ * with +6 clear. */
+static void each_standing(uint32_t count, uint32_t before, uint32_t stride, bool state1, object_func f)
+{
+    uint32_t e = before;
+    for (uint16_t n = rd16(count); n; n--) {
+        e = next_live(e, stride);
+        if ((!state1 || rd16(e) == 1) && !rd16(e + 6)) f(e);
+    }
+}
+static void each_object2(object_func f) { each_standing(0x496334, 0x52a908, 0x44, false, f); }
+static void each_object3(object_func f) { each_standing(0x496650, 0x52aba2, 0x52, true, f); }
+static void each_object4(object_func f) { each_standing(0x4967fc, 0x52aed4, 0x54, true, f); }
+
+static uint16_t pixels(uint16_t fy) { return (uint16_t)((int16_t)fy / 30); }
+static uint16_t on_screen(uint16_t x) { return (uint16_t)(x - rd16(G_SCROLL_X)); }
+
+static void blast_pickup(uint32_t e)
+{
+    const uint16_t y = (uint16_t)(((uint32_t)rd16(e + 4) << 6) / 0x3c - 0x2c0);      /* (1/32 pixels) */
+    if (blast_reach((uint16_t)(on_screen((uint16_t)(rd16(e + 2) + 0x16)) << 5), y).strength) pickup_hit(e, NULL);
+}
+static void blast_object1(uint32_t e)
+{
+    const uint16_t y = (uint16_t)(((uint32_t)rd16(e + 4) << 6) / 0x3c - 0x380);
+    if (blast_reach((uint16_t)(on_screen((uint16_t)(rd16(e + 2) + 0x1e)) << 5), y).strength) object1_hit(e, NULL);
+}
+static void blast_object2(uint32_t e)
+{
+    blast_hits(object2_hit, e, on_screen((uint16_t)(pixels(rd16(e + 0x10)) + rd16(e + 0x20))), (uint16_t)(pixels(rd16(e + 0x12)) + rd16(e + 0x22)), 1);
+}
+static void blast_object34(uint32_t e, hit_func hit)
+{
+    blast_hits(hit, e, on_screen((uint16_t)(rd16(e + 0xa) + rd16(e + 0x2a))), (uint16_t)(pixels(rd16(e + 0xc)) + rd16(e + 0x2c)), 1);
+}
+static void blast_object3(uint32_t e) { blast_object34(e, object3_hit); }
+static void blast_object4(uint32_t e) { blast_object34(e, object4_hit); }
+
+static void blast_armoured(void)
+{
+    uint32_t e = 0x52b224;
+    for (uint16_t n = rd16(0x496eb8); n; n--) {
+        e = next_live(e, 0x4c);
+        if (rd16(e) & 2)
+            blast_hits(armoured_hit, e, on_screen((uint16_t)(((int16_t)rd16(e + 2) >> 5) + rd16(e + 0x16))),
+                       (uint16_t)(pixels(rd16(e + 4)) - rd16(e + 0x18)), 6);
+    }
+}
+
+static void blast_big_enemies(void)
+{
+    static const struct { uint8_t at, record, level; } parts[10] = {
+        {0x12, 0x98, 4}, {0x10, 0xa2, 5}, {0xe, 0x8e, 3}, {0, 0x48, 3},
+        {0xc, 0x84, 2}, {0xa, 0x7a, 2}, {8, 0x70, 2}, {6, 0x66, 2}, {4, 0x5c, 2}, {2, 0x52, 2},
+    };
+    uint32_t e = 0x52b2bc;
+    for (uint16_t n = rd16(0x497908); n; n--) {
+        e = next_live(e, 0x5a4);
+        for (unsigned i = 0; i < 10; i++) {
+            wr32(G_BIG_PART, parts[i].record);
+            wr16(G_BIG_LEVEL, parts[i].level);
+            big_enemy_part(e, parts[i].at);
+            blast_hits(big_enemy_hit, e, rd16(G_BIG_X), rd16(G_BIG_Y), 0x1c);
+        }
+        wr32(G_BIG_PART, 0x48);
+    }
+}
+
+/* Bosses 2 and 3: the nearest of the four arms (0x4375d6, 0x43760d)... */
+static void nearest_arm(uint32_t e)
+{
+    const reach r = blast_reach((uint16_t)((int32_t)rd32(e + 0x1c) >> 10), (uint16_t)((int32_t)rd32(e + 0x20) >> 10));
+    if (!r.strength || (int16_t)rd16(G_NEAREST) >= (int16_t)r.strength) return;
+    wr16(G_NEAREST, r.strength);
+    wr16(G_NEAREST_ANGLE, r.angle);
+    wr32(G_NEAREST_ARM, e);
+}
+/* ...and the strength of its shake, by the side the blast is on. */
+static uint32_t arm_shake(uint32_t e)
+{
+    const int side = 1 - 2 * (rd16(G_NEAREST_ANGLE) / 0x168);
+    return (uint32_t)(int32_t)(int16_t)(rd16(G_NEAREST) * 0x19) * ((uint32_t)side * rd32(e + 0x34));
+}
+
+static void blast_boss2(void)
+{
+    if (!rd16(0x497ae0)) return;
+    const reach r = blast_reach((uint16_t)((int32_t)rd32(0x497b00) >> 10), (uint16_t)((int32_t)rd32(0x497b04) >> 10));
+    if (r.strength) {
+        const blow b = {.damage = r.strength * 0x4bu, .angle = (uint32_t)r.angle << 15, .strength = r.strength * 0x19u, .frames = 4};
+        wr16(0x497b38, (uint16_t)(rd16(0x497b38) - 0x64));
+        boss2_hit(0, &b);
+    }
+    wr16(G_NEAREST, 0xffff);
+    for (uint32_t e = 0x497d58; e <= 0x497f68; e += 0xb0)
+        if (rd16(e)) nearest_arm(e);
+    if ((int16_t)rd16(G_NEAREST) <= 0) return;
+    const uint32_t e = rd32(G_NEAREST_ARM);
+    const blow b = {.damage = rd16(G_NEAREST) * 0x23u, .strength = arm_shake(e), .frames = 8};
+    wr16(e + 0x38, (uint16_t)(rd16(e + 0x38) - 0x64));
+    boss2_arm_hit(e, &b);
+}
+
+static void blast_boss3(void)
+{
+    if (!rd16(0x4983a0) || rd16(0x49880a)) return;
+    const reach r = blast_reach((uint16_t)((int32_t)rd32(0x49861c) >> 10), (uint16_t)((int32_t)rd32(0x498618) >> 10));
+    if (!r.strength) return;
+    const blow b = {.damage = r.strength * 0x50u, .angle = (uint32_t)r.angle << 15, .strength = r.strength * 0x14u, .frames = 4};
+    wr16(0x4983dc, (uint16_t)(rd16(0x4983dc) - 0x64));
+    boss3_hit(0, &b);
+    wr16(G_NEAREST, 0xffff);
+    for (uint32_t e = 0x49862c; e <= 0x498794; e += 0x78) nearest_arm(e);
+    if ((int16_t)rd16(G_NEAREST) <= 0) return;
+    const uint32_t e = rd32(G_NEAREST_ARM);                         /* (only shaken) */
+    wr16(e + 0x38, 0x64);
+    boss3_arm_shake(arm_shake(e), 8);
+}
+
+static void blast_boss4(void)
+{
+    if (!rd16(0x498904)) return;
+    for (uint32_t e = 0x4989e4; e < 0x4989e4 + 9 * 0x40; e += 0x40)
+        if (!rd16(e + 0x10)) blast_hits(boss4_hit, e, (uint16_t)rd32(e + 4), (uint16_t)rd32(e + 8), (uint16_t)(rd16(e + 0x3e) * 6));
+}
+
+/* One of the last boss's parts, from its position (x in pixels, y in 1/30). */
+static void blast_final(hit_func hit, uint32_t e, uint32_t at, uint16_t dx, uint16_t dy)
+{
+    blast_hits(hit, e, on_screen((uint16_t)(rd16(at) + dx)), (uint16_t)(pixels(rd16(at + 2)) - dy), 0x64);
+}
+
+/* The turrets still standing. */
+static void each_turret(object_func f)
+{
+    uint32_t e = 0x52d114;
+    for (uint16_t n = rd16(0x4a964c); n; n--) {
+        do e += 0x34; while (!rd32(e + 4));
+        if (rd32(e)) f(e);
+    }
+}
+static void blast_turret(uint32_t e) { blast_final(final_turret_hit, e, e + 8, 0x2a, 0x24); }
+
+/* 0x4363d2: the blast at s hits. */
+static void blast_everything(uint32_t s)
+{
+    wr32(G_SCORE_AT, rd32(rd32(s + 0xa) + 0x46ffecu));
+    wr16(G_CENTRE_Y, (uint16_t)((rd16(s + 4) + 0x10) << 5));
+    wr16(G_CENTRE_X, (uint16_t)((on_screen(rd16(s + 2)) + 0xc) << 5));
+    blast_enemies(1);
+    blast_enemies(2);
+    blast_enemies(3);
+    each_pickup(blast_pickup);
+    blast_enemies(4);
+    each_object1(blast_object1);
+    blast_enemies(5);
+    blast_armoured();
+    blast_big_enemies();
+    blast_enemies(6);
+    blast_enemies(7);
+    blast_enemies(8);
+    each_object2(blast_object2);
+    each_object3(blast_object3);
+    blast_boss2();
+    blast_boss3();
+    blast_boss4();
+    if (rd16(0x49e250) && !rd16(0x49e26a)) blast_hits(boss5_hit, 0, (uint16_t)rd32(0x49e270), (uint16_t)rd32(0x49e274), 0x64);
+    if (rd32(0x4a95b4) && rd32(0x4a95c4) >= 0xf) blast_final(final_outer_hit, 0, 0x4a95c0, 0x92, 0x6b);
+    each_turret(blast_turret);
+    if (rd32(0x4a9990)) blast_final(final_core_hit, 0, 0x4a999c, 0x92, 0x6b);
+    blast_enemies(9);
+    blast_enemies(10);
+    each_object4(blast_object4);
+}
+
+/* 0x436e87: its explosion. */
+static void blast_explodes(uint32_t s)
+{
+    static const piece_kind shock = {0x10d, 0x3e, 1, 1, 1, 1, 0x10};
+    const uint16_t x = (uint16_t)(rd16(s + 2) + 0xc), y = (uint16_t)(rd16(s + 4) + 0x10), fy = (uint16_t)(y * 0x1e);
+    burst_at(x, y);
+    burst_at_fine(x, fy);
+    if (piece(0x4b0400, 0xc, (uint16_t)(x - 0x10d), (uint16_t)(fy - 0x744), &shock) && debris(x, fy, 1, &k_debris_wide)) {
+        cue_add(0x4bbea0, 0);
+        burst_layer(1);
+        burst(BURST_BOMB);
+    }
+    sound(0x447608, pan_of(x));
+}
+
+HAND_FN(436399)
+{
+    const entry_regs saved = entry_regs_save();
+    uint32_t s = 0x51f346;
+    for (uint16_t n = rd16(0x4b0dc8); n; n--) {
+        s = next_live(s, 0xe);
+        if (rd16(s) == 0xa) blast_explodes(s);
+        if (rd16(s) == 1) blast_everything(s);
+    }
+    entry_regs_restore(&saved);
+    x86_ret();
+}
+
+/* ---- destroy everything ------------------------------------------------------------------------ */
+
+static void kill_pickup(uint32_t e) { pickup_hit(e, NULL); }
+static void kill_object1(uint32_t e) { object1_hit(e, NULL); }
+static void kill_object2(uint32_t e) { object2_hit(e, NULL); }
+static void kill_object3(uint32_t e) { object3_hit(e, NULL); }
+static void kill_object4(uint32_t e) { object4_hit(e, NULL); }
+
+static void kill_class(unsigned c)
+{
+    uint32_t e = k_enemies[c].before;
+    for (uint16_t n = rd16(k_enemies[c].count); n; n--) {
+        e = next_live(e, k_enemies[c].stride);
+        enemy_die(c, e);
+    }
+}
+
+/* The bosses and the big enemies: one hit that takes all they have. */
+static void kill_big_enemies(void)
+{
+    uint32_t e = 0x52b2bc;
+    for (uint16_t n = rd16(0x497908); n; n--) {
+        e = next_live(e, 0x5a4);
+        const blow b = {.damage = rd16(e)};
+        wr32(G_BIG_PART, 0x98);
+        wr16(G_BIG_LEVEL, 1);
+        big_enemy_part(e, 0x12);
+        big_enemy_hit(e, &b);
+    }
+}
+
+static void kill_boss4(void)
+{
+    const uint16_t health = rd16(0x498904);
+    if (!health) return;
+    wr16(G_CENTRE_Y, health);
+    for (unsigned i = 0; i < 9; i++) {
+        if (rd16(0x4989f4 + 0x40 * i)) continue;
+        const uint16_t times = rd16(0x4989e4 + 0x3e);
+        if (!times) rt_divide_error();
+        const blow b = {.damage = health / times + 1u};
+        boss4_hit(0x4989e4, &b);
+        return;
+    }
+}
+
+static void kill16(uint32_t health, hit_func hit)
+{
+    const blow b = {.damage = rd16(health)};
+    if (b.damage) hit(0, &b);
+}
+static void kill32(uint32_t health, hit_func hit)
+{
+    const blow b = {.damage = rd32(health)};
+    if (b.damage) hit(0, &b);
+}
+
+/* KillAll: the hazards go to their end, then every enemy and boss. */
+HAND_FN(4241f2)
+{
+    static const uint8_t first[] = {1, 4, 5, 6, 7, 8, 9, 10, 2, 3};
+    const entry_regs saved = entry_regs_save();
+    core_call(f_41b710, 0x4241f7u);
+    core_call(f_41b9b6, 0x4241fcu);
+    core_call(f_41bd40, 0x424201u);
+    for (unsigned i = 0; i < sizeof first; i++) kill_class(first[i]);
+    kill_big_enemies();
+    kill16(0x497ae0, boss2_hit);
+    kill16(0x4983a0, boss3_hit);
+    kill_boss4();
+    if (!rd16(0x49e26a)) kill16(0x49e250, boss5_hit);
+    kill32(0x4a95b4, final_outer_hit);
+    kill32(0x4a9774, final_dome_hit);
+    each_turret(final_turret_die);
+    kill32(0x4a9990, final_core_hit);
+    entry_regs_restore(&saved);
+    x86_ret();
+}
+
+/* 0x424252: the pickups and the objects on the screen. */
+HAND_FN(424252)
+{
+    const entry_regs saved = entry_regs_save();
+    each_pickup(kill_pickup);
+    each_object1(kill_object1);
+    each_object2(kill_object2);
+    each_object3(kill_object3);
+    each_object4(kill_object4);
+    entry_regs_restore(&saved);
+    x86_ret();
+}

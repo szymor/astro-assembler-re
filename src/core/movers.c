@@ -28,11 +28,12 @@
  *   +0x28 dword  outline data offset, or (boxed) words: box width, height
  *
  * The register-level callees read: the hitboxes EDI (some the flags of the
- * scan's CMP), Core_Cross4 EAX EBX EBP EDI, the enemies' hit routines AX and
- * EDI, the player's hit DL CX and EBP's upper half: those are set as the
+ * scan's CMP), Core_Cross4 EAX EBX EBP EDI, the player's hit DL CX and EBP's
+ * upper half: those are set as the
  * original sets them. The entry leaves the registers as it found them.
  */
 #include "core.h"
+#include "deaths.h"
 #include "render.h"
 
 #define G_MOVERS        0x4aa27cu   /* word: live records */
@@ -118,8 +119,7 @@ static void movers_step(void)
 /* The hit handlers (0x414754.., their addresses go to 0x46ffbc). */
 typedef struct {
     uint32_t addr;
-    rt_func hit;           /* the enemy's hit routine; NULL: player `player` */
-    uint32_t hit_at;       /* its CALL */
+    hit_func hit;          /* the enemy's hit routine; NULL: player `player` */
     unsigned player;
 } handler;
 
@@ -132,10 +132,9 @@ static void run_handler(const handler *h)
         (void)hit_player();
         return;
     }
-    set32(R_EDI, rd32(G_HIT_RECORD));
-    set16(R_EAX, 0x4000);
+    static const blow b = {.damage = 0x4000};
     wr32(G_SCORE_AT, NOBODYS_SCORE);
-    core_call(h->hit, h->hit_at + 5);
+    h->hit(rd32(G_HIT_RECORD), &b);
 }
 
 /* 0x414697: the object m against the box at 0x470888; on a hit the handler. */
@@ -216,18 +215,18 @@ typedef struct {
 } enemy_list;
 
 static const enemy_list k_lists[] = {
-    {0x4711e8, 0x527530, 0x38, 0, f_4342e0, 0x4142a9, {0x414780, f_438c23, 0x414794, 0}},
-    {0x494010, 0x5289be, 0x42, 0, f_43435e, 0x41430c, {0x41479a, f_439bb9, 0x4147ae, 0}},
-    {0x494560, 0x528fb2, 0x3e, 0x14, f_43438b, 0x414376, {0x4147b4, f_439ffe, 0x4147c8, 0}},
-    {0x495db4, 0x52a27e, 0x4e, 0, f_43457c, 0x4143d9, {0x4147ce, f_43fa51, 0x4147e2, 0}},
-    {0x49512c, 0x529542, 0xbe, 0, f_4343d4, 0x41443f, {0x4147e8, f_43ba76, 0x4147fc, 0}},
-    {0x495588, 0x529842, 0xb6, 0, f_434429, 0x4144a5, {0x414802, f_43c54c, 0x414816, 0}},
-    {0x495bb8, 0x529fa0, 0x74, 0, f_4343f9, 0x414508, {0x41481c, f_43c0b3, 0x414830, 0}},
-    {0x47125a, 0x527816, 0x9a, 6, f_43430a, 0x414575, {0x414836, f_439024, 0x41484a, 0}},
-    {0x479608, 0x527d88, 0x98, 6, f_434338, 0x4145e2, {0x414850, f_439421, 0x414864, 0}},
-    {0x496090, 0x52a70e, 0x52, 0, f_4345a6, 0x414645, {0x41486a, f_43fdf2, 0x41487e, 0}},
+    {0x4711e8, 0x527530, 0x38, 0, f_4342e0, 0x4142a9, {0x414780, enemy1_hit, 0}},
+    {0x494010, 0x5289be, 0x42, 0, f_43435e, 0x41430c, {0x41479a, enemy4_hit, 0}},
+    {0x494560, 0x528fb2, 0x3e, 0x14, f_43438b, 0x414376, {0x4147b4, enemy5_hit, 0}},
+    {0x495db4, 0x52a27e, 0x4e, 0, f_43457c, 0x4143d9, {0x4147ce, enemy9_hit, 0}},
+    {0x49512c, 0x529542, 0xbe, 0, f_4343d4, 0x41443f, {0x4147e8, enemy6_hit, 0}},
+    {0x495588, 0x529842, 0xb6, 0, f_434429, 0x4144a5, {0x414802, enemy8_hit, 0}},
+    {0x495bb8, 0x529fa0, 0x74, 0, f_4343f9, 0x414508, {0x41481c, enemy7_hit, 0}},
+    {0x47125a, 0x527816, 0x9a, 6, f_43430a, 0x414575, {0x414836, enemy2_hit, 0}},
+    {0x479608, 0x527d88, 0x98, 6, f_434338, 0x4145e2, {0x414850, enemy3_hit, 0}},
+    {0x496090, 0x52a70e, 0x52, 0, f_4345a6, 0x414645, {0x41486a, class10_hit, 0}},
 };
-static const handler k_player[2] = {{0x414754, NULL, 0, 0}, {0x41476a, NULL, 0, 1}};
+static const handler k_player[2] = {{0x414754, NULL, 0}, {0x41476a, NULL, 1}};
 
 static void against_enemies(uint32_t m, const enemy_list *k)
 {

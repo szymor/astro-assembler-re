@@ -311,19 +311,6 @@ static void in_follow_path2(void)
     rand_bytes(SCRATCH + 0x100, 16);
 }
 
-/* 437c3a: EDI is an object; a used one (word 0) adds +0x2c to the dword the
- * pointer at 0x46ffe8 names and calls its handler (+0x30), here a one-store
- * setter (Script_ProtectSpeed). */
-static void in_object_exit(void)
-{
-    WR_REG(R_EDI, 4, SCRATCH);
-    rand_words(SCRATCH, 0x18);
-    if (chance(40)) wr16(SCRATCH, 0);
-    wr32(SCRATCH + 0x30, 0x42414a);
-    wr32(0x46ffe8, SCRATCH + 0x100);
-    wr32(SCRATCH + 0x100, edge32());
-    wr16(0x496334, edge16());
-}
 /* The point records of 42aee4 / 42e495: an offset into the arena (0 = none),
  * a cursor and a factor; the values end with 0x80000000. */
 static void point_record(uint32_t b, uint32_t k)
@@ -1180,8 +1167,15 @@ static void in_contacts(void)
         const uint32_t a1 = 0x497d58 + 0xb0 * i, a2 = 0x49862c + 0x78 * i;
         for (uint32_t k = 2; k < 0x78; k += 2) { wr16(a1 + k, (uint16_t)below(0x200)); wr16(a2 + k, (uint16_t)below(0x200)); }
         wr16(a1, (uint16_t)(mode == 3 && chance(40)));
+        wr16(a1 + 0x38, (uint16_t)(1 + below(0x64))); wr16(a2 + 0x38, (uint16_t)(1 + below(0x64)));   /* (a contact */
         wr32(a1 + 0xc, below(0x200) << 15); wr32(a1 + 0x10, below(0x200) << 15);
     }
+    wr16(0x497b38, 1 + (uint16_t)below(0x64)); wr16(0x4983dc, 1 + (uint16_t)below(0x64));   /* never finds these run out) */
+    for (uint32_t i = 0; i < 0x33; i++) {                       /* the lists their shakes go to */
+        wr16(0x52c396 + 0x12 * i, 0); wr16(0x52c9d6 + 0x12 * i, 0);
+        wr16(0x52c71e + 0xe * i, 0); wr16(0x52cd5e + 0xe * i, 0);
+    }
+    wr16(0x497c8e, 0); wr16(0x497c90, 0); wr16(0x4984c6, 0); wr16(0x4984c8, 0);
     wr16(0x498904, (uint16_t)(mode == 3 && chance(40)));
     for (uint32_t i = 0; i < 9; i++) {
         const uint32_t r = 0x4989e4 + 0x40 * i;
@@ -1263,6 +1257,12 @@ static void in_contacts(void)
         } else if (mode == 3 && rd16(0x497d58)) {             /* the first arm's first segment */
             const int16_t ax = (int16_t)((int32_t)rd32(0x497d58 + 0xc) >> 15), ay = (int16_t)((int32_t)rd32(0x497d58 + 0x10) >> 15);
             edge[0] = (int16_t)(ax - 0xe); edge[1] = (int16_t)(ax + 0xe); edge[2] = (int16_t)(ay - 0xc); edge[3] = (int16_t)(ay + 0xc);
+        } else if (mode == 3 && rd16(0x49e250) && !rd16(0x49e26a)) {   /* the level 5 boss */
+            const int16_t cx = (int16_t)rd32(0x49e270), cy = (int16_t)rd32(0x49e274);
+            edge[0] = (int16_t)(cx - 0x60); edge[1] = (int16_t)(cx + 0x60); edge[2] = (int16_t)(cy - 0x50); edge[3] = (int16_t)(cy + 0x50);
+        } else if (mode == 3 && rd32(0x4a9774)) {            /* the last boss's dome */
+            edge[0] = (int16_t)(rd16(0x4a9780) - rd16(G_SCROLL_X) + 0x31); edge[1] = (int16_t)(edge[0] + 0x5a);
+            edge[2] = (int16_t)((int16_t)rd16(0x4a9782) / 30 - 0x6a); edge[3] = (int16_t)(edge[2] + 0x46);
         } else if (mode == 2 && rd8(0x4b0620)) {             /* the part */
             edge[2] = (int16_t)((uint16_t)(0x5dc + rd16(0x4b062a)) / 0x1e - 0x20);
             edge[3] = (int16_t)(edge[2] + 2 * rd16(0x4b0630) - 0x16);
@@ -1348,11 +1348,57 @@ typedef struct {
     bool wide;                          /* dwords */
     uint8_t times30;                    /* y in 1/30 pixels */
     uint8_t skip, handler, handler2;    /* a field that leaves it out; the fields its hit calls */
+    uint8_t deaths;                     /* its death handlers: a row of k_deaths */
 } kind;
-static void shots_at(const kind *k, uint16_t value, unsigned pct_value)
+/* The death handlers the game's records have, by enemy class; then objects 2
+ * to 4 and the armoured ones. */
+static const uint32_t k_deaths[15][8] = {
+    [1] = {0x438c62}, [2] = {0x439069, 0x43911a}, [3] = {0x439460, 0x439529, 0x4395f2, 0x4396bb, 0x439784},
+    [4] = {0x439bf8, 0x439cd0}, [5] = {0x43a170, 0x43a186, 0x43a2f8, 0x43a3c9}, [6] = {0x43bb05, 0x43bcb1},
+    [7] = {0x43c14d}, [8] = {0x43c5dc}, [9] = {0x43fa90, 0x43fac1}, [10] = {0x43fe31}, [11] = {0x437c67},
+    [12] = {0x437ece, 0x437ffb, 0x438128, 0x438255}, [13] = {0x4384e5, 0x438616, 0x438753, 0x438890},
+    [14] = {0x43a7a0, 0x43a819},
+};
+static uint32_t death_handler(unsigned row)
+{
+    unsigned n = 0;
+    while (n < 8 && k_deaths[row][n]) n++;
+    return n && chance(85) ? k_deaths[row][below(n)] : 0x4183ca;       /* (RAIDEN's sound hook) */
+}
+/* A table of effects with its count right (a call can make any number of
+ * explosions): some slots used, all, or all but a few. */
+static void effects(uint32_t count1, uint32_t count2, uint32_t cap, uint32_t first, uint32_t stride)
+{
+    const uint32_t used = chance(10) ? cap : chance(20) ? cap - below(4) : below(cap / 2), at = below(cap);
+    for (uint32_t i = 0; i < cap; i++) wr32(first + stride * ((at + i) % cap), i < used);
+    const uint32_t a = count2 ? below(used + 1) : used;
+    wr16(count1, (uint16_t)a);
+    if (count2) wr16(count2, (uint16_t)(used - a));
+}
+/* The world of every shot: the contacts' and the shots; room for bonuses. */
+static void targets_world(void)
 {
     in_contacts();
     shots_world();
+    for (uint32_t i = 0; i < 10; i++) wr16(0x51f440 + 0xa * i, 0);
+    effects(0x4accce, 0x4accd0, 200, 0x520afc, 0x14);
+    effects(0x4acab0, 0x4acab2, 30, 0x524340, 0xd8);
+    effects(0x4b04c8, 0, 100, 0x521a9c, 0x20);
+    effects(0x4abba8, 0, 50, 0x52271c, 0x5e);
+    effects(0x4ab678, 0x4ab67a, 25, 0x523ef4, 0x2c);
+    effects(0x4acb64, 0x4acb66, 10, 0x525c90, 0x1a0);
+    effects(0x4acccc, 0, 50, 0x526cd0, 0x28);
+    static const uint32_t counts[] = {0x471006, 0x4711b6, 0x496334, 0x496650, 0x4967fc, 0x496eb8, 0x4a964c};
+    for (unsigned i = 0; i < sizeof counts / sizeof counts[0]; i++) wr16(counts[i], 0);   /* (the last call's) */
+    wr16(0x4b203c, 0);
+    wr16(0x46ffa6, (uint16_t)rnd());                            /* the random seed */
+    wr32(0x46ffa0, rnd());                                      /* the frame: which hits sound and smoke */
+    for (uint32_t i = 0; i < 9; i++) wr16(0x4989e4 + 0x40 * i + 0x3e, (uint16_t)(1 + below(4)));   /* (KillAll divides by it) */
+    wr32(0x51891c, chance(10) ? 10 : below(8));                 /* the sounds in sequence */
+    for (uint32_t i = 0; i < 10; i++) wr32(0x52d028 + 0x10 * i, i < rd32(0x51891c));
+}
+static void targets_at(const kind *k, uint16_t value, unsigned pct_value)
+{
     uint16_t live = 0;
     for (uint32_t i = 1; i <= 4; i++) {
         const uint32_t r = k->base + i * k->stride;
@@ -1367,54 +1413,64 @@ static void shots_at(const kind *k, uint16_t value, unsigned pct_value)
         if (k->wide) { wr32(r + k->x, x); wr32(r + k->y, y); }
         else { wr16(r + k->x, (uint16_t)x); wr16(r + k->y, (uint16_t)y); }
         if (k->skip && chance(70)) wr16(r + k->skip, 0);
-        if (k->handler) wr32(r + k->handler, 0x4183ca);           /* RAIDEN's sound hook */
-        if (k->handler2) wr32(r + k->handler2, 0x4183ca);
+        if (k->handler) {
+            wr32(r + k->handler, death_handler(k->deaths));
+            if (chance(50)) wr32(r + k->handler - 4, rd32(0x4b2040 + 6 * below(8)));   /* points worth a bonus */
+        }
+        if (k->handler2) wr32(r + k->handler2, death_handler(k->deaths));
     }
     wr16(k->count, live);
 }
+static void shots_at(const kind *k, uint16_t value, unsigned pct_value)
+{
+    targets_world();
+    targets_at(k, value, pct_value);
+}
 #define SHOTS_AT(name, value, pct, ...)                                     \
-    static void in_shots_##name(void)                                       \
+    static void at_##name(void)                                             \
     {                                                                       \
         static const kind k = {__VA_ARGS__};                                \
-        shots_at(&k, value, pct);                                           \
-    }
-SHOTS_AT(enemy1, 0, 0, 0x4711e8, 0x527530, 0x38, 6, 4, 5, 0, false, 0, 0, 0x2e, 0)
-SHOTS_AT(enemy2, 0, 0, 0x47125a, 0x527816, 0x9a, 2, 4, 0, 0, false, 0, 6, 0x8a, 0)
-SHOTS_AT(enemy3, 0, 0, 0x479608, 0x527d88, 0x98, 2, 4, 0, 0, false, 0, 6, 0x62, 0)
-SHOTS_AT(enemy4, 0, 0, 0x494010, 0x5289be, 0x42, 2, 4, 5, 0, false, 0, 0, 0x34, 0)
-SHOTS_AT(enemy6, 0, 0, 0x49512c, 0x529542, 0xbe, 0xe, 0x10, 0, 0, false, 0, 0, 0x6e, 0)
-SHOTS_AT(enemy7, 0, 0, 0x495bb8, 0x529fa0, 0x74, 0xa, 0xc, 0, 0, false, 0, 0, 0x64, 0)
-SHOTS_AT(enemy8, 0, 0, 0x495588, 0x529842, 0xb6, 0xe, 0x12, 0, 0, false, 0, 0, 0x70, 0)
-SHOTS_AT(enemy9, 0, 0, 0x495db4, 0x52a27e, 0x4e, 4, 8, 15, 15, true, 0, 0, 0x42, 0)
-SHOTS_AT(class10, 0, 0, 0x496090, 0x52a70e, 0x52, 2, 4, 0, 0, false, 0, 0, 0x46, 0)
-SHOTS_AT(object2, 0, 0, 0x496334, 0x52a908, 0x44, 0x10, 0x12, 5, 0, false, 1, 6, 0x30, 0)
-SHOTS_AT(object3, 1, 80, 0x496650, 0x52aba2, 0x52, 0xa, 0xc, 0, 0, false, 1, 6, 0x3a, 0)
-SHOTS_AT(object4, 1, 80, 0x4967fc, 0x52aed4, 0x54, 0xa, 0xc, 0, 0, false, 1, 6, 0x3a, 0)
-static void in_shots_enemy5(void)
+        targets_at(&k, value, pct);                                         \
+    }                                                                       \
+    static void in_shots_##name(void) { targets_world(); at_##name(); }
+SHOTS_AT(enemy1, 0, 0, 0x4711e8, 0x527530, 0x38, 6, 4, 5, 0, false, 0, 0, 0x2e, 0, 1)
+SHOTS_AT(enemy2, 0, 0, 0x47125a, 0x527816, 0x9a, 2, 4, 0, 0, false, 0, 6, 0x8a, 0, 2)
+SHOTS_AT(enemy3, 0, 0, 0x479608, 0x527d88, 0x98, 2, 4, 0, 0, false, 0, 6, 0x62, 0, 3)
+SHOTS_AT(enemy4, 0, 0, 0x494010, 0x5289be, 0x42, 2, 4, 5, 0, false, 0, 0, 0x34, 0, 4)
+SHOTS_AT(enemy6, 0, 0, 0x49512c, 0x529542, 0xbe, 0xe, 0x10, 0, 0, false, 0, 0, 0x6e, 0, 6)
+SHOTS_AT(enemy7, 0, 0, 0x495bb8, 0x529fa0, 0x74, 0xa, 0xc, 0, 0, false, 0, 0, 0x64, 0, 7)
+SHOTS_AT(enemy8, 0, 0, 0x495588, 0x529842, 0xb6, 0xe, 0x12, 0, 0, false, 0, 0, 0x70, 0, 8)
+SHOTS_AT(enemy9, 0, 0, 0x495db4, 0x52a27e, 0x4e, 4, 8, 15, 15, true, 0, 0, 0x42, 0, 9)
+SHOTS_AT(class10, 0, 0, 0x496090, 0x52a70e, 0x52, 2, 4, 0, 0, false, 0, 0, 0x46, 0, 10)
+SHOTS_AT(object2, 0, 0, 0x496334, 0x52a908, 0x44, 0x10, 0x12, 5, 0, false, 1, 6, 0x30, 0, 11)
+SHOTS_AT(object3, 1, 80, 0x496650, 0x52aba2, 0x52, 0xa, 0xc, 0, 0, false, 1, 6, 0x3a, 0, 12)
+SHOTS_AT(object4, 1, 80, 0x4967fc, 0x52aed4, 0x54, 0xa, 0xc, 0, 0, false, 1, 6, 0x3a, 0, 13)
+static void at_enemy5(void)
 {
-    static const kind k = {0x494560, 0x528fb2, 0x3e, 2, 4, 0, 0, false, 0, 0x14, 0x30, 0};
-    shots_at(&k, 0, 0);
+    static const kind k = {0x494560, 0x528fb2, 0x3e, 2, 4, 0, 0, false, 0, 0x14, 0x30, 0, 5};
+    targets_at(&k, 0, 0);
     wr16(0x494584, (uint16_t)below(3));                         /* the last of a wave leaves an item */
     wr16(0x494586, (uint16_t)(6 * below(8)));
 }
-static void in_shots_armoured(void)
+static void in_shots_enemy5(void) { targets_world(); at_enemy5(); }
+static void at_armoured(void)
 {
-    static const kind k = {0x496eb8, 0x52b224, 0x4c, 2, 4, 5, 0, false, 1, 0, 0x28, 0x2c};
-    shots_at(&k, 0, 0);
+    static const kind k = {0x496eb8, 0x52b224, 0x4c, 2, 4, 5, 0, false, 1, 0, 0x28, 0x2c, 14};
+    targets_at(&k, 0, 0);
     for (uint32_t i = 1; i <= 4; i++) {
         const uint32_t r = k.base + i * k.stride;
         if (!rd16(r)) continue;
         wr16(r, (uint16_t)(chance(80) ? 2 | (rnd() & 0xd) : 1));
         if (chance(80)) wr16(r + 0x1a, (uint16_t)(1 + below(0x20)));
         wr16(r + 0x32, (uint16_t)(1 + below(8)));                 /* divisors */
-        wr16(r + 0x34, (uint16_t)(1 + below(8)));
+        wr16(r + 0x34, (uint16_t)(8 + below(8)));                 /* (few enough puffs for their record) */
+        wr16(r + 0x3e, (uint16_t)(rd16(r + 0x1a) + below(0x40)));   /* the health when a plate last broke */
     }
 }
+static void in_shots_armoured(void) { targets_world(); at_armoured(); }
 /* Pickups and the first kind of object: exactly state 1 is live; only those count. */
 static void ones(uint32_t count, uint32_t base, uint32_t stride)
 {
-    in_contacts();
-    shots_world();
     uint16_t live = 0;
     for (uint32_t i = 1; i <= 4; i++) {
         const uint32_t r = base + i * stride;
@@ -1426,18 +1482,20 @@ static void ones(uint32_t count, uint32_t base, uint32_t stride)
     }
     wr16(count, live);
 }
-static void in_shots_pickup(void) { ones(0x471006, 0x51f3b8, 8); }
-static void in_shots_object1(void) { ones(0x4711b6, 0x528f14, 0x14); }
+static void at_pickup(void) { ones(0x471006, 0x51f3b8, 8); }
+static void at_object1(void) { ones(0x4711b6, 0x528f14, 0x14); }
+static void in_shots_pickup(void) { targets_world(); at_pickup(); }
+static void in_shots_object1(void) { targets_world(); at_object1(); }
 /* Enemy shots, hazards and shapes near or past the end their types give. */
 static void in_shots_shot(void)
 {
-    static const kind k = {0x4b1048, 0x51f498, 0xc, 4, 2, 4, 4, false, 0, 0, 0, 0};
+    static const kind k = {0x4b1048, 0x51f498, 0xc, 4, 2, 4, 4, false, 0, 0, 0, 0, 0};
     shots_at(&k, 0, 0);
     for (uint32_t i = 1; i <= 4; i++) wr16(k.base + i * k.stride + 0xa, 0);
 }
 static void in_shots_hazard(void)
 {
-    static const kind k = {0x4b135a, 0x51fb94, 0x18, 2, 6, 15, 15, true, 0, 0, 0, 0};
+    static const kind k = {0x4b135a, 0x51fb94, 0x18, 2, 6, 15, 15, true, 0, 0, 0, 0, 0};
     shots_at(&k, 0, 0);
     for (uint32_t i = 1; i <= 4; i++) {
         wr16(k.base + i * k.stride + 0x16, 0);
@@ -1446,7 +1504,7 @@ static void in_shots_hazard(void)
 }
 static void in_shots_shape(void)
 {
-    static const kind k = {0x4b16b6, 0x51fd6e, 0x1e, 2, 6, 15, 15, true, 0, 0, 0, 0};
+    static const kind k = {0x4b16b6, 0x51fd6e, 0x1e, 2, 6, 15, 15, true, 0, 0, 0, 0, 0};
     shots_at(&k, 0, 0);
     for (uint32_t i = 1; i <= 4; i++) {
         wr16(k.base + i * k.stride + 0x16, 0);
@@ -1454,25 +1512,26 @@ static void in_shots_shape(void)
         wr32(k.base + i * k.stride + 6, rd32(k.base + i * k.stride + 6) + below(0x8000));
     }
 }
-/* The big enemies and the bosses: healthy, so that the hits leave them alive
- * (the deaths are the bosses' own code and need their level). */
-static void in_shots_big(void)
+/* The big enemies and the bosses: healthy, or about to blow up. */
+static uint16_t big_health(void) { return (uint16_t)(chance(60) ? 0x2000 : 1 + below(chance(50) ? 8 : 0x400)); }
+static void at_big(void)
 {
-    static const kind k = {0x497908, 0x52b2bc, 0x5a4, 2, 4, 0, 0, false, 0, 0, 0, 0};
-    shots_at(&k, 0x2000, 100);
+    static const kind k = {0x497908, 0x52b2bc, 0x5a4, 2, 4, 0, 0, false, 0, 0, 0, 0, 0};
+    targets_at(&k, big_health(), 80);
     for (uint32_t i = 1; i <= 4; i++) {
         wr32(k.base + i * k.stride + 0x42, SCRATCH);
         wr16(k.base + i * k.stride + 2, (uint16_t)(chance(50) ? 0x2000 : 0x400));
     }
+    for (uint32_t i = 3; i <= 4; i++) wr16(k.base + i * k.stride, 0);       /* the table holds two */
+    wr16(k.count, (uint16_t)((rd16(k.base + k.stride) != 0) + (rd16(k.base + 2 * k.stride) != 0)));
 }
-static void in_shots_boss(void)
+static void in_shots_big(void) { targets_world(); at_big(); }
+static void at_boss(void)
 {
-    in_contacts();
-    shots_world();
     static const uint32_t healths[] = {0x497ae0, 0x497d58, 0x497e08, 0x497eb8, 0x497f68, 0x4983a0};
     for (unsigned i = 0; i < 6; i++) {
         wr16(healths[i] + 2, (uint16_t)(chance(50) ? 0x400 : 0x2000));
-        wr16(healths[i], chance(80) ? 0x2000 : 0);
+        wr16(healths[i], chance(80) ? big_health() : 0);
     }
     for (uint32_t a = 0; a < 2; a++) {                          /* bodies and joints */
         for (uint32_t i = 0; i < 4; i++) {
@@ -1484,7 +1543,7 @@ static void in_shots_boss(void)
         wr32(a ? 0x49861c : 0x497b00, (below(0x60) << 15));
         wr32(a ? 0x498618 : 0x497b04, (below(0x60) << 15));
     }
-    wr16(0x498904, chance(80) ? 0x7000 : 0);                    /* the level 4 boss's segments */
+    wr16(0x498904, chance(80) ? chance(50) ? 0x7000 : big_health() : 0);                    /* the level 4 boss's segments */
     wr16(0x498906, (uint16_t)(chance(50) ? 0x400 : 0x2000));
     for (uint32_t i = 0; i < 9; i++) {
         const uint32_t r = 0x4989e4 + 0x40 * i;
@@ -1494,26 +1553,23 @@ static void in_shots_boss(void)
         wr16(r + 0x26, (uint16_t)(1 + below(4)));
         wr16(r + 0x3e, (uint16_t)(1 + below(4)));
     }
-    wr16(0x49e250, chance(80) ? 0x2000 : 0);                    /* the level 5 boss */
+    wr16(0x49e250, chance(80) ? big_health() : 0);                    /* the level 5 boss */
     wr16(0x49e252, (uint16_t)(chance(50) ? 0x400 : 0x2000));
     wr16(0x49e26a, (uint16_t)chance(20));
     wr32(0x49e270, below(0x80)); wr32(0x49e274, below(0x80));
     wr32(0x49e278, below(2));
+    wr32(0x49e28c, below(2));                                   /* its engine's sound */
     wr16(0x497b38, (uint16_t)(1 + below(0x70)));                /* (a hit resets them at 0) */
     wr16(0x4983dc, (uint16_t)(1 + below(0x70)));
     wr16(0x49880a, (uint16_t)chance(20));
-    for (uint32_t i = 0; i < 0x33; i++) {                       /* the lists their shakes go to */
-        wr16(0x52c396 + 0x12 * i, 0); wr16(0x52c9d6 + 0x12 * i, 0); wr16(0x52c71e + 0xe * i, 0);
-    }
-    wr16(0x497c8e, 0); wr16(0x497c90, 0); wr16(0x4984c6, 0);
+    wr16(0x497c98, (uint16_t)chance(30));
 }
-static void in_shots_final(void)
+static void in_shots_boss(void) { targets_world(); at_boss(); }
+static void at_final(void)
 {
-    in_contacts();
-    shots_world();
     static const uint32_t forms[] = {0x4a95b4, 0x4a9774, 0x4a9990};
     for (unsigned i = 0; i < 3; i++) {
-        wr32(forms[i], chance(50) ? 0x2000 + below(0x1000) : 0);
+        wr32(forms[i], chance(60) ? big_health() : 0);
         wr32(forms[i] + 4, 0x400);
     }
     wr32(0x4a95c4, 0xe + below(3));
@@ -1529,12 +1585,61 @@ static void in_shots_final(void)
         const bool on = chance(50);
         live += on;
         wr32(r + 4, on);
-        wr32(r, on && chance(80) ? 0x2000 : 0);
+        wr32(r, on && chance(80) ? big_health() : 0);
         wr16(r + 0xa, (uint16_t)(30 * below(0x90) + below(30)));
     }
     wr16(0x4a964c, live);
     wr16(0x4b1f94, (uint16_t)chance(10));
 }
+static void in_shots_final(void) { targets_world(); at_final(); }
+
+/* Everything there is to hit at once, for the blasts that burst and for
+ * KillAll: each kind there or not. */
+static void everything(void)
+{
+    static void (*const kinds[])(void) = {
+        at_enemy1, at_enemy2, at_enemy3, at_enemy4, at_enemy5, at_enemy6, at_enemy7, at_enemy8, at_enemy9, at_class10,
+        at_object2, at_object3, at_object4, at_armoured, at_pickup, at_object1, at_big, at_boss, at_final,
+    };
+    targets_world();
+    const unsigned pct = chance(30) ? 60 : 15;
+    for (unsigned i = 0; i < sizeof kinds / sizeof kinds[0]; i++) if (chance(pct)) kinds[i]();
+}
+static void in_blasts(void)
+{
+    everything();
+    uint16_t live = 0;
+    for (uint32_t i = 1; i <= 4; i++) {
+        const uint32_t r = 0x51f346 + 0xe * i;
+        wr16(r, 0);
+        if (!chance(i == 1 ? 90 : 25)) continue;
+        live++;
+        wr16(r, (uint16_t)(chance(60) ? 1 : chance(50) ? 0xa : 1 + below(0x20)));
+        wr16(r + 2, (uint16_t)below(chance(70) ? 0x80 : 0x200));
+        wr16(r + 4, (uint16_t)below(chance(70) ? 0x80 : 0x150));
+        wr32(r + 0xa, 4 * below(2));
+    }
+    wr16(0x4b0dc8, live);
+}
+static void in_kill_all(void) { everything(); }
+/* 429182: an explosion at (AX, BX). */
+static void in_explosion(void)
+{
+    targets_world();
+    WR_REG(R_EAX, 4, below(0x200));
+    WR_REG(R_EBX, 4, below(0x2000));
+}
+/* 41c05a: a burst's script (ESI), after the explosion that filled its tables. */
+static void in_burst(void)
+{
+    targets_world();
+    wr16(0x4accdc, (uint16_t)below(0x200));
+    wr16(0x4accde, (uint16_t)below(0x150));
+    static const uint32_t scripts[] = {0x4ad792, 0x4ad820, 0x4ad42a, 0x4ad5be, 0x4ad98c, 0x4addda, 0x4acf46};
+    WR_REG(R_ESI, 4, scripts[below(7)]);
+}
+/* 44763b: the sounds listed at EDX, in one of ten entries. */
+static void in_sound_sequence(void) { targets_world(); }
 
 /* The level script's moving objects (Movers_Step) in the contacts' world:
  * one to three, outlined (a few points around it, sometimes a single edge)
@@ -1856,7 +1961,6 @@ static const target k_targets[] = {
     {"Palette_StartFade", f_4135ba, in_palette_fade, 20},
     {"Boss3_FollowPath", f_42d318, in_follow_path, 100},
     {"Boss2_FollowPath", f_4299b8, in_follow_path2, 100},
-    {"Core_RunObjectExit", f_437c3a, in_object_exit, 20},
     {"Boss2_StepArmPaths_q", f_42aee4, in_step_points, 100},
     {"Boss3_StepLimbPaths_q", f_42e495, in_step_points2, 100},
     {"Render_Disc", f_4428cb, in_disc, 25},
@@ -1877,8 +1981,8 @@ static const target k_targets[] = {
     {"Player_DrawShips", f_4174fd, in_draw_ships, 25},
     {"Player_Weapons", f_4183ee, in_weapons, 25},
     {"Player_DrawBeams", f_41897e, in_beams, 25},
-    {"Player1_Contacts", f_4328ef, in_contacts, 25},
-    {"Player2_Contacts", f_432974, in_contacts, 25},
+    {"Player1_Contacts", f_4328ef, in_contacts, 100},
+    {"Player2_Contacts", f_432974, in_contacts, 100},
     {"Movers_Step", f_413f32, in_movers, 25},
     {"Shots_VsEnemyShots", f_434c32, in_shots_shot, 50},
     {"Shots_VsHazards", f_434cc7, in_shots_hazard, 50},
@@ -1905,6 +2009,12 @@ static const target k_targets[] = {
     {"Shots_VsBoss4", f_4359e7, in_shots_boss, 50},
     {"Shots_VsBoss5", f_435a42, in_shots_boss, 50},
     {"Shots_VsFinalBoss", f_435a81, in_shots_final, 50},
+    {"Blasts_Burst", f_436399, in_blasts, 200},
+    {"KillAll", f_4241f2, in_kill_all, 50},
+    {"KillObjects", f_424252, in_kill_all, 50},
+    {"Core_Explosion", f_429182, in_explosion, 25},
+    {"Core_Spawn", f_41c05a, in_burst, 25},
+    {"Sound_PlaySequence", f_44763b, in_sound_sequence, 10},
     {"Ship0_Fire1", f_418471, in_fire, 10},
     {"Ship0_Fire2", f_4184df, in_fire, 10},
     {"Ship1_Fire1", f_41847c, in_fire, 10},

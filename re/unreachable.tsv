@@ -345,3 +345,139 @@
 44000c	Shot_BeamHitsEnemyShot	superseded by collide.c (only the generated scan calls it)
 440028	Shot_BeamHitsHazard	superseded by collide.c (only the generated scan calls it)
 440044	Shot_BeamHitsShape	superseded by collide.c (only the generated scan calls it)
+#   The hits and deaths of the enemies, the bosses and the script's objects,
+#   the blasts' burst and KillAll (src/core/deaths.c, bosses.c, sweep.c,
+#   effects.c). The death handlers' addresses are stored in the records (from
+#   the tables they are set up from) and called only through 0x46ffb8, which
+#   only those routines do; deaths.c tells them apart by address.
+41cf37	Wreck_PieceSpeed	superseded by bosses.c
+422a75	Objects1_Kill	superseded by sweep.c
+422c89	Objects2_Kill	superseded by sweep.c
+422f9b	Objects3_Kill	superseded by sweep.c
+423473	Objects4_Kill	superseded by sweep.c
+423d16	Pickups_Kill	superseded by sweep.c
+4247ad	Enemy1_RemoveAll	superseded by sweep.c
+424b2a	Enemy2_RemoveAll	superseded by sweep.c
+424fcd	Enemy3_RemoveAll	superseded by sweep.c
+4251f1	Enemy4_RemoveAll	superseded by sweep.c
+4253db	Enemy5_RemoveAll	superseded by sweep.c
+4259c0	Enemy6_RemoveAll	superseded by sweep.c
+425e95	Enemy8_RemoveAll	superseded by sweep.c
+426203	Enemy7_RemoveAll	superseded by sweep.c
+4264b8	Enemy9_RemoveAll	superseded by sweep.c
+426752	Class10_RemoveAll	superseded by sweep.c
+427498	BigEnemies_Kill	superseded by sweep.c
+42bed2	Boss2_Kill	superseded by sweep.c
+42d529	Boss3_ArmShake	superseded by bosses.c
+42f445	Boss3_Kill	superseded by sweep.c
+42fd3c	Boss4_Kill	superseded by sweep.c
+4305ee	Boss5_Kill	superseded by sweep.c
+43157b	FinalTurrets_Kill	superseded by sweep.c
+4328bc	KillAll_Bosses	superseded by sweep.c
+4343b1	BigEnemy_PartCentre	superseded by contacts.c
+4345d4	Boss4_SegmentBox	superseded by contacts.c
+4345eb	Boss5_Box	superseded by contacts.c
+434671	FinalDome_Box	superseded by contacts.c
+4363d2	Blast_HitEverything	superseded by sweep.c
+436e87	Blast_Explode	superseded by sweep.c
+4375d6	Blast_NearestBoss2Arm	superseded by sweep.c
+43760d	Blast_NearestBoss3Arm	superseded by sweep.c
+43763e	Blast_Reach	superseded by sweep.c
+437774	Pickup_Hit	superseded by deaths.c
+4379a8	Object1_Hit	superseded by deaths.c
+437c3a	Core_RunObjectExit	superseded by deaths.c
+437c67	Object2_Explode	superseded by deaths.c (a death handler: only the records of the superseded routines name it)
+437ea0	Core_ObjectStart1	superseded by deaths.c
+437ece	Object_ExplodeA	superseded by deaths.c (a death handler: only the records of the superseded routines name it)
+437ffb	Object_ExplodeB	superseded by deaths.c (a death handler: only the records of the superseded routines name it)
+438128	Object_ExplodeC	superseded by deaths.c (a death handler: only the records of the superseded routines name it)
+438255	Object_ExplodeD	superseded by deaths.c (a death handler: only the records of the superseded routines name it)
+4384b7	Core_ObjectStart2	superseded by deaths.c
+4384e5	Object_ExplodeE	superseded by deaths.c (a death handler: only the records of the superseded routines name it)
+438616	Object_ExplodeF	superseded by deaths.c (a death handler: only the records of the superseded routines name it)
+438753	Object_ExplodeG	superseded by deaths.c (a death handler: only the records of the superseded routines name it)
+438890	Object_ExplodeH	superseded by deaths.c (a death handler: only the records of the superseded routines name it)
+438c23	Enemy1_Hit	superseded by deaths.c
+438c3b	Enemy1_Die	superseded by deaths.c
+438c62	Enemy1_Explode	superseded by deaths.c (a death handler: only the records of the superseded routines name it)
+439024	Enemy2_Hit	superseded by deaths.c
+43903c	Enemy2_Die	superseded by deaths.c
+439069	Enemy2_ExplodeA	superseded by deaths.c (a death handler: only the records of the superseded routines name it)
+43911a	Enemy2_ExplodeB	superseded by deaths.c (a death handler: only the records of the superseded routines name it)
+439421	Enemy3_Hit	superseded by deaths.c
+439439	Enemy3_Die	superseded by deaths.c
+439460	Enemy3_ExplodeA	superseded by deaths.c (a death handler: only the records of the superseded routines name it)
+439529	Enemy3_ExplodeB	superseded by deaths.c (a death handler: only the records of the superseded routines name it)
+4395f2	Enemy3_ExplodeC	superseded by deaths.c (a death handler: only the records of the superseded routines name it)
+4396bb	Enemy3_ExplodeD	superseded by deaths.c (a death handler: only the records of the superseded routines name it)
+439784	Enemy3_ExplodeE	superseded by deaths.c (a death handler: only the records of the superseded routines name it)
+439bb9	Enemy4_Hit	superseded by deaths.c
+439bd1	Enemy4_Die	superseded by deaths.c
+439bf8	Enemy4_ExplodeA	superseded by deaths.c (a death handler: only the records of the superseded routines name it)
+439cd0	Enemy4_ExplodeB	superseded by deaths.c (a death handler: only the records of the superseded routines name it)
+439ffe	Enemy5_Hit	superseded by deaths.c
+43a01e	Enemy5_Die	superseded by deaths.c
+43a0b0	Enemy5_ExplodeBurst	superseded by deaths.c (a death handler: only the records of the superseded routines name it)
+43a170	Enemy5_ExplodeA	superseded by deaths.c (a death handler: only the records of the superseded routines name it)
+43a186	Enemy5_ExplodeB	superseded by deaths.c (a death handler: only the records of the superseded routines name it)
+43a2f8	Enemy5_ExplodeC	superseded by deaths.c (a death handler: only the records of the superseded routines name it)
+43a3c9	Enemy5_ExplodeD	superseded by deaths.c (a death handler: only the records of the superseded routines name it)
+43a6b9	Armoured_Hit	superseded by deaths.c
+43a7a0	Armoured_Explode	superseded by deaths.c (a death handler: only the records of the superseded routines name it)
+43a819	Armoured_ExplodeNone	superseded by deaths.c (a death handler: only the records of the superseded routines name it)
+43aa70	BigEnemy_Hit	superseded by bosses.c
+43b7c3	BigEnemy_WreckBlast	superseded by bosses.c
+43ba76	Enemy6_Hit	superseded by deaths.c
+43ba92	Enemy6_Die	superseded by deaths.c
+43bb05	Enemy6_ExplodeA	superseded by deaths.c (a death handler: only the records of the superseded routines name it)
+43bcb1	Enemy6_ExplodeB	superseded by deaths.c (a death handler: only the records of the superseded routines name it)
+43c0b3	Enemy7_Hit	superseded by deaths.c
+43c0cf	Enemy7_Die	superseded by deaths.c
+43c14d	Enemy7_Explode	superseded by deaths.c (a death handler: only the records of the superseded routines name it)
+43c54c	Enemy8_Hit	superseded by deaths.c
+43c568	Enemy8_Die	superseded by deaths.c
+43c5dc	Enemy8_Explode	superseded by deaths.c (a death handler: only the records of the superseded routines name it)
+43ca17	Boss2_Hit	superseded by bosses.c
+43cb50	Boss2_Damage	superseded by bosses.c
+43d0dd	Boss2_ArmHit	superseded by bosses.c
+43d1c5	Boss2_ArmDamage	superseded by bosses.c
+43d536	Boss3_Hit	superseded by bosses.c
+43d638	Boss3_Damage	superseded by bosses.c
+43da54	Boss4_Hit	superseded by bosses.c
+43e0fd	Boss5_Hit	superseded by bosses.c
+43e149	Boss5_HitPart	superseded by bosses.c
+43e6ba	FinalOuter_Hit	superseded by bosses.c
+43e847	Final_Explode	superseded by bosses.c
+43ef55	Boss6_Damage	superseded by bosses.c
+43f263	FinalTurret_Hit	superseded by bosses.c
+43f288	FinalTurret_Die	superseded by bosses.c
+43f66e	FinalCore_Hit	superseded by bosses.c
+43fa51	Enemy9_Hit	superseded by deaths.c
+43fa69	Enemy9_Die	superseded by deaths.c
+43fa90	Enemy9_ExplodeA	superseded by deaths.c (a death handler: only the records of the superseded routines name it)
+43fac1	Enemy9_ExplodeB	superseded by deaths.c (a death handler: only the records of the superseded routines name it)
+43faf2	Enemy9_ExplodeBurst	superseded by deaths.c (a death handler: only the records of the superseded routines name it)
+43fdf2	Class10_Hit	superseded by deaths.c
+43fe0a	Class10_Die	superseded by deaths.c
+43fe31	Class10_Explode	superseded by deaths.c (a death handler: only the records of the superseded routines name it)
+440067	Burst_Small	superseded by effects.c
+440278	Burst_Small2	superseded by effects.c
+440489	Burst_Medium	superseded by effects.c
+4406c0	Burst_Medium2	superseded by effects.c
+4408f7	Burst_Large	superseded by effects.c
+440b2e	Burst_Large2	superseded by effects.c
+440dfa	Burst_Boss3	superseded by effects.c
+440f01	Burst_Huge	superseded by effects.c
+4413bb	Burst_Segment	superseded by effects.c
+4415f2	Burst_Head	superseded by effects.c
+441829	Burst_Tail	superseded by effects.c
+441a86	Burst_Boss5	superseded by effects.c
+4474dd	Sound_Play20	superseded by sound.c (its callers are plain C)
+44750c	Sound_Play21To24	superseded by sound.c (its callers are plain C)
+447559	Sound_Play25	superseded by sound.c (its callers are plain C)
+447967	Sound_Play39	superseded by sound.c (its callers are plain C)
+4479a4	Sound_Play3A	superseded by sound.c (its callers are plain C)
+447a0b	Sound_Play43And45	superseded by sound.c (its callers are plain C)
+447a52	Sound_Play42	superseded by sound.c (its callers are plain C)
+447aa6	Sound_Play3CTo3E	superseded by sound.c (its callers are plain C)
+447af7	Sound_Play3F	superseded by sound.c (its callers are plain C)

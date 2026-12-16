@@ -71,7 +71,7 @@ typedef enum { FROM_NONE, FROM_CONST, FROM_ARG } source;
 typedef struct {
     uint32_t addr;
     uint8_t n;
-    uint8_t ids[3];
+    uint8_t ids[4];
     uint8_t flags;
     source pan, volume;
     uint32_t volume_value;
@@ -98,11 +98,21 @@ static const sound_helper k_helpers[] = {
     {0x447439, 1, {0x1d}, 4, FROM_NONE, FROM_ARG, 0, 0x5199e4, 4},
     {0x447476, 1, {0x1e}, 4, FROM_NONE, FROM_ARG, 0, 0x5199e8, 4},
     {0x4474b3, 1, {0x1f}, 4, FROM_NONE, FROM_ARG, 0, 0, 0},
+    {0x4474dd, 1, {0x20}, 6, FROM_ARG, FROM_ARG, 0, 0, 0},
+    {0x44750c, 4, {0x21, 0x22, 0x23, 0x24}, 6, FROM_ARG, FROM_ARG, 0, 0, 0},
     {0x447559, 1, {0x25}, 6, FROM_ARG, FROM_ARG, 0, 0, 0},
+    {0x447588, 2, {0x26, 0x27}, 6, FROM_ARG, FROM_ARG, 0, 0, 0},
     {0x4475c1, 3, {0x28, 0x29, 0x2a}, 6, FROM_ARG, FROM_CONST, 0x3e8, 0, 0},
+    {0x447608, 1, {0x2b}, 6, FROM_ARG, FROM_CONST, 0x3e8, 0, 0},
     {0x447670, 1, {0x0e}, 6, FROM_ARG, FROM_CONST, 0x3e8, 0, 0},
     {0x4476a3, 1, {0x15}, 0, FROM_NONE, FROM_NONE, 0, 0, 0},
     {0x44779f, 1, {0x12}, 4, FROM_NONE, FROM_ARG, 0, 0, 0},
+    {0x447967, 1, {0x39}, 4, FROM_NONE, FROM_ARG, 0, 0x5199ec, 0x3c},
+    {0x4479a4, 1, {0x3a}, 4, FROM_NONE, FROM_ARG, 0, 0x5199f0, 0x96},
+    {0x447a0b, 2, {0x43, 0x45}, 4, FROM_NONE, FROM_ARG, 0, 0x5199f4, 0xb4},
+    {0x447a52, 1, {0x42}, 4, FROM_NONE, FROM_ARG, 0, 0, 0},
+    {0x447aa6, 3, {0x3c, 0x3d, 0x3e}, 4, FROM_NONE, FROM_ARG, 0, 0x5199f8, 0xa0},
+    {0x447af7, 1, {0x3f}, 4, FROM_NONE, FROM_ARG, 0, 0x5199fc, 0x78},
 };
 
 static const sound_helper *helper(uint32_t addr)
@@ -163,7 +173,9 @@ HAND_FN(4473a3) { helper_entry(0x4473a3); }
 HAND_FN(4473c7) { helper_entry(0x4473c7); }
 HAND_FN(4473eb) { helper_entry(0x4473eb); }
 HAND_FN(4474b3) { helper_entry(0x4474b3); }
+HAND_FN(447588) { helper_entry(0x447588); }
 HAND_FN(4475c1) { helper_entry(0x4475c1); }
+HAND_FN(447608) { helper_entry(0x447608); }
 HAND_FN(447670) { helper_entry(0x447670); }
 HAND_FN(4476a3) { helper_entry(0x4476a3); }
 HAND_FN(44779f) { helper_entry(0x44779f); }
@@ -179,5 +191,31 @@ void sound_stop(uint32_t id)
 HAND_FN(4470f4)
 {
     shell(0x40119fu, 0x447103u);
+    x86_ret();
+}
+
+/* 0x44763b: the sounds of the list at `list`, one after the other, at the
+ * pan and volume (the parameters at 0x518920), in a free entry of the ten at
+ * 0x52d028; nothing when all are in use. */
+void sound_sequence(uint32_t pan, uint32_t volume, uint32_t list)
+{
+    if (rd32(0x51891c) == 10) return;
+    uint32_t e = 0x52d018;
+    do e += 0x10; while (rd32(e));
+    wr32(e, 1);
+    wr32(0x518938, volume);
+    wr32(0x518924, pan);
+    wr32(0x518930, pan);
+    wr32(0x51893c, pan);
+    wr32(e + 4, 0x518920);
+    wr32(e + 8, list);
+    wr32(e + 0xc, 0);
+    wr32(0x51891c, rd32(0x51891c) + 1);
+}
+
+/* EAX, ECX, EDX. */
+HAND_FN(44763b)
+{
+    sound_sequence(EAX, ECX, EDX);
     x86_ret();
 }

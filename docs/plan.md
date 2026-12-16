@@ -94,18 +94,17 @@ Three stages; the first two are done, the third is the way to plain C.
 
 ### Stage C tasks
 
-Where it stands (2026-12-15, default build): 265 functions hand-written (105
-game-state entries, 158 register-exact, 2 unchecked), 314 unreachable or
-superseded ones stubbed (`re/unreachable.tsv`), 536 generated functions still
-linked (~1.13 MB of compiled code).
+Where it stands (2026-12-15, default build): 263 functions hand-written (103
+game-state entries, 158 register-exact, 2 unchecked), 445 unreachable or
+superseded ones stubbed (`re/unreachable.tsv`), 407 generated functions still
+linked (~0.85 MB of compiled code).
 
 Order from here:
 
 1. Coverage: the other missing recordings (rare situations), before the
    bosses and the script
-2. Enemy collision and spawning together with the level script (with the
-   hit, death and hitbox routines), then the rest of the subsystems;
-   milestone: all gameplay in C
+2. Enemy spawning together with the level script, then the rest of the
+   subsystems; milestone: all gameplay in C
 3. Embedded data, C structs, the build without the recompiler
 
 - [x] **Game-state check mode** in the differential harness (`HAND_STATE`):
@@ -267,8 +266,7 @@ Order from here:
         `src/core/enemies.c`. What the classes share stays register-level
         for now and is called with `core_call`: the target and distance
         (`0x4422d6`, `0x41b494`), the bullet spawner `0x41b563`, the 3D
-        helpers, the death routines (also used by the collision code) and
-        class 6's turret aim and volley. Collision (`Player_CheckContact_q`,
+        helpers and class 6's turret aim and volley. Collision (`Player_CheckContact_q`,
         and the collision passes the enemy step runs, `0x434c32`..`0x435bd6`)
         and spawning are items of their own below
     - [x] Classes 1-7 (`0x424512`, `0x4247d5`/`0x424828`, `0x424b55`/
@@ -285,17 +283,21 @@ Order from here:
           stubbed in `re/unreachable.tsv`. The scan's handler variable
           `0x46ffb0` is also the sounds' callback variable; the C keeps what
           the original does then (the comment at the top of `collide.c`)
-    - [ ] The hit routines and spawning, and the other objects the
-          frame's enemy step drives (`0x4264e0`, table `0x52a760`). With them
-          the routines the collision passes share with the contact code
-          (moved here from the helpers library): the enemies' hit routines
-          (`0x438c23`, `0x439bb9`, `0x439ffe`, `0x43fa51`, `0x43ba76`,
-          `0x43c54c`, `0x43c0b3`, `0x439024`, `0x439421`, `0x43fdf2`),
-          which fall through into the classes' death code (`0x438c3b`..),
-          the bosses' death routines (`0x43aa70`, 732 instructions,
-          `0x43da54`, `0x43e0fd`), the hitbox routines (`0x434671`,
-          `0x4345eb`, `0x4345d4`, `0x4343b1`, and the boxes `0x4342e0`..
-          `0x4345a6`), the explosion `0x41c05a` and the pixel test `0x433b65`
+    - [x] Hits and deaths: the hit routines of the enemy classes 1-10, the
+          armoured objects, the pickups and the script's objects and their
+          32 death handlers (`src/core/deaths.c`), of the big enemies and the
+          bosses with their smoke, shakes and explosions (`bosses.c`), what
+          explosions are made of (`effects.c`: pieces, puffs, rings, debris
+          and the scripted bursts, `0x41c05a`), and what hits everything at
+          once (`sweep.c`: the blasts that burst `0x436399`, `KillAll`
+          `0x4241f2`, the objects' `0x424252`). The shots, the contacts and
+          the script's moving objects call them as C. The superseded
+          routines are stubbed. The boxes of the small enemies' records
+          (`0x4342e0`..`0x4345a6`), the segment test and the pixel test
+          `0x433b65` stay register-level, as does what is left of the level 2
+          boss's wreck (`0x42753e`)
+    - [ ] Spawning, and the other objects the frame's enemy step drives
+          (`0x4264e0`, table `0x52a760`)
   - [x] Player: controls, movement, weapons, special ships, assembling, hits,
         lives and the two-player rules. Each player has its own copy of most
         routines (player 2's on its fields, +0x158). The frame's steps:
@@ -332,8 +334,8 @@ Order from here:
     - [x] Contacts and hits (`contacts.c`): `Player1_Contacts` /
           `Player2_Contacts` (`0x4328ef`, `0x432974`) with the pickups,
           the floating part, the contact scan (`0x4329f9`) and the
-          player's hit and explosion (`0x433bd3`, `0x433d4d`). The enemies'
-          and bosses' hit routines stay register-level
+          player's hit and explosion (`0x433bd3`, `0x433d4d`). What a
+          contact does to the enemies is in `deaths.c` and `bosses.c`
     - [x] The level script's moving objects (`movers.c`, `Movers_Step`
           `0x413f32`; listed earlier as the shots against the enemies, which
           they are not): sprites the script sends to a target point
@@ -392,9 +394,7 @@ Order from here:
   - [ ] Branches no recording takes in functions that run:
         `Ship1_Disassemble` / `Ship2_Disassemble` (from
         `Ship1_SelectOrAssemble` and `0x41714c`), `0x41c55f` (from
-        `0x41c4b9`, `0x41c4f1`), `0x442049` / `0x442248` (from `0x439e27`,
-        `0x439f14`), `0x42d529`, `0x4375d6`, `0x43760d` (from `0x4363d2`),
-        `0x446011`, `0x44604c` (from `0x445c73`), and the functions only
+        `0x41c4b9`, `0x41c4f1`), `0x446011`, `0x44604c` (from `0x445c73`), and the functions only
         these call
 - [ ] **Embedded data**: jump tables and the constants the game patches into
       its own code become C tables and variables, so the code image

@@ -3,14 +3,13 @@
  * Each class has a table of records (k_enemy_class in game.h); every frame
  * its driver (called from 0x4244a8 with the others) moves each live record,
  * runs its state handler from the class's handler table, and draws it. The
- * drivers and the class's "remove all" routines are the entries (HAND_STATE
- * in replaced.h); they leave the registers as they found them.
+ * drivers are the entries (HAND_STATE in replaced.h); they leave the
+ * registers as they found them. How the enemies die is in deaths.c.
  *
  * What the classes share stays register-level for now and is called with
  * core_call: Core_PickNearerPlayer (0x4422d6), Core_PlayerDistance
- * (0x41b494), the bullet spawner (0x41b563), the 3D helpers, the death
- * routines (also used by the collision code) and the handlers in the
- * handler tables that the C here does not have.
+ * (0x41b494), the bullet spawner (0x41b563), the 3D helpers and the handlers
+ * in the handler tables that the C here does not have.
  *
  * Positions: y (+4) in half pixels, x (+6) in 1/32 half pixels of the
  * playfield; the view's scroll (G_SCROLL_X) is in half pixels.
@@ -44,23 +43,6 @@ static void pick_target(uint16_t ax, uint16_t bx)
     pick_nearer_player(ax, bx);
     DIFF_POISON(R_EAX, 2);                         /* the original leaves AX and BX set */
     DIFF_POISON(R_EBX, 2);
-}
-
-/* "Remove all" (KillAll): every live record of a class dies through the
- * class's death routine (register-level, shared with the collision code:
- * score, death handler, freeing), called with EDI at the record; the loop
- * goes on from the EDI it leaves. `ret` is the original return address. */
-static void remove_all(uint32_t count, uint32_t before, uint32_t stride, rt_func die, uint32_t ret)
-{
-    uint16_t n = rd16(count);
-    if (!n) return;
-    uint32_t e = before;
-    do {
-        do e += stride; while (!rd16(e));
-        WR_REG(R_EDI, 4, e);
-        core_call(die, ret);
-        e = EDI;
-    } while (--n);
 }
 
 /* ---- class 1 (table 0x527568, 0x38 bytes) --------------------------------------
@@ -223,15 +205,6 @@ HAND_FN(424512)
             wr16(G_LOOP_LEFT, (uint16_t)(rd16(G_LOOP_LEFT) - 1));
         } while (rd16(G_LOOP_LEFT));
     }
-    entry_regs_restore(&saved);
-    x86_ret();
-}
-
-/* Enemy1_RemoveAll (0x4247ad): its death routine is 0x438c3b. */
-HAND_FN(4247ad)
-{
-    const entry_regs saved = entry_regs_save();
-    remove_all(E1_COUNT, E1_BEFORE, E1_STRIDE, f_438c3b, 0x4247ceu);
     entry_regs_restore(&saved);
     x86_ret();
 }
@@ -629,15 +602,6 @@ HAND_FN(424bb7)
     x86_ret();
 }
 
-/* Enemy3_RemoveAll (0x424fcd): its death routine is 0x439439. */
-HAND_FN(424fcd)
-{
-    const entry_regs saved = entry_regs_save();
-    remove_all(E3_COUNT, E3_BEFORE, E3_STRIDE, f_439439, 0x424ff1u);
-    entry_regs_restore(&saved);
-    x86_ret();
-}
-
 /* ---- class 4 (table 0x528a00, 0x42 bytes) -------------------------------------
  *   +0  word  in use            +2  word  x               +4  word  y (pixels)
  *   +6  word  x speed           +8  word  hit flash
@@ -751,15 +715,6 @@ HAND_FN(424ff8)
     x86_ret();
 }
 
-/* Enemy4_RemoveAll (0x4251f1): its death routine is 0x439bd1. */
-HAND_FN(4251f1)
-{
-    const entry_regs saved = entry_regs_save();
-    remove_all(E4_COUNT, E4_BEFORE, E4_STRIDE, f_439bd1, 0x425212u);
-    entry_regs_restore(&saved);
-    x86_ret();
-}
-
 /* ---- class 5 (table 0x528ff0, 0x3e bytes) -------------------------------------
  *   +0  word  in use            +2  word  x (half pixels)  +4  word  y
  *   +6  word  y speed           +8  byte  wave pattern (offset in 0x494564),
@@ -864,16 +819,6 @@ HAND_FN(425219)
             wr16(G_LOOP_LEFT, (uint16_t)(rd16(G_LOOP_LEFT) - 1));
         } while (rd16(G_LOOP_LEFT));
     }
-    entry_regs_restore(&saved);
-    x86_ret();
-}
-
-/* Enemy5_RemoveAll (0x4253db): its death routine is 0x43a01e (which also
- * counts down the wave's bonus). */
-HAND_FN(4253db)
-{
-    const entry_regs saved = entry_regs_save();
-    remove_all(E5_COUNT, E5_BEFORE, E5_STRIDE, f_43a01e, 0x4253fcu);
     entry_regs_restore(&saved);
     x86_ret();
 }
@@ -1050,15 +995,6 @@ HAND_FN(425403)
     x86_ret();
 }
 
-/* Enemy6_RemoveAll (0x4259c0): its death routine is 0x43ba92. */
-HAND_FN(4259c0)
-{
-    const entry_regs saved = entry_regs_save();
-    remove_all(E6_COUNT, E6_BEFORE, E6_STRIDE, f_43ba92, 0x4259e4u);
-    entry_regs_restore(&saved);
-    x86_ret();
-}
-
 /* ---- class 7 (table 0x52a014, 0x74 bytes): a cruiser on a path -----------------
  *   +0  word  health (non-zero: in use)   +2 word  health per damage stage
  *   +4  dword path position (6-byte entries copied to +8, 0xffff ends:
@@ -1231,15 +1167,6 @@ HAND_FN(425ec0)
     x86_ret();
 }
 
-/* Enemy7_RemoveAll (0x426203): its death routine is 0x43c0cf. */
-HAND_FN(426203)
-{
-    const entry_regs saved = entry_regs_save();
-    remove_all(E7_COUNT, E7_BEFORE, E7_STRIDE, f_43c0cf, 0x426224u);
-    entry_regs_restore(&saved);
-    x86_ret();
-}
-
 /* ---- class 8 (table 0x5298f8, 0xb6 bytes): a bomber that launches craft ----------
  *   +0  word  health (non-zero: in use)   +2 word  health per damage stage
  *   +4  dword steers across towards the target when non-zero
@@ -1408,15 +1335,6 @@ HAND_FN(4259eb)
     x86_ret();
 }
 
-/* Enemy8_RemoveAll (0x425e95): its death routine is 0x43c568. */
-HAND_FN(425e95)
-{
-    const entry_regs saved = entry_regs_save();
-    remove_all(E8_COUNT, E8_BEFORE, E8_STRIDE, f_43c568, 0x425eb9u);
-    entry_regs_restore(&saved);
-    x86_ret();
-}
-
 /* ---- class 9 (table 0x52a2cc, 0x4e bytes): a diving fighter --------------------
  *   +0  word  in use            +2  word  0 waits, 1 dives along a path,
  *                                         2 flies off (freed off the playfield)
@@ -1554,11 +1472,3 @@ HAND_FN(42622b)
     x86_ret();
 }
 
-/* Enemy9_RemoveAll (0x4264b8): its death routine is 0x43fa69. */
-HAND_FN(4264b8)
-{
-    const entry_regs saved = entry_regs_save();
-    remove_all(E9_COUNT, E9_BEFORE, E9_STRIDE, f_43fa69, 0x4264d9u);
-    entry_regs_restore(&saved);
-    x86_ret();
-}

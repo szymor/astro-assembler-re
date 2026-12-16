@@ -125,6 +125,15 @@ FIXED_BOX(434495, 0x1c, 0x20, 0xc, 0xa)
 FIXED_BOX(4344b8, 0x24, 0x28, 0xc, 0xa)
 FIXED_BOX(4344db, 0x2c, 0x30, 0x8, 0x7)
 
+BOX_FN(4345a6)                                  /* class 10 */
+    SET_CX(F16(2)); SET_AX(F16(4));
+    SET_CX(add16(CXV, F16(0xc))); SET_AX(add16(AXV, F16(0xe)));
+    SET_CX(sub16(CXV, SCROLL));
+    SET_CX(add16(CXV, F16(0x3a))); SET_AX(add16(AXV, F16(0x3c)));
+    SET_DX(CXV); SET_BX(AXV);
+    SET_DX(add16(DXV, F16(0x3e))); SET_BX(add16(BXV, F16(0x40)));
+BOX_END
+
 BOX_FN(43457c)
     r.ecx = rd32(EDI + 4); r.eax = rd32(EDI + 8);
     r.ecx = sar32(r.ecx, 15); r.eax = sar32(r.eax, 15);
