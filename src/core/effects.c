@@ -193,6 +193,8 @@ static const struct {
         {0x4ae7bc, 0x4ae84c, 0x4ae8d0, 0x4ae950, 0x4ae9c4, 0x4aea50, 0x4aeadc, 0x4aeb54, 0x4aebd0, 0x4aec90, 0x4aed18, 0x4aedbc, 0x4afd64, 0x4afd50}},
     [BURST_BOMB] = {0x42, 0x37, 0x4ad0b4, "SSSSSSSSSSSSL", 0,
         {0x4ae7bc, 0x4ae84c, 0x4ae8d4, 0x4ae954, 0x4ae9c4, 0x4aea50, 0x4aeae0, 0x4aeb58, 0x4aebd0, 0x4aec90, 0x4aed1c, 0x4aedc0, 0x4af934}},
+    [BURST_BOSS2] = {0x64, 0x50, 0x4ad4ec, "SSSSSSSSSSSSSML", 0x7000,
+        {0x4ae7bc, 0x4ae84c, 0x4ae8d0, 0x4ae950, 0x4ae9c4, 0x4aea50, 0x4aeadc, 0x4aeb54, 0x4aebd0, 0x4aec90, 0x4aed18, 0x4aedbc, 0x4af704, 0x4af818, 0x4af92c}},
     [BURST_BOSS3] = {0x78, 0x64, 0x4acf46, "SMLSML", 0x3f,
         {0x4afb34, 0x4afc48, 0x4afd5c, 0x4af704, 0x4af818, 0x4af92c}},
     [BURST_SEGMENT] = {0x30, 0x28, 0x4ad792, "SSSSSSSSSSSSML", 0,
@@ -242,24 +244,4 @@ void explosion(uint16_t x, uint16_t fy)
     debris(x, fy, 2, &k_debris_small);
     cue_add(0x4bc20f, 0);
     sound_panned(0x447588, pan_of(x), 0x3de);
-}
-
-/* ---- the entries, for the generated callers that are left ------------------------------ */
-
-/* 0x41c05a: the script at ESI (the level 2 boss's wreck, 0x44115e). */
-HAND_FN(41c05a)
-{
-    const entry_regs saved = entry_regs_save();
-    burst_run(ESI);
-    entry_regs_restore(&saved);
-    x86_ret();
-}
-
-/* 0x429182: x in EAX, y in EBX (the same wreck's parts). */
-HAND_FN(429182)
-{
-    const entry_regs saved = entry_regs_save();
-    explosion((uint16_t)EAX, (uint16_t)EBX);
-    entry_regs_restore(&saved);
-    x86_ret();
 }

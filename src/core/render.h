@@ -31,3 +31,6 @@ void draw_faces(uint32_t faces);
 /* Render_TextureCentred (0x442e98): the texture set up at 0x4b3bb4.. centred
  * in its quad, rotated by `angle` (texture.c). */
 void texture_centred(uint32_t angle);
+/* Render_TextureAffine (0x442ecc): the same with its half size and offsets set
+ * up by the caller too. */
+void texture_affine(uint32_t angle);

@@ -73,6 +73,12 @@ void damage_smoke(uint32_t health, const smoke_step *steps, uint16_t x, uint16_t
 /* Bosses 2 and 3 shake: an entry in their shake lists. */
 void boss3_arm_shake(uint32_t strength, uint32_t frames);   /* 0x42d529 */
 
+/* Boss 2 throws itself at the player: a shake along a longer curve. */
+void boss2_kick(uint32_t angle, uint32_t strength);
+
+/* The level's next script will be this section's (the difficulty's variant). */
+void next_script(uint32_t section);
+
 /* Adds points to the current score. */
 void add_score(uint32_t points);
 

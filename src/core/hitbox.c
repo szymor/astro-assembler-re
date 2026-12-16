@@ -144,39 +144,29 @@ BOX_FN(43457c)
 BOX_END
 
 /*
- * 429b26, 42d48f (18-byte entries) and 429bc4 (14-byte entries): the
- * first free entry of a list of 0x32 gets the values in the registers and the
- * list's counter is incremented; a full list is left alone.
+ * 42d48f: the first free entry of a list of 0x32 (18 bytes each) gets the
+ * values in the registers and the list's counter is incremented; a full list
+ * is left alone.
  */
-static void add_list_entry(uint32_t counter, uint32_t base, uint32_t stride, bool four_values)
+HAND_FN(42d48f)
 {
+    const uint32_t counter = 0x4984c6;
     cmp16(rd16(counter), 0x32);
     if (!flag(R_ZF)) {
-        uint32_t ebp = base;
+        uint32_t ebp = 0x52c9d6;
         do {
-            ebp = add32(ebp, stride);
+            ebp = add32(ebp, 0x12);
             cmp16(rd16(ebp), 0);
         } while (!flag(R_ZF));
         WR_REG(R_EBP, 4, ebp);
         wr16(ebp, 1);
-        if (four_values) {
-            wr32(ebp + 2, EAX);
-            wr32(ebp + 6, EBX);
-            const uint32_t ecx = add32(ECX, rd32(G_ARENA_BASE));
-            WR_REG(R_ECX, 4, ecx);
-            wr32(ebp + 0xa, ecx);
-            wr32(ebp + 0xe, EDX);
-        } else {
-            wr32(ebp + 2, EBX);
-            const uint32_t ecx = add32(ECX, rd32(G_ARENA_BASE));
-            WR_REG(R_ECX, 4, ecx);
-            wr32(ebp + 6, ecx);
-            wr32(ebp + 0xa, EDX);
-        }
+        wr32(ebp + 2, EAX);
+        wr32(ebp + 6, EBX);
+        const uint32_t ecx = add32(ECX, rd32(G_ARENA_BASE));
+        WR_REG(R_ECX, 4, ecx);
+        wr32(ebp + 0xa, ecx);
+        wr32(ebp + 0xe, EDX);
         wr16(counter, inc16(rd16(counter)));
     }
     x86_ret();
 }
-HAND_FN(429b26) { add_list_entry(0x497c8e, 0x52c396, 0x12, true); }
-HAND_FN(42d48f) { add_list_entry(0x4984c6, 0x52c9d6, 0x12, true); }
-HAND_FN(429bc4) { add_list_entry(0x497c90, 0x52c71e, 0xe, false); }

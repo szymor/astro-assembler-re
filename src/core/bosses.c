@@ -42,7 +42,7 @@ static bool used_up32(uint32_t at, uint32_t damage)
 }
 
 /* The section's script variant (Core_GetLevelScript, 0x408cf1). */
-static void next_script(uint32_t section)
+void next_script(uint32_t section)
 {
     const uint32_t level = rd32(0x4c1da4u + 4u * (rd32(G_LEVEL) - 1));
     wr32(G_NEXT_SCRIPT, rd32(level + 4u * (section * 3u + rd32(0x556abcu))));
@@ -93,6 +93,7 @@ static void shake(uint32_t count, uint32_t before, bool angled, uint32_t curve, 
     wr16(count, (uint16_t)(rd16(count) + 1));
 }
 static void boss2_shake(uint32_t angle, uint32_t strength, uint32_t frames) { shake(0x497c8e, 0x52c396, true, 0x5fcf93, angle, strength, frames); }
+void boss2_kick(uint32_t angle, uint32_t strength) { shake(0x497c8e, 0x52c396, true, 0x5fd437, angle, strength, 4); }
 static void boss2_arm_shake(uint32_t strength, uint32_t frames) { shake(0x497c90, 0x52c71e, false, 0x5fcf93, 0, strength, frames); }
 static void boss3_shake(uint32_t angle, uint32_t strength, uint32_t frames) { shake(0x4984c6, 0x52c9d6, true, 0x573937, angle, strength, frames); }
 void boss3_arm_shake(uint32_t strength, uint32_t frames) { shake(0x4984c8, 0x52cd5e, false, 0x573937, 0, strength, frames); }

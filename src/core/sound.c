@@ -122,6 +122,8 @@ static const sound_helper k_helpers[] = {
     {0x4478e9, 1, {0x4d}, 4, FROM_NONE, FROM_ARG, 0, 0, 0},
     {0x447913, 1, {0x32}, 4, FROM_NONE, FROM_ARG, 0, 0, 0},
     {0x44793d, 1, {0x33}, 4, FROM_NONE, FROM_ARG, 0, 0, 0},
+    {0x447a7c, 1, {0x44}, 4, FROM_NONE, FROM_ARG, 0, 0, 0},
+    {0x447be0, 1, {0x47}, 0, FROM_NONE, FROM_NONE, 0, 0, 0},
     {0x447b88, 1, {0x31}, 4, FROM_NONE, FROM_CONST, 0x3e8, 0, 0},
     {0x447c04, 7, {0x21, 0x25, 0x22, 0x25, 0x23, 0x25, 0x24}, 6, FROM_ARG, FROM_ARG, 0, 0, 0},
     {0x447c6f, 1, {0x34}, 4, FROM_NONE, FROM_ARG, 0, 0, 0},
@@ -225,11 +227,4 @@ void sound_sequence(uint32_t pan, uint32_t volume, uint32_t list)
     wr32(e + 8, list);
     wr32(e + 0xc, 0);
     wr32(0x51891c, rd32(0x51891c) + 1);
-}
-
-/* EAX, ECX, EDX. */
-HAND_FN(44763b)
-{
-    sound_sequence(EAX, ECX, EDX);
-    x86_ret();
 }

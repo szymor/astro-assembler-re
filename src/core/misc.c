@@ -7,9 +7,8 @@
 
 /*
  * A value at `cur` moves by the signed step at `step` towards the target at
- * `limit` and stops there (it is left alone once it has arrived): the bosses'
- * path speed and scale (Boss3_StepPathSpeed, Boss3_StepPathScale,
- * Boss2_StepPathSpeed).
+ * `limit` and stops there (it is left alone once it has arrived): the level-3
+ * boss's path speed and scale (Boss3_StepPathSpeed, Boss3_StepPathScale).
  */
 static void step_towards(uint32_t cur, uint32_t limit, uint32_t step)
 {
@@ -30,7 +29,6 @@ static void step_towards(uint32_t cur, uint32_t limit, uint32_t step)
 }
 HAND_FN(42d38b) { step_towards(BOSS3_SPEED, BOSS3_SPEED_TARGET, BOSS3_SPEED_STEP); }
 HAND_FN(42d3c8) { step_towards(BOSS3_PATH_SCALE, BOSS3_SCALE_TARGET, BOSS3_SCALE_STEP); }
-HAND_FN(429a5f) { step_towards(BOSS2_SPEED, BOSS2_SPEED_TARGET, BOSS2_SPEED_STEP); }
 
 /*
  * The first free slot (word 0 is zero) after the first in a table of

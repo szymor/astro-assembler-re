@@ -564,3 +564,42 @@
 427400	BigEnemy_FollowPlayer	superseded by bigenemy.c
 427443	BigEnemy_TurnTo	superseded by bigenemy.c
 44793d	Sound_Play33	superseded by sound.c (its callers are plain C)
+41c05a	Core_Spawn	superseded by effects.c
+429182	Core_Explosion	superseded by effects.c
+42930f	Boss2_Smoke	superseded by boss2.c
+429420	Boss2_StepHealth	superseded by boss2.c
+42975e	Boss2_DamageFlash	superseded by boss2.c
+4297d7	Boss2_StepMovement	superseded by boss2.c
+4297f1	Boss2_StepShakes	superseded by boss2.c
+42980b	Boss2_StepPhase	superseded by boss2.c
+4299b8	Boss2_FollowPath	superseded by boss2.c
+429a5f	Boss2_StepPathSpeed	superseded by boss2.c
+429a9c	Boss2_StepPushes	superseded by boss2.c
+429b26	Core_AddListEntry18a	superseded by bosses.c
+429b5f	Boss2_StepTwists	superseded by boss2.c
+429bc4	Core_AddListEntry14a	superseded by bosses.c
+429bfa	Boss2_AttackRings	superseded by boss2.c
+429d94	Boss2_AttackVolleys	superseded by boss2.c
+429f7c	Boss2_AttackMines	superseded by boss2.c
+42a1ff	Boss2_AttackWaves	superseded by boss2.c
+42a359	Boss2_FireGuns	superseded by boss2.c
+42a799	Boss2_ChooseAttack	superseded by boss2.c
+42aa58	Boss2_Aim	superseded by boss2.c
+42ab8a	Boss2_Turn	superseded by boss2.c
+42abf9	Boss2_StepArmFrames	superseded by boss2.c
+42ac52	Boss2_StepFrames	superseded by boss2.c
+42acee	Boss2_StartFrames	superseded by boss2.c
+42ad07	Boss2_StepArmReach_q	superseded by boss2.c
+42aee4	Boss2_StepArmPaths_q	superseded by boss2.c
+42b021	Boss2_RestArms	superseded by boss2.c
+42b030	Boss2_StartArmMoves_q	superseded by boss2.c
+42b0c1	Boss2_PlaceParts	superseded by boss2.c
+42b601	Boss2_Draw	superseded by boss2.c
+44115e	Burst_Boss2	superseded by effects.c
+441199	Burst_Boss2_tail	superseded by effects.c
+4477f3	Sound_Play13	superseded by sound.c (its callers are plain C)
+4478bf	Sound_Play4c	superseded by sound.c (its callers are plain C)
+447913	Sound_Play32	superseded by sound.c (its callers are plain C)
+447a7c	Sound_Play44	superseded by sound.c (its callers are plain C)
+447be0	Sound_Play47	superseded by sound.c (its callers are plain C)
+44763b	Sound_PlaySequence	superseded by sound.c (its callers are plain C)

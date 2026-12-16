@@ -266,59 +266,11 @@ HAND_FN(42d318)
 }
 
 /*
- * Boss2_FollowPath (0x4299b8): the level-2 boss's movement: as Boss3_FollowPath
- * for its path (points scaled by 1024), and then its origin drifts: each frame
- * by (dx, dy); when the drift's frames run out the next (frames, dx, dy) entry
- * of the drift list is taken. Flags: those of the last addition.
- */
-HAND_FN(4299b8)
-{
-    uint32_t eax = EAX;
-    const uint32_t off = rd32(BOSS2_PATH + PATH_OFFSET);
-    uint32_t path = 0, pos = EBP, y = EBX;
-    test32(off, 0xffffffffu);
-    if (!flag(R_ZF)) {
-        path = off + rd32(G_ARENA_BASE);
-        pos = rd32(BOSS2_PATH + PATH_POS);
-        uint32_t x = (uint32_t)(int32_t)(int16_t)rd16(path + pos) << 10;
-        y = (uint32_t)(int32_t)(int16_t)rd16(path + pos + 2) << 10;
-        x = add32(x, rd32(BOSS2_ORIGIN_X));
-        y = add32(y, rd32(BOSS2_ORIGIN_Y));
-        wr32(BOSS2_POS_X, x);
-        wr32(BOSS2_POS_Y, y);
-        eax = path_advance(BOSS2_SPEED);
-        pos = add32(pos, eax);
-        cmp16(rd16(path + pos), 0x8000);
-        if (flag(R_ZF)) pos = 0;
-        wr32(BOSS2_PATH + PATH_POS, pos);
-    }
-    uint32_t esi = ESI;
-    const uint32_t left = dec32(rd32(BOSS2_DRIFT_LEFT));
-    wr32(BOSS2_DRIFT_LEFT, left);
-    if (flag(R_ZF)) {                                               /* the next drift */
-        esi = rd32(BOSS2_DRIFT_LIST);
-        wr32(BOSS2_DRIFT_LEFT, rd32(esi));
-        wr32(BOSS2_DRIFT_DX, rd32(esi + 4));
-        wr32(BOSS2_DRIFT_DY, rd32(esi + 8));
-        esi += 12;
-        eax = rd32(esi - 4);
-        wr32(BOSS2_DRIFT_LIST, esi);
-    }
-    eax = rd32(BOSS2_DRIFT_DX);
-    wr32(BOSS2_ORIGIN_X, add32(rd32(BOSS2_ORIGIN_X), eax));
-    eax = rd32(BOSS2_DRIFT_DY);
-    wr32(BOSS2_ORIGIN_Y, add32(rd32(BOSS2_ORIGIN_Y), eax));
-    WR_REG(R_EAX, 4, eax); WR_REG(R_EBX, 4, y); WR_REG(R_EBP, 4, pos);
-    WR_REG(R_ESI, 4, esi); WR_REG(R_EDI, 4, path);
-    x86_ret();
-}
-
-/*
- * Boss2_StepArmPaths_q (0x42aee4): the level-2 boss's arms follow their paths
- * (each arm's ARM_PATH record): for an arm with a path, the two dwords at the
- * position times the reach (64-bit, >> 16) are the arm's offsets (-0x18 and
- * -0xc from the record), and the position moves on by 8 (to 0 at a 0x80000000
- * end marker). EAX = the last result, EDX = its high dword, EBP =
+ * Boss3_StepLimbPaths_q (0x42e495): the level-3 boss's parts follow their
+ * paths: for a part with a path, the two dwords (part 0: one) at the position
+ * times the reach (64-bit, >> 16) are its offsets (-0x18 and -0xc from the
+ * record; part 0: -8), and the position moves on past them (to 0 at a
+ * 0x80000000 end marker). EAX = the last result, EDX = its high dword, EBP =
  * the last position, EDI the last offset. Flags: those of the last compare, or
  * of the test of the first record without a path.
  */
@@ -348,20 +300,6 @@ static void points_record(points_regs *r, uint32_t b, unsigned nvals, const uint
     wr32(b + PATH_POS, r->ebp);
 }
 
-HAND_FN(42aee4)
-{
-    points_regs r = {EAX, EDX, EBP, EDI};
-    for (unsigned arm = 0; arm < BOSS2_ARMS; arm++) {
-        const uint32_t b = boss2_arm(arm, ARM_PATH);
-        const uint32_t out[2] = {b - 0x18, b - 0xc};                /* the arm's offsets (fields still unnamed) */
-        points_record(&r, b, 2, out, 8);
-    }
-    WR_REG(R_EAX, 4, r.eax); WR_REG(R_EDX, 4, r.edx); WR_REG(R_EBP, 4, r.ebp); WR_REG(R_EDI, 4, r.edi);
-    x86_ret();
-}
-
-/* Boss3_StepLimbPaths_q (0x42e495): the same for the level-3 boss's parts:
- * part 0 with one value per step (position step 4), parts 1-4 with two. */
 HAND_FN(42e495)
 {
     points_regs r = {EAX, EDX, EBP, EDI};

@@ -241,29 +241,6 @@ HAND_FN(4422d6)
 }
 
 /*
- * Boss2_StartArmMoves_q (0x42b030): every arm starts retracting, to take the
- * next path from the four dwords at ESI (one per arm) and extend again by EBX
- * per frame up to ECX. ESI ends after the list, EAX = the last dword.
- */
-HAND_FN(42b030)
-{
-    uint32_t esi = ESI, eax = 0;
-    for (unsigned arm = 0; arm < BOSS2_ARMS; arm++) {
-        const uint32_t reach = boss2_arm(arm, ARM_REACH);
-        eax = rd32(esi);
-        esi += 4;
-        wr16(reach + REACH_RETRACT, 1);
-        wr16(reach + REACH_EXTEND, 0);
-        wr32(reach + REACH_NEXT_PATH, eax);
-        wr32(reach + REACH_STEP, EBX);
-        wr32(reach + REACH_LIMIT, ECX);
-    }
-    WR_REG(R_ESI, 4, esi);
-    WR_REG(R_EAX, 4, eax);
-    x86_ret();
-}
-
-/*
  * Core_CopyTiles (0x4097d9): copies 3 x 3 x 2 blocks of 32 bytes from ESI to EDI
  * (plus the arena offset at 0x556ac8): the two blocks of a pair go 0x350 bytes
  * past each other's end, the same source row is repeated for three destination

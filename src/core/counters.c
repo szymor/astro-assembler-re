@@ -64,20 +64,6 @@ static void grow_slot(uint32_t count_at, uint32_t table)
 }
 HAND_FN(424120) { grow_slot(P1_ENERGY_MAX, 0x519d08); }
 
-/* 42abf9: on every fourth tick four timers count down by 12, wrapping to 204. */
-HAND_FN(42abf9)
-{
-    test32(rd32(G_GAME_TIME), 3);
-    if (flag(R_ZF)) {
-        for (unsigned arm = 0; arm < BOSS2_ARMS; arm++) {
-            const uint32_t frame = boss2_arm(arm, ARM_FRAME);
-            wr32(frame, sub32(rd32(frame), 0xc));
-            if (flag(R_SF)) wr32(frame, 0xcc);
-        }
-    }
-    x86_ret();
-}
-
 /*
  * 41b710 / 41b9b6: the first `count` active entries (word 0 non-zero) of a list
  * with the given stride get word 0 reloaded from the word at offset 1 of the

@@ -196,7 +196,7 @@ static void texture_draw(uint32_t col_u, uint32_t col_v)
     } while (--rows);
 }
 
-static void texture_affine(uint32_t angle)
+void texture_affine(uint32_t angle)
 {
     uint32_t col_u, col_v;
     if (texture_setup(angle_to_table(angle), &col_u, &col_v)) texture_draw(col_u, col_v);

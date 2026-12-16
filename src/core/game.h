@@ -66,7 +66,7 @@ static inline uint32_t player_field(unsigned player, uint32_t p1_field) { return
  * The level-2 and level-3 bosses move their parts the same way: each part has a
  * path record (offset of a path in the arena, position in it, scale) followed
  * by a reach record whose value is that scale. A part retracts to reach 0, takes
- * its next path, and extends again to its limit (Boss2_StepArmReach_q). */
+ * its next path, and extends again to its limit (boss2.c; Boss3_StepLimbReach_q). */
 #define PATH_OFFSET     0x00u       /* dword: the path's offset in the arena, 0 = none */
 #define PATH_POS        0x04u       /* dword: byte position in the path */
 #define PATH_SCALE      0x08u       /* dword: = the reach record's value */

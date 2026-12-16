@@ -46,7 +46,7 @@ bool debris(uint16_t x, uint16_t y, uint16_t layer, const debris_kind *k);
  * the order of a script (0x41c05a). */
 typedef enum {
     BURST_SMALL, BURST_SMALL2, BURST_MEDIUM, BURST_MEDIUM2, BURST_LARGE, BURST_LARGE2, BURST_HUGE, BURST_SHIP, BURST_BOMB,
-    BURST_BOSS3, BURST_SEGMENT, BURST_HEAD, BURST_TAIL, BURST_BOSS5, BURST_FINAL, BURST_FINAL_DOME, BURSTS
+    BURST_BOSS2, BURST_BOSS3, BURST_SEGMENT, BURST_HEAD, BURST_TAIL, BURST_BOSS5, BURST_FINAL, BURST_FINAL_DOME, BURSTS
 } burst_kind;
 /* The centre (words at 0x4accdc.. and 0x4accd4..: pixels, and x with y in
  * 1/30), kept where the original keeps it. */

@@ -162,14 +162,17 @@ HAND_FN(413849)
 
 /*
  * The bosses' damage flash. Each boss divides its health into stages (AX: 0 =
- * nearly destroyed, 7 or 8 and up = untouched); the stage selects how its hit
+ * nearly destroyed, 7 and up = untouched); the stage selects how its hit
  * frames blink: every BX frames, for CX of them (1/0 = never).
- * Boss3_DamageFlash (0x42d0fc, the level-3 robot; bosses 4 and 5 have the
- * same table, boss45.c): 1/0 for 7 and up, 0xa/1 for 6, 9/1 for 5, 8/1 for 4, 8/2 for 3,
+ * Boss3_DamageFlash (0x42d0fc, the level-3 robot; bosses 2, 4 and 5 have
+ * their own, boss2.c and boss45.c): 1/0 for 7 and up, 0xa/1 for 6, 9/1 for 5, 8/1 for 4, 8/2 for 3,
  * 8/3 for 2, 8/4 for 1, 8/5 for 0. Flags: those of the last compare of AX.
  */
-static void level_table(const uint16_t *bx, const uint16_t *cx, unsigned n)
+HAND_FN(42d0fc)
 {
+    static const uint16_t bx[8] = {1, 0xa, 9, 8, 8, 8, 8, 8};
+    static const uint16_t cx[8] = {0, 1, 1, 1, 2, 3, 4, 5};
+    const unsigned n = 7;
     const uint16_t ax = (uint16_t)EAX;
     for (unsigned i = 0; i < n; i++) {
         WR_REG(R_EBX, 2, bx[i]);
@@ -180,22 +183,6 @@ static void level_table(const uint16_t *bx, const uint16_t *cx, unsigned n)
     WR_REG(R_EBX, 2, bx[n]);
     WR_REG(R_ECX, 2, cx[n]);
     x86_ret();
-}
-static void level_effect(void)
-{
-    static const uint16_t bx[8] = {1, 0xa, 9, 8, 8, 8, 8, 8};
-    static const uint16_t cx[8] = {0, 1, 1, 1, 2, 3, 4, 5};
-    level_table(bx, cx, 7);
-}
-HAND_FN(42d0fc) { level_effect(); }
-
-/* One more with eight stages (AX 8 and up gives 1/0): Boss2_DamageFlash
- * (0x42975e, also for its four arms; 8/6 at stage 0). */
-HAND_FN(42975e)
-{
-    static const uint16_t bx[9] = {1, 0xa, 9, 8, 8, 8, 8, 8, 8};
-    static const uint16_t cx[9] = {0, 1, 1, 1, 2, 3, 4, 5, 6};
-    level_table(bx, cx, 8);
 }
 
 /*
@@ -254,9 +241,9 @@ HAND_FN(4135ba)
 }
 
 /*
- * Boss3_StartLimbMoves_q (0x42e61e): as Boss2_StartArmMoves_q (init.c) for the
- * level-3 boss's parts, when an attack starts: parts 1-4 and then part 0 take
- * the next paths from the five dwords at ESI.
+ * Boss3_StartLimbMoves_q (0x42e61e): when an attack starts, the
+ * level-3 boss's parts retract, to take the next paths (parts 1-4 and then part
+ * 0) from the five dwords at ESI and extend again.
  */
 HAND_FN(42e61e)
 {
@@ -407,7 +394,7 @@ HELPER_NOARGS(41aa6d, step_entries14, step_entries14_r)
 
 
 /*
- * Boss2_StepArmReach_q (0x42ad07): the reach of the level-2 boss's four arms
+ * Boss3_StepLimbReach_q (0x42e241): the reach of the level-3 boss's five parts
  * (the REACH_* records, game.h). A retracting arm shrinks by its step; at 0 or
  * below it stops at 0, takes its next path (written to its path record, at the
  * start) and starts extending. An extending arm grows by its step up to its
@@ -445,15 +432,6 @@ static uint32_t step_reach(uint32_t r, uint32_t eax)
     return eax;
 }
 
-HAND_FN(42ad07)
-{
-    uint32_t eax = EAX;
-    for (unsigned arm = 0; arm < BOSS2_ARMS; arm++) eax = step_reach(boss2_arm(arm, ARM_REACH), eax);
-    WR_REG(R_EAX, 4, eax);
-    x86_ret();
-}
-
-/* Boss3_StepLimbReach_q (0x42e241): the same for the level-3 boss's five parts. */
 HAND_FN(42e241)
 {
     uint32_t eax = EAX;
