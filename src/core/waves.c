@@ -1,0 +1,857 @@
+/*
+ * What the level script brings in (stage C, docs/plan.md), in plain C: the
+ * second half of Script_Run (0x41f109 in the original, from 0x41f741; the
+ * commands are in script.c). A script stop ends with a number of groups; each
+ * group is a kind word and the kind's data (docs/formats.md, "Level
+ * scripts"): enemies of one class, pickups, objects, or a boss. An enemy's
+ * data goes into the first free record of its class's table, partly from the
+ * script and partly from a template picked by an offset in the class's
+ * template list. The records are described in enemies.c, movers.c and
+ * contacts.c; the bosses in bosses.c.
+ *
+ * Most of the enemies that fly are left out while a speed list runs
+ * (G_SPEED_LIST_ON: the level is being rushed to its end).
+ */
+#include "core.h"
+#include "script.h"
+
+#define G_GROUPS_LEFT   0x46ffa4u   /* word: the groups still to come (counted in memory) */
+#define G_SPEED_LIST_ON 0x4b3ba2u   /* word */
+#define G_SCROLL_Y      0x4b1f88u   /* word: the main scroll within the stop's 0x4b0 units */
+#define G_SCROLL_STEP   0x4b1f98u   /* word: this frame's scroll */
+#define G_DIFFICULTY    0x556abcu   /* dword: 0 .. 2 */
+#define G_SHOT_MIN      0x470ff4u   /* word: the slowest bullets (grows with the level) */
+#define OFF_SCREEN      0x320u      /* a screen position not known yet */
+
+static uint16_t lo(uint32_t v) { return (uint16_t)v; }
+
+static void copy(uint32_t to, uint32_t from, uint32_t n)
+{
+    for (uint32_t i = 0; i < n; i++) wr8(to + i, rd8(from + i));
+}
+static void zero(uint32_t at, uint32_t n)
+{
+    for (uint32_t i = 0; i < n; i++) wr8(at + i, 0);
+}
+static void count_up(uint32_t at, uint16_t n) { wr16(at, lo(rd16(at) + n)); }
+
+/* Script positions are relative to the stop: y moves with the scroll since. */
+static uint16_t scrolled(uint16_t y) { return lo(y + rd16(G_SCROLL_Y) - rd16(G_SCROLL_STEP)); }
+
+/* The template a script word picks from a class's list. */
+static uint32_t template_of(uint32_t list, uint32_t word_at) { return rd32(list + rd16(word_at)); }
+
+/* 0x4423b2: a target without a position to be near: the only player, or with
+ * two players one of them by the random seed. */
+static void pick_any_player(void)
+{
+    const uint32_t mask = rd32(G_PLAYER_MASK);
+    if (!(mask & 3)) return;
+    const unsigned player = !(mask & 1) || ((mask & 2) && (rd16(G_RANDOM_SEED) & 1));
+    wr16(G_TARGET_X, rd16(player_field(player, P1_X)));
+    wr16(G_TARGET_Y, rd16(player_field(player, P1_Y)));
+    wr32(G_TARGET_PLAYER, player ? 4 : 0);
+    wr32(G_TARGET_RECORD, player_field(player, 0x470100u));
+}
+
+/* Such a target's x on the playfield. */
+static uint16_t any_player_x(void)
+{
+    pick_any_player();
+    return lo(rd16(G_TARGET_X) + rd16(G_SCROLL_X) + 0x20);
+}
+
+/* ---- the kinds that are a list of records ---------------------------------------
+ * `e` is the free record, `s` the script's data for it. */
+
+/* Kind 2, class 1 (0x41f76b). */
+static void fill_enemy1(uint32_t e, uint32_t s)
+{
+    copy(e, s, 0x16);
+    copy(e + 0x16, template_of(0x4711f8u, s + 0x16), 0x22);
+}
+
+/* Kind 0x18, class 3 (0x421222). */
+static void fill_enemy3(uint32_t e, uint32_t s)
+{
+    wr16(e, rd16(s));
+    wr16(e + 2, OFF_SCREEN);
+    wr16(e + 4, OFF_SCREEN);
+    copy(e + 6, s + 2, 0x1c);
+    wr32(e + 0x22, 0);
+    wr32(e + 0x26, rd32(s + 0x1e));
+    for (uint32_t f = 0x2a; f <= 0x30; f += 2) wr16(e + f, OFF_SCREEN);
+    copy(e + 0x32, template_of(0x479624u, s + 0x22), 0x3a);
+    copy(e + 0x6c, s + 0x24, 0x2c);
+}
+
+/* Kind 8, class 4 (0x41fb60). One with no speed of its own (+4) is thrown
+ * from above the screen towards the nearer player. */
+static void fill_enemy4(uint32_t e, uint32_t s)
+{
+    copy(e, s, 8);
+    wr16(e + 8, 0);
+    wr16(e + 0xa, rd16(s + 8));
+    wr16(e + 0xc, 2);
+    wr32(e + 0xe, rd32(s + 0xa));
+    wr16(e + 0x12, 0);
+    copy(e + 0x14, s + 0xe, 8);
+    copy(e + 0x1c, template_of(0x494014u, s + 0x16), 0x26);
+    if (rd32(e + 4)) return;
+
+    const uint16_t x = rd16(s + 2);
+    pick_nearer_player(0, lo(((int16_t)x >> 5) + rd16(e + 0x24) - rd16(G_SCROLL_X)));
+    int16_t y = (int16_t)-(int16_t)rd16(e + 0x26);
+    int16_t speed = (int16_t)(((int16_t)rd16(G_TARGET_Y) >> 2) - 0x4b);
+    if (speed < 0) {
+        y = (int16_t)(y + speed);
+        speed = 0;
+    }
+    if (y <= -0x3c) y = -0x3c;
+    wr16(e + 4, lo((uint16_t)y));
+    wr16(e + 0xa, (uint16_t)speed);
+    const int16_t frames = (int16_t)(speed + 0x51);
+    const int16_t dx = (int16_t)(lo((uint32_t)lo(rd16(G_TARGET_X) + rd16(G_SCROLL_X) + 0x20u - rd16(e + 0x24)) << 5) - x);
+    int16_t vx = (int16_t)(dx / frames);
+    if (vx >= 0x40) vx = 0x40;
+    else if (vx < -0x40) vx = -0x40;
+    wr16(e + 6, (uint16_t)vx);
+}
+
+/* Kind 0xe, the armoured objects (0x41fdd8). */
+static void fill_armoured(uint32_t e, uint32_t s)
+{
+    wr32(e, rd32(s));
+    wr16(e + 4, scrolled(rd16(s + 4)));
+    const uint32_t t = template_of(0x49707cu, s + 6);
+    copy(e + 6, t, 0x3a);
+    copy(e + 0x40, s + 8, 0xa);
+    wr16(e + 0x4a, rd16(t + 0x3a));
+}
+
+/* Kind 0x11, class 6 (0x41ff3f). */
+static void fill_enemy6(uint32_t e, uint32_t s)
+{
+    wr32(e, rd32(s));
+    const uint32_t path = template_of(0x495148u, s + 4) + rd32(G_ARENA_BASE);
+    wr32(e + 4, path);
+    copy(e + 8, path, 0xa);
+    wr16(e + 0x12, 0);
+    wr16(e + 0x14, 0);
+    copy(e + 0x16, s + 6, 0xa);
+    wr16(e + 0x20, 0);
+    copy(e + 0x22, s + 0x10, 8);
+    wr32(e + 0x2a, template_of(0x495170u, s + 0x18));
+    wr16(e + 0x2e, 0);
+    copy(e + 0x30, template_of(0x4953e8u, s + 0x1a), 0x78);
+    wr32(e + 0xa8, rd32(s + 0x1c));
+    wr16(e + 0xac, 0);
+    copy(e + 0xae, s + 0x20, 0x10);
+    count_up(e + 0xe, rd16(s + 0x2c));
+    count_up(e + 0x10, rd16(s + 0x2e));
+}
+
+/* Kind 0x12, class 7 (0x42004d). */
+static void fill_enemy7(uint32_t e, uint32_t s)
+{
+    wr32(e, rd32(s));
+    const uint32_t path = template_of(0x495bd0u, s + 4) + rd32(G_ARENA_BASE);
+    wr32(e + 4, path);
+    copy(e + 8, path, 6);
+    wr16(e + 0xe, 0);
+    copy(e + 0x10, s + 6, 0x12);
+    wr32(e + 0x22, 0);
+    wr32(e + 0x26, rd32(s + 0x18));
+    const uint16_t x = rd16(s + 0x1c);
+    wr16(e + 0x3a, x == 0x8000 ? any_player_x() : x);          /* 0x8000: over a player */
+    copy(e + 0x3c, template_of(0x495be8u, s + 0x1e), 0x38);
+    wr16(e + 0x3a, lo(rd16(e + 0x3a) - rd16(e + 0x44)));
+}
+
+/* Kind 0x19, class 8 (0x421303). */
+static void fill_enemy8(uint32_t e, uint32_t s)
+{
+    copy(e, s, 8);
+    const uint32_t path = rd32(rd32(s + 8) + 0x4955a0u) + rd32(G_ARENA_BASE);
+    wr32(e + 8, path);
+    copy(e + 0xc, path, 8);
+    zero(e + 0x14, 8);
+    uint32_t x = rd32(s + 0xc);
+    if (x == 0x80000000u) x = (uint32_t)any_player_x() << 16;   /* over a player */
+    wr32(e + 0x1c, x);
+    copy(e + 0x20, s + 0x10, 0x1e);
+    wr32(e + 0x3e, 0);
+    wr32(e + 0x42, rd32(s + 0x2e));
+    wr16(e + 0x56, rd16(s + 0x32));
+    copy(e + 0x58, template_of(0x4955a8u, s + 0x34), 0x5a);
+    wr32(e + 0xb2, rd32(s + 0x36));
+    wr32(e + 0x1c, rd32(e + 0x1c) - ((uint32_t)rd16(e + 0x60) << 15));
+}
+
+/* Kind 0x16, class 9 (0x4210cb). */
+static void fill_enemy9(uint32_t e, uint32_t s)
+{
+    wr16(e, rd16(s));
+    wr16(e + 2, 0);
+    copy(e + 4, s + 2, 8);
+    copy(e + 0x10, s + 0xa, 0xa);
+    wr32(e + 0x1a, 0);
+    copy(e + 0x1e, s + 0x14, 8);
+    wr32(e + 0x26, rd16(s + 0x1c));
+    copy(e + 0x2a, template_of(0x495e00u, s + 0x1e), 0x22);
+    wr16(e + 0x4c, rd16(s + 0x20));
+}
+
+/* Kind 0x1a, class 10 (0x421402). */
+static void fill_class10(uint32_t e, uint32_t s)
+{
+    copy(e, s, 6);
+    const uint32_t path = rd32(s + 6) + rd32(G_ARENA_BASE);
+    wr32(e + 6, path);
+    copy(e + 0xa, path, 8);
+    wr32(e + 0x12, 0);
+    copy(e + 0x16, s + 0xa, 0x18);
+    copy(e + 0x2e, template_of(0x496098u, s + 0x22), 0x22);
+    wr16(e + 0x50, rd16(s + 0x24));
+}
+
+/* Kind 0x13, objects 1 (0x420129). */
+static void fill_object1(uint32_t e, uint32_t s)
+{
+    wr16(e, 1);
+    const uint32_t frames = template_of(0x496338u, s);
+    wr32(e + 2, frames + 0xa);
+    copy(e + 6, frames, 0xa);
+    wr16(e + 0x10, rd16(s + 2));
+    wr16(e + 0x12, scrolled(rd16(s + 4)));
+    wr32(e + 0x14, rd32(s + 6));
+    copy(e + 0x18, template_of(0x496608u, s + 0xa), 0x2a);
+    wr16(e + 0x42, 0);
+}
+
+/* Kinds 0x14 and 0x17, objects 2 and 3 (0x4201d2, 0x421173): the same but
+ * for the templates, and three words more in the latter. */
+static void fill_object23(uint32_t e, uint32_t s, uint32_t templates, uint32_t n)
+{
+    wr16(e, 1);
+    const uint32_t frames = template_of(0x496654u, s);
+    wr32(e + 2, frames + 4);
+    wr32(e + 6, rd32(frames));
+    wr16(e + 0xa, rd16(s + 2));
+    wr16(e + 0xc, scrolled(rd16(s + 4)));
+    wr32(e + 0xe, 0);
+    copy(e + 0x12, s + 6, 0xc);
+    copy(e + 0x1e, template_of(templates, s + 0x12), n);
+    wr16(e + 0x1e + n, rd16(s + 0x14));
+}
+static void fill_object2(uint32_t e, uint32_t s)
+{
+    fill_object23(e, s, 0x4966a4u, 0x32);
+    wr16(e + 0xc, lo(rd16(e + 0xc) - rd16(e + 0x2c) * 0x3cu));
+}
+static void fill_object3(uint32_t e, uint32_t s)
+{
+    fill_object23(e, s, 0x496800u, 0x2e);
+    wr32(e + 0x4e, 0x36);
+    wr16(e + 0x52, 0x36);
+    wr16(e + 0xc, lo(rd16(e + 0xc) - rd16(e + 0x2c) * 0x3cu));
+}
+
+/* Kind 0x23, the last level's turrets (0x422767). */
+static void fill_turret(uint32_t e, uint32_t s)
+{
+    wr32(e, 0xbb8);
+    wr32(e + 4, 1);
+    wr16(e + 8, rd16(s));
+    wr16(e + 0xa, scrolled(rd16(s + 2)));
+    zero(e + 0xc, 0x14);
+    wr32(e + 0x20, rd32(s + 4));
+    zero(e + 0x24, 8);
+    wr32(e + 0x2c, rd32(s + 8));
+    wr16(e + 0x30, 0);
+    wr16(e + 0x32, rd16(s + 0xc));
+}
+
+/* The spread from a mover's end points (0x414091): steps and, from their
+ * rounding, the end it will really reach. */
+static void aim_mover(uint32_t m, uint32_t from, uint32_t to, uint32_t step, uint32_t end, int32_t frames)
+{
+    const int32_t v = (int32_t)(to - rd32(m + from)) / frames;
+    wr32(m + step, (uint32_t)v);
+    wr32(m + end, (uint32_t)v * (uint32_t)frames + rd32(m + from));
+}
+
+/* Kind 0x1b, the moving objects of movers.c (0x4214c3, 0x414026): from a
+ * random place above the screen to a random place at its bottom, in 0x46 to
+ * 0xc5 frames, the first frame and the way it turns at random. */
+static void fill_mover(uint32_t m, uint32_t s)
+{
+    const uint32_t t = template_of(0x4aa280u, s);
+    wr32(m, 1);
+    copy(m + 0x18, t, 0x14);
+    copy(m + 0x34, t + 0x14, 8);
+    wr32(m + 0x2c, rd16(s + 2));
+    wr16(m + 0x44, rd16(t + 0x1c));
+
+    const uint32_t room = 0x190 - rd32(m + 0x34);
+    wr32(m + 4, core_random() * room);
+    wr32(m + 8, 0u - (rd32(m + 0x38) << 16));
+    const uint32_t r = core_random(), frames = rd32(m + 0x18);
+    if (!frames) rt_divide_error();
+    const uint32_t frame = (r % frames) & ~3u;
+    wr32(m + 0x14, frame);
+    wr32(m + 0x30, (frame & 8) - 4);
+    const int32_t time = (rd16(G_RANDOM_SEED) & 0x7f) + 0x46;
+    aim_mover(m, 4, core_random() * room, 0xc, 0x3c, time);
+    aim_mover(m, 8, 0xc80000, 0x10, 0x40, time);
+}
+
+/* Kind 0x1f, objects 4 (0x42236c). */
+static void fill_object4(uint32_t e, uint32_t s)
+{
+    wr16(e, 1);
+    wr16(e + 2, rd16(s));
+    wr16(e + 4, scrolled(rd16(s + 2)));
+    wr32(e + 6, rd32(s + 4));
+    wr32(e + 0xa, 0);
+    copy(e + 0xe, s + 8, 0x12);
+}
+
+/* size: of the script's data; limit: a full table leaves the rest out (0:
+ * the original does not check); in_use: the field that tells (a word, or a
+ * dword at wide_at). */
+typedef struct {
+    uint8_t kind, size, limit;
+    bool rush_skips;                 /* left out while a speed list runs */
+    bool wide;                       /* the in-use test is a dword, at +use */
+    uint8_t use;
+    uint16_t stride;
+    uint32_t count, before;          /* the count word; the record before the first */
+    void (*fill)(uint32_t e, uint32_t s);
+} record_kind;
+
+static const record_kind k_records[] = {
+    {0x02, 0x18, 0, true, false, 0, 0x38, 0x4711e8, 0x527530, fill_enemy1},
+    {0x08, 0x18, 0, true, false, 0, 0x42, 0x494010, 0x5289be, fill_enemy4},
+    {0x0e, 0x12, 0, false, false, 0, 0x4c, 0x496eb8, 0x52b224, fill_armoured},
+    {0x11, 0x30, 0, true, false, 0, 0xbe, 0x49512c, 0x529542, fill_enemy6},
+    {0x12, 0x20, 0, true, false, 0, 0x74, 0x495bb8, 0x529fa0, fill_enemy7},
+    {0x13, 0x0c, 0, true, false, 0, 0x44, 0x496334, 0x52a908, fill_object1},
+    {0x14, 0x16, 0, false, false, 0, 0x52, 0x496650, 0x52aba2, fill_object2},
+    {0x16, 0x22, 0, true, false, 0, 0x4e, 0x495db4, 0x52a27e, fill_enemy9},
+    {0x17, 0x16, 0, false, false, 0, 0x54, 0x4967fc, 0x52aed4, fill_object3},
+    {0x18, 0x50, 0, true, false, 0, 0x98, 0x479608, 0x527d88, fill_enemy3},
+    {0x19, 0x3a, 0, true, false, 0, 0xb6, 0x495588, 0x529842, fill_enemy8},
+    {0x1a, 0x26, 0, true, false, 0, 0x52, 0x496090, 0x52a70e, fill_class10},
+    {0x1b, 0x04, 100, true, true, 0, 0x46, 0x4aa27c, 0x51bfa2, fill_mover},
+    {0x1f, 0x1a, 4, false, false, 0, 0x20, 0x4a9528, 0x52d0a8, fill_object4},
+    {0x23, 0x0e, 0, false, true, 4, 0x34, 0x4a964c, 0x52d114, fill_turret},
+};
+
+static uint32_t next_free(const record_kind *k, uint32_t e)
+{
+    do e += k->stride; while (k->wide ? rd32(e + k->use) != 0 : rd16(e + k->use) != 0);
+    return e;
+}
+
+static uint32_t spawn_records(const record_kind *k, uint32_t s)
+{
+    uint16_t n = rd16(s);
+    s += 2;
+    if (k->rush_skips && rd16(G_SPEED_LIST_ON)) return s + lo((uint32_t)k->size * n);
+    uint32_t e = k->before;
+    if (!k->limit) count_up(k->count, n);
+    do {                                                       /* (0 of them would be 65536) */
+        if (!k->limit) {
+            e = next_free(k, e);
+            k->fill(e, s);
+        } else if (rd16(k->count) != k->limit) {
+            k->fill(next_free(k, k->before), s);
+            count_up(k->count, 1);
+        }
+        s += k->size;
+    } while (--n);
+    return s;
+}
+
+/* ---- the kinds of their own ------------------------------------------------------ */
+
+/* A capsule whose content is "a ship part": bits 0-8 of the word are the
+ * ships it may belong to (0x41f853). The first of them of which neither player
+ * has everything (in both part sets), and of it the highest part missing in
+ * the first set: the ship times 3, plus the part, plus 1 in the high byte;
+ * 0x8000 if there is none. A ship without any part in the first set is passed
+ * over, but its first part stands if nothing better follows. */
+static uint16_t ship_part(uint16_t ships)
+{
+    const uint32_t have = rd32(0x47008cu) | rd32(0x4701e4u), have2 = rd32(0x470090u) | rd32(0x4701e8u);
+    uint16_t content = 0x8000;
+    for (unsigned ship = 0; ship < 9; ship++) {
+        if (!(ships >> ship & 1)) continue;
+        const uint32_t parts = have >> (ship * 3) & 7, parts2 = have2 >> (ship * 3) & 7;
+        if (parts == 7 || parts2 == 7) continue;
+        content = lo((ship * 3 + 1) << 8);
+        if (!parts) continue;
+        unsigned part = 2;
+        while (parts >> part & 1) part--;
+        return lo(content + (part << 8));
+    }
+    return content;
+}
+
+/* Kind 4, pickups (0x41f7e0): x, y and a list of contents, one of which the
+ * random seed picks. */
+static uint32_t spawn_pickups(uint32_t s)
+{
+    uint16_t n = rd16(s);
+    s += 2;
+    count_up(0x471006u, n);
+    uint32_t e = 0x51f3b8u;
+    do {
+        do e += 8; while (rd16(e));
+        wr16(e, 1);
+        wr16(e + 2, rd16(s));
+        wr16(e + 4, scrolled(rd16(s + 2)));
+        const uint16_t choices = rd16(s + 4);
+        if (!(uint8_t)choices) rt_divide_error();
+        uint16_t content = rd16(s + 6 + (uint32_t)(rd8(G_RANDOM_SEED) % (uint8_t)choices) * 2);
+        s += lo((choices + 3u) * 2);
+        if ((content & 0xfe00) == 0xfc00) content = ship_part(content);
+        wr16(e + 6, content);
+    } while (--n);
+    return s;
+}
+
+/* Kind 5, class 2 (0x41f8e5): a formation of 3D models flying from one of four
+ * sets of places (by the random seed) to the script's and off to one of four
+ * other sets, each a little later and turned a little further than the last. */
+static uint32_t spawn_enemy2(uint32_t s)
+{
+    if (rd16(G_SPEED_LIST_ON)) return s + 0x28;
+    uint16_t n = rd16(s + 2);
+    count_up(0x47125au, n);
+    uint32_t place = rd32(s + 6);
+    const uint16_t seed = rd16(G_RANDOM_SEED);
+    uint32_t from = 0x47125cu + (seed & 3) * 0x60u, away = 0x4713dcu + (seed >> 2 & 3) * 0x60u;
+    uint16_t turn1 = 0, turn2 = 0, wait = 0, stay = rd16(s + 4);
+    uint32_t e = 0x527816u;
+    do {
+        do e += 0x9a; while (rd16(e));
+        wr16(e, rd16(s));
+        wr16(e + 2, OFF_SCREEN);
+        wr16(e + 4, OFF_SCREEN);
+        wr16(e + 6, 1);
+        wr16(e + 8, stay);
+        copy(e + 0xa, from, 0xc);
+        copy(e + 0x16, place, 0xc);
+        wr32(0x46ff6cu, rd32(s + 0x18));
+        plan_move(e + 0x16, e + 0xa, e + 0x22);
+        wr32(0x46ff6cu, rd32(s + 0x1c));
+        uint32_t kept[3];
+        for (uint32_t i = 0; i < 3; i++) kept[i] = rd32(e + 0x16 + 4 * i);
+        plan_move(away, e + 0x16, e + 0x2e);
+        for (uint32_t i = 0; i < 3; i++) wr32(e + 0x16 + 4 * i, kept[i]);
+        wr16(e + 0x3a, turn1);
+        wr16(e + 0x3c, rd16(s + 0xa));
+        wr16(e + 0x3e, turn2);
+        wr16(e + 0x40, rd16(s + 0xc));
+        wr16(e + 0x42, 0);
+        wr16(e + 0x44, rd16(s + 0xe));
+        turn1 = lo(turn1 + 0xb4u);
+        turn2 = lo(turn2 + 0x5au);
+        wr16(e + 0x46, rd16(s + 0x26));
+        copy(e + 0x48, s + 0x10, 6);
+        for (uint32_t f = 0x4e; f <= 0x54; f += 2) wr16(e + f, OFF_SCREEN);
+        wr32(e + 0x56, 0);
+        copy(e + 0x5a, template_of(0x471a48u, s + 0x16), 0x3a);
+        wr16(e + 0x94, wait);
+        wr32(e + 0x96, rd32(s + 0x22));
+        from += 0xc;
+        away += 0xc;
+        place += 0xc;
+        wait = lo(wait + rd16(s + 0x20));
+        stay = lo(stay - 2u * rd16(s + 0x20));
+    } while (--n);
+    /* The shared scratch block, where the original keeps these. */
+    wr16(0x46ff3cu, turn1);
+    wr16(0x46ff3eu, turn2);
+    wr16(0x46ff40u, 0);
+    wr16(0x46ff42u, wait);
+    wr16(0x46ff44u, stay);
+    wr32(0x46ff70u, from);
+    wr32(0x46ff74u, away);
+    wr32(0x46ff78u, place);
+    return s + 0x28;
+}
+
+/* Kind 0xc (0x41fc90): an object that brings in its own list (the rest of the
+ * group's data, +c) as it goes. */
+static uint32_t spawn_carrier(uint32_t s)
+{
+    count_up(0x4711b6u, 1);
+    uint32_t e = 0x528f14u;
+    do e += 0x14; while (rd16(e));
+    wr16(e, 1);
+    wr16(e + 2, rd16(s));
+    wr16(e + 4, scrolled(rd16(s + 2)));
+    copy(e + 6, s + 6, 6);
+    wr32(e + 0xc, s + 0xc);
+    wr16(e + 0x10, 0);
+    wr16(e + 0x12, rd16(0x4711bcu));
+    return s + rd16(s + 4);
+}
+
+/* Kind 0xd, class 5 (0x41fd11): files of ships, each ship's y (+c) and delay
+ * (+14) a step behind the one before. */
+static uint32_t spawn_enemy5(uint32_t s)
+{
+    if (rd16(s)) {
+        wr16(0x494584u, rd16(s));
+        wr16(0x494586u, rd16(s + 2));
+    }
+    uint16_t files = rd16(s + 4);
+    const uint16_t type = rd16(s + 6);
+    s += 8;
+    if (rd16(G_SPEED_LIST_ON)) return s + lo(0x1cu * files);
+    uint32_t e = 0x528fb2u;
+    do {
+        uint16_t n = rd16(s), behind = 0;
+        count_up(0x494560u, n);
+        do {
+            do e += 0x3e; while (rd16(e));
+            copy(e, s + 2, 0x14);
+            wr16(e + 0x14, lo(behind + rd16(s + 0x1a)));
+            wr16(e + 0x16, type);
+            copy(e + 0x18, template_of(0x494588u, s + 0x18), 0x24);
+            wr16(e + 0x3c, 0);
+            count_up(e + 0xc, behind);
+            behind = lo(behind + rd16(s + 0x16));
+        } while (--n);
+        s += 0x1c;
+    } while (--files);
+    return s;
+}
+
+/* Kind 0x10, a big enemy (0x41fe56): its ten parts' health from the script,
+ * its sprite map (+b0) blank, its first path by Obj_PickPath_q. */
+static uint32_t spawn_big_enemy(uint32_t s)
+{
+    count_up(0x497908u, 1);
+    uint32_t e = 0x52b2bcu;
+    do e += 0x5a4; while (rd16(e));
+    wr32(e, rd32(s));
+    copy(e + 0x1e, s + 4, 0x28);
+    for (uint32_t i = 0; i < 10; i++) {
+        wr16(e + 0x48 + i * 0xa, 6);
+        wr16(e + 0x50 + i * 0xa, 0);
+    }
+    for (uint32_t i = 0; i < 0x13b; i++) wr32(e + 0xb0 + 4 * i, 0x2000200);
+    wr16(e + 0xac, rd16(s + 0x2c));
+    s += 0x2e;
+    wr16(e + 0xae, 0);
+    wr16(e + 0x59c, rd16(s));
+    wr16(e + 0x59e, rd16(s));
+    wr16(e + 0x5a0, rd16(s + 2));
+    wr16(e + 0x5a2, rd16(s + 2));
+    wr16(e + 0x46, rd16(s + 4));
+    wr16(e + 0x1a, 0);
+    wr16(e + 0x1c, rd16(s + 6));
+    wr16(0x49790au, rd16(0x49790au) | rd16(s + 8));
+    WR_REG(R_EBP, 4, e);
+    core_call(f_427312, 0x41ff1fu);
+    wr32(e + 0x16, ESI);
+    return s + 0xa;
+}
+
+/* ---- the bosses --------------------------------------------------------------------
+ * Everything a boss keeps is set when it appears: stretches of zeros, then
+ * the values that are not 0. Its health goes by the difficulty (a sixteenth
+ * of it is one damage stage). */
+typedef struct { uint32_t at; uint16_t len; } span;
+typedef struct { uint32_t at, v; } value;
+
+#define SET_UP(zeros, words, dwords)                                                              \
+    do {                                                                                          \
+        for (unsigned i_ = 0; i_ < sizeof(zeros) / sizeof *(zeros); i_++) zero((zeros)[i_].at, (zeros)[i_].len); \
+        for (unsigned i_ = 0; i_ < sizeof(words) / sizeof *(words); i_++) wr16((words)[i_].at, (uint16_t)(words)[i_].v); \
+        for (unsigned i_ = 0; i_ < sizeof(dwords) / sizeof *(dwords); i_++) wr32((dwords)[i_].at, (dwords)[i_].v); \
+    } while (0)
+
+static bool boss_health(const uint16_t health[3], uint16_t *v)
+{
+    const uint32_t d = rd32(G_DIFFICULTY);
+    if (d < 3) *v = health[d];
+    return d < 3;
+}
+static void health16(uint32_t at, const uint16_t health[3])    /* and the stage after it */
+{
+    uint16_t v;
+    if (!boss_health(health, &v)) return;
+    wr16(at, v);
+    wr16(at + 2, v >> 4);
+}
+static void health32(uint32_t at, const uint16_t health[3])
+{
+    uint16_t v;
+    if (!boss_health(health, &v)) return;
+    wr32(at, v);
+    wr32(at + 4, v >> 4);
+}
+
+/* A gun that gets faster with the boss's damage: bullet speed and delay now,
+ * then both for the three later stages (speeds one up, delays `less` down). */
+static void gun_stages(uint32_t at, uint32_t speed, uint16_t delay, uint16_t less)
+{
+    wr32(at, speed);
+    wr16(at + 4, delay);
+    for (uint32_t i = 0; i < 3; i++) {
+        wr32(at + 8 + 4 * i, speed + i);
+        wr16(at + 0x14 + 2 * i, lo(delay - i * less));
+    }
+}
+static void gun_stages16(uint32_t at, uint16_t speed, uint16_t delay, uint16_t less)
+{
+    wr16(at, speed);
+    wr16(at + 2, delay);
+    for (uint32_t i = 0; i < 3; i++) {
+        wr16(at + 4 + 2 * i, lo(speed + i));
+        wr16(at + 0xa + 2 * i, lo(delay - i * less));
+    }
+}
+
+/* Kind 0x15, the level-2 boss (0x420279). */
+static uint32_t spawn_boss2(uint32_t s)
+{
+    static const uint16_t k_health[3] = {0x1e00, 0x2400, 0x2800};
+    static const span k_zero[] = {
+        {BOSS2_TIME, 4}, {BOSS2_DRIFT_DX, 8}, {BOSS2_POS_X, 0x14}, {0x497b20, 2}, {0x497b24, 4}, {0x497b34, 4},
+        {0x497b3c, 4}, {BOSS2_SPEED, 4}, {0x497c64, 0xa}, {0x497c70, 0x12}, {0x497c84, 4}, {0x497c8c, 6},
+        {0x497c98, 0xe}, {0x497cc2, 0x14}, {0x497cdc, 8}, {0x497cf4, 2}, {0x497cf8, 8}, {0x497d04, 8},
+        {0x497d0e, 0x12}, {0x497d50, 8}, {0x498018, 2}, {0x49801c, 0x18}, {0x498058, 0xb6},
+        {BOSS2_FRAME_LIST, 8}, {0x498138, 8}, {0x498150, 6},
+    };
+    static const value k_words[] = {
+        {0x497b38, 0x64}, {0x497c48, 0x6e}, {0x497c4a, 0x3b6}, {0x497c4c, 0x3b6}, {0x497c4e, 0x7d0},
+        {0x497c50, 0x6e}, {0x497c52, 0x6e}, {0x497c54, 0x3b6}, {0x497c56, 0x3b6}, {0x497c58, 0x3b6},
+        {0x497c5a, 0x1f4}, {0x497c5c, 0x7d0}, {0x497c5e, 0x7d0}, {0x497c60, 0x3e8}, {0x497c62, 1},
+        {0x497c82, 0xa}, {0x497c88, 0x44c}, {0x497c92, 0x3e8}, {0x497c94, 0x3e8}, {0x497c96, 1},
+        {0x497cd6, 0x578}, {0x497cd8, 0x578}, {0x497cda, 0x578}, {0x497cf6, 5}, {0x497d00, 0x1f4},
+        {0x497d02, 0x64}, {0x497d0c, 0x23},
+    };
+    static const value k_dwords[] = {
+        {BOSS2_DRIFT_LEFT, 1}, {0x497b14, 0x8000}, {0x497b1c, 1}, {0x497b40, 0xe7ef0},
+        {BOSS2_SPEED_TARGET, 0x30000}, {BOSS2_SPEED_STEP, 0x1000}, {0x498034, 0x12c},
+    };
+    /* Per arm: health, the side it turns to, where it sits, first frame, path. */
+    static const struct { uint16_t health; uint32_t side, x, frame, path; } k_arm[BOSS2_ARMS] = {
+        {0x1680, 0xffffffff, 0x3c0000, 0, 0x5fd99b}, {0x1680, 1, 0xffc40000, 0x60, 0x5fe4df},
+        {0x17c0, 1, 0xffd30000, 0x30, 0x5ff023}, {0x17c0, 0xffffffff, 0x2d0000, 0x9c, 0x5ffb67},
+    };
+    wr16(0x497c8au, rd16(s));
+    wr32(BOSS2_DRIFT_LIST, rd32(s + 2));
+    wr32(0x497b18u, rd32(s + 6));
+    copy(BOSS2_PATH, s + 0xa, 8);
+    copy(BOSS2_ORIGIN_X, s + 0x12, 8);
+    health16(BOSS2_HEALTH, k_health);
+    SET_UP(k_zero, k_words, k_dwords);
+    for (unsigned i = 0; i < BOSS2_ARMS; i++) {
+        const uint32_t arm = boss2_arm(i, 0), reach = boss2_arm(i, ARM_REACH);
+        zero(arm + 4, BOSS2_ARM_STRIDE - 4);
+        wr16(arm, k_arm[i].health);
+        wr16(arm + 2, (uint16_t)(k_arm[i].health == 0x1680 ? 0x16a : 0x183));
+        wr32(arm + 0x34, k_arm[i].side);
+        wr16(arm + 0x38, 0x64);
+        wr32(arm + 0x4a, k_arm[i].x);
+        wr32(arm + ARM_FRAME, k_arm[i].frame);
+        wr16(reach + REACH_RETRACT, 1);
+        wr32(reach + REACH_NEXT_PATH, k_arm[i].path);
+        wr32(reach + REACH_STEP, 0x800);
+        wr32(reach + REACH_LIMIT, 0x10000);
+    }
+    const uint16_t level = rd16(G_SHOT_MIN);
+    gun_stages(0x497ca8u, level + 3u, lo(0x19u - 2u * level), 2);
+    gun_stages16(0x497ce4u, lo(level + 1u), lo(0x32u - 4u * level), 4);
+    return s + 0x1a;
+}
+
+/* Kind 0x1c, the level-3 boss (0x421539). */
+static uint32_t spawn_boss3(uint32_t s)
+{
+    static const uint16_t k_health[3] = {0x2260, 0x2940, 0x2dd5};
+    static const span k_zero[] = {
+        {BOSS3_TIME, 4}, {BOSS3_POS_X, 0x14}, {BOSS3_PHASE_TIMER, 2}, {BOSS3_PHASE_MODE, 8}, {BOSS3_SPEED, 4},
+        {BOSS3_PATH_SCALE, 4}, {0x4984c4, 6}, {0x4984d0, 0xe}, {0x4984fa, 2}, {0x498502, 8}, {0x49850c, 6},
+        {0x49852e, 2}, {0x498536, 8}, {0x498540, 6}, {0x498548, 2}, {0x498550, 8}, {0x498568, 2}, {0x49856c, 8},
+        {0x4985ec, 0x10}, {0x498600, 4}, {0x498608, 0x24}, {0x498814, 8}, {0x498820, 6}, {0x498828, 8},
+        {0x498850, 8}, {BOSS3_STAGE, 6}, {0x4988e8, 4},
+    };
+    static const value k_words[] = {
+        {0x4983dc, 0x64}, {0x4984b4, 0x5a}, {0x4984b6, 0x4b0}, {0x4984b8, 0x64}, {0x4984ba, 0x64},
+        {0x4984bc, 0x4b0}, {0x4984be, 0x4b0}, {0x4984c0, 0x44c}, {0x4984ca, 0x320}, {0x4984cc, 0x320},
+        {0x4984ce, 0x190}, {0x4984fc, 0x4b0}, {0x4984fe, 0x4b0}, {0x498500, 1}, {0x498530, 0x3e8},
+        {0x498532, 0x3e8}, {0x498534, 1}, {0x498546, 0x20}, {0x49854a, 0x578}, {0x49854c, 0x578},
+        {0x49854e, 0x578}, {0x49856a, 5}, {0x49880a, 1},
+    };
+    static const value k_dwords[] = {
+        {0x4983c4, 0x18000}, {BOSS3_PHASE_LEFT, 1}, {0x4983e0, 0xe7ef0}, {BOSS3_SPEED_TARGET, 0x40000},
+        {BOSS3_SPEED_STEP, 0x200}, {BOSS3_SCALE_TARGET, 0x400}, {BOSS3_SCALE_STEP, 4}, {0x4985fc, 0x56c6db},
+        {0x498604, 0x10000}, {0x498810, 0x4000}, {0x49881c, 0x12c},
+    };
+    /* Its four limbs (the records with their path at +5a). */
+    static const struct { uint32_t side, x, y, path; } k_limb[4] = {
+        {0xffffffff, 0xffc40000, 0xffdd0000, 0x56c6ab}, {1, 0x3c0000, 0x230000, 0x56c6b7},
+        {1, 0xfff60000, 0xffd30000, 0x56c6c3}, {0xffffffff, 0xa0000, 0x2d0000, 0x56c6cf},
+    };
+    wr16(0x4984c2u, rd16(s));
+    wr32(0x49880cu, rd32(s + 2));
+    wr32(BOSS3_PHASE_LIST, rd32(s + 6));
+    copy(BOSS3_PATH, s + 0xa, 8);
+    copy(BOSS3_ORIGIN_X, s + 0x12, 8);
+    health16(BOSS3_HEALTH, k_health);
+    SET_UP(k_zero, k_words, k_dwords);
+    for (unsigned i = 0; i < 4; i++) {
+        const uint32_t path = k_boss3_part_path[i + 1], limb = path - 0x5a;
+        zero(limb, 0x76);
+        wr32(limb + 0x34, k_limb[i].side);
+        wr16(limb + 0x38, 0x64);
+        wr32(limb + 0x3e, k_limb[i].x);
+        wr32(limb + 0x4a, k_limb[i].y);
+        wr32(path + PATH_OFFSET, k_limb[i].path);
+        wr32(path + PATH_SCALE, 0x10000);
+    }
+    const uint16_t level = rd16(G_SHOT_MIN);
+    gun_stages(0x4984e0u, level - 2u, lo(0x1du - 2u * level), 2);
+    gun_stages(0x498514u, level + 1u, lo(0x22u - 2u * level), 2);
+    gun_stages16(0x498558u, lo(level - 1u), lo(0x3au - 4u * level), 4);
+    return s + 0x1a;
+}
+
+/* Kind 0x1d, the level-4 boss (0x421f84): nine segments, and its first path
+ * (0x42f6c3). */
+static uint32_t spawn_boss4(uint32_t s)
+{
+    static const uint16_t k_health[3] = {0x6590, 0x715f, 0x7ba4};
+    static const value k_words[] = {
+        {0x49e1d0, 0}, {0x49e1d2, 0x1f4}, {0x49e1d4, 0x1f4}, {0x49e1d6, 0x1f4}, {0x49e1d8, 0x15e},
+        {0x49e1da, 0x15e}, {0x49e1dc, 0x15e}, {0x49e1de, 0x23}, {0x49e1e0, 0x23}, {0x49e1e2, 1},
+        {0x49e1e4, 0xa}, {0x49e1e6, 0xa}, {0x49e1e8, 1}, {0x49e1ec, 0x78}, {0x49e1ee, 0x78}, {0x49e1f0, 0x78},
+    };
+    health16(0x498904u, k_health);
+    wr32(0x498908u, 0);
+    wr32(0x498914u, 0x58);
+    for (uint32_t seg = 0x4989f4u; seg <= 0x498bf4u; seg += 0x40) {
+        wr16(seg, 1);
+        wr16(seg + 0x16, 4);
+        wr32(seg + 0x1e, 0);
+    }
+    for (unsigned i = 0; i < sizeof k_words / sizeof *k_words; i++) wr16(k_words[i].at, (uint16_t)k_words[i].v);
+    core_call(f_42f6c3, 0x42217bu);
+    return s;
+}
+
+/* Kind 0x1e, the level-5 boss (0x422198), and its first move (0x42fdb8). */
+static uint32_t spawn_boss5(uint32_t s)
+{
+    static const uint16_t k_health[3] = {0x3e80, 0x476d, 0x4f8b};
+    static const span k_zero[] = {
+        {0x49e254, 4}, {0x49e260, 4}, {0x49e278, 4}, {0x49e28c, 4}, {0x49e2aa, 0x12}, {0x49e2be, 2},
+        {0x49e2c2, 0x12}, {0x49e2d6, 2}, {0x49e2de, 2},
+    };
+    static const value k_words[] = {
+        {0x49e2a8, 0x708}, {0x49e2bc, 0x438}, {0x49e2c0, 0x438}, {0x49e2d4, 0x708}, {0x49e2d8, 8},
+        {0x49e2da, 8}, {0x49e2dc, 1}, {0x49e2e0, 0x1f4}, {0x49e2e2, 0x1f4}, {0x49e2e4, 0x1f4},
+        {0x49e2e6, 0x5a}, {0x49e2e8, 0x5a}, {0x49e2ea, 0x5a},
+    };
+    static const value k_dwords[] = {{0x49e25c, 0x57ec42}};
+    health16(0x49e250u, k_health);
+    SET_UP(k_zero, k_words, k_dwords);
+    core_call(f_42fdb8, 0x422353u);
+    return s;
+}
+
+/* Kinds 0x20, 0x21 and 0x22, the final boss's parts: the outer one
+ * (0x4223ed), the middle one (0x422519) and the core (0x42268d). */
+static uint32_t spawn_final_outer(uint32_t s)
+{
+    static const uint16_t k_health[3] = {0x1f40, 0x23b6, 0x27c5};
+    static const span k_zero[] = {
+        {0x4a95c4, 4}, {0x4a95d0, 4}, {0x4a95dc, 0xc}, {0x4a9604, 2}, {0x4a960a, 2}, {0x4a9616, 2},
+        {0x4a961c, 2}, {0x4a9628, 2}, {0x4a962e, 2}, {0x4a963a, 2}, {0x4a9640, 2},
+    };
+    static const value k_words[] = {{0x4a95c0, 0xc6}};
+    static const value k_dwords[] = {{0x4a95bc, 1}, {0x4a95c8, 0x2bc}, {0x4a95cc, 0xffffffff}};
+    health32(0x4a95b4u, k_health);
+    SET_UP(k_zero, k_words, k_dwords);
+    wr16(0x4a95c2u, scrolled(0xfd30));
+    return s;
+}
+static uint32_t spawn_final_middle(uint32_t s)
+{
+    static const uint16_t k_health[3] = {0x36b0, 0x3e80, 0x459a};
+    static const span k_zero[] = {
+        {0x4a99a8, 0xc}, {0x4a99f4, 2}, {0x4a99fa, 2}, {0x4a9a0a, 2}, {0x4a9a10, 2}, {0x4a9a20, 2},
+        {0x4a9a26, 2}, {0x4a9a34, 2}, {0x4a9a3a, 2}, {0x4a9a4c, 2}, {0x4a9a52, 2}, {0x4a9a60, 2}, {0x4a9a66, 2},
+    };
+    static const value k_words[] = {
+        {0x4a999c, 0xf6}, {0x4a99f2, 1}, {0x4a9a08, 1}, {0x4a9a1e, 0x2bc}, {0x4a9a32, 1}, {0x4a9a4a, 0x96},
+        {0x4a9a5e, 0x190},
+    };
+    static const value k_dwords[] = {{0x4a9998, 1}};
+    health32(0x4a9990u, k_health);
+    SET_UP(k_zero, k_words, k_dwords);
+    wr16(0x4a999eu, scrolled(0xfd6c));
+    wr16(0x4a9a3cu, lo(rd16(G_SHOT_MIN) - 2u));
+    wr16(0x4a9a3eu, lo(rd16(G_SHOT_MIN) - 2u));
+    return s;
+}
+static uint32_t spawn_final_core(uint32_t s)
+{
+    static const uint16_t k_health[3] = {0x7d00, 0x8edb, 0x9f17};
+    static const span k_zero[] = {{0x4a9784, 6}, {0x4a9790, 4}, {0x4a979c, 2}, {0x4a97a2, 2}};
+    static const value k_words[] = {{0x4a9780, 0x130}, {0x4a979a, 0xc8}};
+    static const value k_dwords[] = {{0x4a977c, 1}};
+    health32(0x4a9774u, k_health);
+    SET_UP(k_zero, k_words, k_dwords);
+    wr16(0x4a9782u, scrolled(0xfc7c));
+    return s;
+}
+
+/* ---- the groups ------------------------------------------------------------------ */
+
+static const struct { uint16_t kind; uint32_t (*spawn)(uint32_t s); } k_groups[] = {
+    {0x04, spawn_pickups}, {0x05, spawn_enemy2}, {0x0c, spawn_carrier}, {0x0d, spawn_enemy5},
+    {0x10, spawn_big_enemy}, {0x15, spawn_boss2}, {0x1c, spawn_boss3}, {0x1d, spawn_boss4},
+    {0x1e, spawn_boss5}, {0x20, spawn_final_outer}, {0x21, spawn_final_middle}, {0x22, spawn_final_core},
+};
+
+/* One group; false for a kind the game does not have (the original gives up
+ * there and then). */
+static bool spawn_group(uint32_t *at)
+{
+    const uint16_t kind = rd16(*at);
+    *at += 2;
+    for (unsigned i = 0; i < sizeof k_records / sizeof *k_records; i++)
+        if (k_records[i].kind == kind) {
+            *at = spawn_records(&k_records[i], *at);
+            return true;
+        }
+    for (unsigned i = 0; i < sizeof k_groups / sizeof *k_groups; i++)
+        if (k_groups[i].kind == kind) {
+            *at = k_groups[i].spawn(*at);
+            return true;
+        }
+    return false;
+}
+
+uint32_t spawn_groups(uint32_t at)
+{
+    const uint16_t n = rd16(at);
+    at += 2;
+    if (!n) return at;
+    wr16(G_GROUPS_LEFT, n);
+    while (spawn_group(&at)) {
+        wr16(G_GROUPS_LEFT, lo(rd16(G_GROUPS_LEFT) - 1u));
+        if (!rd16(G_GROUPS_LEFT)) break;
+    }
+    return at;
+}

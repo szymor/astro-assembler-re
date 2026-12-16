@@ -1885,6 +1885,338 @@ static void in_project(void)
 }
 
 /* ---- the run ---------------------------------------------------------------- */
+/* ---- the level script (script.c, waves.c) ------------------------------------ */
+
+static uint32_t emit;                                /* where the script under construction goes on */
+static void put16(uint32_t v) { wr16(emit, (uint16_t)v); emit += 2; }
+static void put32(uint32_t v) { wr32(emit, v); emit += 4; }
+
+/* The kinds of group that are a list of records: their tables, the size of
+ * the script's data, and where it picks a template (an offset, dwords apart,
+ * below `n` of them). */
+static const struct {
+    uint8_t kind, size, use, cap;        /* cap: how many the table holds */
+    uint16_t stride;
+    uint32_t count, before;
+    struct { uint8_t at, n; } pick[3];
+} k_spawned[] = {
+    {0x02, 0x18, 0, 15, 0x38, 0x4711e8, 0x527530, {{0x16, 2}}},
+    {0x08, 0x18, 0, 20, 0x42, 0x494010, 0x5289be, {{0x16, 5}}},
+    {0x0e, 0x12, 0, 20, 0x4c, 0x496eb8, 0x52b224, {{0x06, 12}}},
+    {0x11, 0x30, 0, 4, 0xbe, 0x49512c, 0x529542, {{0x04, 4}, {0x18, 2}, {0x1a, 2}}},
+    {0x12, 0x20, 0, 6, 0x74, 0x495bb8, 0x529fa0, {{0x04, 6}, {0x1e, 2}}},
+    {0x13, 0x0c, 0, 10, 0x44, 0x496334, 0x52a908, {{0x00, 10}, {0x0a, 1}}},
+    {0x14, 0x16, 0, 10, 0x52, 0x496650, 0x52aba2, {{0x00, 4}, {0x12, 4}}},
+    {0x16, 0x22, 0, 15, 0x4e, 0x495db4, 0x52a27e, {{0x1e, 2}}},
+    {0x17, 0x16, 0, 10, 0x54, 0x4967fc, 0x52aed4, {{0x00, 4}, {0x12, 5}}},
+    {0x18, 0x50, 0, 20, 0x98, 0x479608, 0x527d88, {{0x22, 13}}},
+    {0x19, 0x3a, 0, 10, 0xb6, 0x495588, 0x529842, {{0x08, 2}, {0x34, 2}}},
+    {0x1a, 0x26, 0, 6, 0x52, 0x496090, 0x52a70e, {{0x22, 1}}},
+    {0x1b, 0x04, 0, 100, 0x46, 0x4aa27c, 0x51bfa2, {{0x00, 10}}},
+    {0x1f, 0x1a, 0, 4, 0x20, 0x4a9528, 0x52d0a8, {{0}}},
+    {0x23, 0x0e, 4, 4, 0x34, 0x4a964c, 0x52d114, {{0}}},
+    /* those with a layout of their own (below); their tables */
+    {0x04, 0, 0, 16, 0x08, 0x471006, 0x51f3b8, {{0}}},
+    {0x05, 0, 0, 9, 0x9a, 0x47125a, 0x527816, {{0}}},
+    {0x0c, 0, 0, 10, 0x14, 0x4711b6, 0x528f14, {{0}}},
+    {0x0d, 0, 0, 25, 0x3e, 0x494560, 0x528fb2, {{0}}},
+    {0x10, 0, 0, 2, 0x5a4, 0x497908, 0x52b2bc, {{0}}},
+};
+
+/* A few records of every table, in use or not, at least one at the start of
+ * the table free; the tables that can be full are so now and then. */
+static void spawn_tables(void)
+{
+    for (unsigned i = 0; i < sizeof k_spawned / sizeof k_spawned[0]; i++) {
+        uint16_t live = 0;
+        const unsigned cap = k_spawned[i].cap, most = cap < 5 ? cap - (cap > 2 ? 2 : 1) : cap > 9 ? 4 : cap - 5;
+        for (uint32_t r = 1; r <= cap; r++) {
+            const uint32_t e = k_spawned[i].before + r * k_spawned[i].stride;
+            rand_bytes(e, k_spawned[i].stride);
+            const bool use = r <= most && chance(40);
+            wr32(e, use);
+            if (k_spawned[i].use) wr32(e + k_spawned[i].use, use);
+            live += use;
+        }
+        if (k_spawned[i].kind == 0x1b && chance(20)) live = (uint16_t)(98 + below(3));
+        if (k_spawned[i].kind == 0x1f && chance(20)) live = 4;
+        wr16(k_spawned[i].count, live);
+    }
+}
+
+static void put_group(uint32_t *had)                  /* (each kind once: the tables are small) */
+{
+    static const uint8_t k_bosses[] = {0x15, 0x1c, 0x1d, 0x1e, 0x20, 0x21, 0x22};
+    const uint32_t arena = rd32(G_ARENA_BASE);
+    const unsigned i = below(sizeof k_spawned / sizeof k_spawned[0] + 3);
+    if (i >= sizeof k_spawned / sizeof k_spawned[0]) {
+        const uint8_t kind = k_bosses[below(sizeof k_bosses)];
+        put16(kind);
+        /* What the last one left, all over what the set-ups write (the target
+         * runs last: there are constants in between). */
+        static const struct { uint32_t from, to; } k_left[] = {
+            {0x497ae0, 0x498154}, {0x4983a0, 0x4988ec}, {0x498904, 0x498918}, {0x4989f4, 0x498c16},
+            {0x49e1d0, 0x49e1f2}, {0x49e250, 0x49e2ec}, {0x4a95b4, 0x4a9642}, {0x4a9774, 0x4a97a4}, {0x4a9990, 0x4a9a68},
+        };
+        for (unsigned b = 0; b < sizeof k_left / sizeof k_left[0]; b++) rand_bytes(k_left[b].from, k_left[b].to - k_left[b].from);
+        if (kind == 0x15 || kind == 0x1c) {
+            rand_words(emit, 13);
+            emit += 26;
+        }
+        return;
+    }
+    if (*had >> i & 1) {
+        put16(0x22);
+        return;
+    }
+    *had |= 1u << i;
+    put16(k_spawned[i].kind);
+    const uint16_t n = (uint16_t)(1 + below(2));
+    if (k_spawned[i].size) {
+        put16(n);
+        for (unsigned k = 0; k < n; k++) {
+            const uint32_t s = emit;
+            for (uint32_t o = 0; o < k_spawned[i].size; o += 2) wr16(s + o, (uint16_t)(chance(50) ? edge16() : 1 + below(0x200)));
+            for (unsigned t = 0; t < 3; t++)
+                if (k_spawned[i].pick[t].n) wr16(s + k_spawned[i].pick[t].at, (uint16_t)(4 * below(k_spawned[i].pick[t].n)));
+            switch (k_spawned[i].kind) {
+            case 0x08: if (chance(60)) wr32(s + 4, 0); break;             /* thrown at the player */
+            case 0x12: if (chance(40)) wr16(s + 0x1c, 0x8000); break;     /* over a player */
+            case 0x19: wr16(s + 0xa, 0); if (chance(40)) wr32(s + 0xc, 0x80000000u); break;
+            case 0x1a: wr32(s + 6, SCRATCH2 - arena + 8 * below(0x100)); break;
+            default: break;
+            }
+            emit += k_spawned[i].size;
+        }
+        return;
+    }
+    switch (k_spawned[i].kind) {
+    case 0x04:
+        put16(n);
+        for (unsigned k = 0; k < n; k++) {
+            const uint16_t choices = (uint16_t)(1 + below(5));
+            put16(rnd()); put16(rnd()); put16(choices);
+            for (unsigned c = 0; c < choices; c++) put16(chance(60) ? 0xfc00 | below(0x200) : below(0x3000));
+        }
+        break;
+    case 0x05: {
+        const uint32_t s = emit;
+        rand_words(s, 0x14);
+        wr16(s + 2, (uint16_t)(1 + below(5)));
+        wr32(s + 6, 0x47155c + 0x60 * below(8));
+        wr16(s + 0x16, (uint16_t)(4 * below(4)));
+        wr32(s + 0x18, 0x2000 + below(0x10000));
+        wr32(s + 0x1c, 0x2000 + below(0x10000));
+        emit += 0x28;
+        break;
+    }
+    case 0x0c: {
+        const uint32_t s = emit;
+        rand_words(s, 0x10);
+        wr16(s + 4, (uint16_t)(0xc + 2 * below(8)));
+        emit += rd16(s + 4);
+        break;
+    }
+    case 0x0d:
+        put16(chance(50) ? 0 : rnd()); put16(rnd()); put16(n); put16(rnd());
+        for (unsigned k = 0; k < n; k++) {
+            rand_words(emit, 0xe);
+            wr16(emit, (uint16_t)(1 + below(2)));
+            wr16(emit + 0x18, (uint16_t)(4 * below(8)));
+            emit += 0x1c;
+        }
+        break;
+    default:                                         /* 0x10 */
+        rand_words(emit, 0x1c);
+        emit += 0x38;
+        break;
+    }
+}
+
+/* What a layer newly turned on needs (and F7). */
+static void put_layer(void)
+{
+    const uint32_t arena = rd32(G_ARENA_BASE);       /* (a later F5 may scroll it) */
+    put32(chance(30) ? 0 : SCRATCH2 - arena); put32(chance(30) ? 0 : SCRATCH2 + 0x10000 - arena + below(0x100));
+    put32(chance(30) ? 0xffffffffu : 400 * below(8)); put32(SCRATCH2 + 0x20000 - arena + below(0x100));
+    put32(chance(70) ? 0 : 0x41f0e1);
+    put16(edge16() | 1);                             /* (F5 divides by the main speed) */
+}
+
+static void put_command(void)
+{
+    static const uint32_t k_sounds[] = {0x4479e1, 0x447d17, 0x447b5e, 0x447b34, 0x447104, 0x447bb6};
+    const uint32_t arena = rd32(G_ARENA_BASE);
+    switch (below(19)) {
+    case 0: put16(0xfa00); break;
+    case 1: put16(0xef00); break;
+    case 2: case 3:                                  /* over one harmless command, or not */
+        put16(0xf800 | (1 + below(4)));
+        put32(emit + 8);
+        put16(0xff00 | below(3)); put16(edge16() | 1);
+        break;
+    case 4: case 5: {                                /* a strip or two unseen */
+        const unsigned layer = below(3);
+        put16(0xf500 | layer);
+        put16(1 + below(3)); put16(0x300 + below(0x300));
+        put32(chance(30) ? 0 : SCRATCH2 - arena);
+        put32(chance(30) ? 0 : SCRATCH2 + 0x10000 - arena);
+        put32(chance(30) ? (chance(50) ? 0 : 0xffffffffu) : 400 * below(8));
+        put32(SCRATCH2 + 0x20000 - arena);
+        break;
+    }
+    case 6: put16(0xff00 | below(3)); put16(edge16() | 1); break;
+    case 7: case 8: put16(0xfe00 | below(3)); put16(edge16()); put16(edge16()); put16(edge16()); break;
+    case 9: put16(0xfd00 | below(0x100)); put16(edge16()); break;
+    case 10:                                         /* the first level's first text */
+        put16(0xfc00);
+        for (uint32_t i = 0; i < 0x48; i += 2) put16(rd16(0x4c1eb2 + i));
+        if (chance(50)) wr16(emit - 0x48 + 0x22, 0);
+        if (chance(50)) wr16(emit - 0x48 + 0x20, 0);
+        break;
+    case 11:
+        put16(0xfb00);
+        put32(chance(50) ? 0 : 0x4bf48e); put32(chance(50) ? 0 : rnd());
+        put32(rnd()); put32(rnd()); put32(rnd()); put32(chance(50) ? 0 : rnd());
+        break;
+    case 12: put16(0xf900); put16(1 + below(100)); put32(SCRATCH); break;
+    case 13: case 14: put16(0xf700 | below(3)); put_layer(); break;
+    case 15: put16(0xf600); put32(rnd()); put16(0xf601); put32(rnd()); put32(rnd()); break;
+    case 16: put16(0xf400); put16(edge16()); put16(edge16()); break;
+    case 17:
+        put16(0xf100);
+        put32(sound_edge(0x280)); put32(sound_edge(0x3e8)); put32(below(0x40)); put32(0);
+        put32(k_sounds[below(sizeof k_sounds / sizeof k_sounds[0])]);
+        break;
+    default:
+        if (chance(30)) { put16(chance(50) ? 0xf200 : 0xf300); if (rd16(emit - 2) == 0xf300) put16(2 + below(15)); }
+        else { put16(0xf000); put32(below(101)); put32(1 + below(200)); }
+        break;
+    }
+}
+
+/* Script_Run: some commands, then a stop with up to three groups. */
+static void in_script(void)
+{
+    targets_world();
+    spawn_tables();
+    const uint32_t arena = rd32(G_ARENA_BASE);
+    wr32(G_PLAYER_MASK, below(4));
+    wr32(0x556abc, below(3));
+    wr16(0x4b3ba0, (uint16_t)below(0x20));
+    wr16(0x4b3ba2, 0);
+    wr16(0x4b1f68, (uint16_t)chance(3));
+    wr16(0x470048, (uint16_t)chance(50));
+    wr16(0x47004a, 0);
+    wr16(0x4be94c, (uint16_t)chance(30));
+    wr32(0x4be944, SCRATCH + 0x400);
+    rand_bytes(SCRATCH, 0x800);
+    wr16(0x4a9ad0, (uint16_t)(1 + below(4)));                    /* decorations */
+    wr32(0x4a9ad8, SCRATCH + 0x1000 - arena);
+    rand_bytes(SCRATCH + 0x1000, 0x50);
+    wr16(0x470ff4, (uint16_t)(chance(80) ? 2 + below(8) : edge16()));
+    for (unsigned p = 0; p < 2; p++) {                           /* ship parts */
+        uint32_t have = rnd(), have2 = rnd();
+        if (chance(50)) { have &= rnd(); have2 &= rnd(); }
+        wr32(0x47008c + p * PLAYER_STRIDE, chance(20) ? 0 : have);
+        wr32(0x470090 + p * PLAYER_STRIDE, chance(20) ? 0 : have2);
+    }
+    for (uint32_t l = 0; l < 3; l++) {                           /* layers fit to scroll */
+        static const struct { uint32_t pos, map, tiles, list, speed, count, strip, strips; } k[3] = {
+            {0x4b1f84, 0x4b1f80, 0x4b1f74, 0x4b1f78, 0x4b1f94, 0x4b1f88, 0x1f40, 11},
+            {0x4b1fb4, 0x4b1fb0, 0x4b1fa4, 0x4b1fa8, 0x4b1fc2, 0x4b1fb8, 0x1900, 11},
+            {0x4b1fd0, 0x4b1fcc, 0x4b1fc8, 0, 0x4b1fde, 0x4b1fd4, 0x1900, 11},
+        };
+        wr32(k[l].pos, k[l].strip * below(k[l].strips));
+        wr32(k[l].map, SCRATCH2);
+        wr32(k[l].tiles, SCRATCH2 + 0x10000 - arena);
+        if (k[l].list) { wr32(k[l].list, SCRATCH2 + 0x20000 - arena); wr32(k[l].list + 4, 400 * below(8)); }
+        wr16(k[l].speed, (uint16_t)(1 + below(0x40)));
+        wr16(k[l].count, (uint16_t)below(0x4b0));
+    }
+    for (uint32_t i = 0; i < 0x200; i += 2) wr16(SCRATCH2 + i, (uint16_t)below(8));
+    for (uint32_t r = 0; r < 12; r++) { wr16(SCRATCH2 + 40 * r, 0); wr16(SCRATCH2 + 32 * r, 0); }
+
+    for (uint32_t i = 0; i < 8; i++) {                           /* the big enemies' paths: every other */
+        const uint32_t path = SCRATCH + 0x1800 + 0x10 * i;       /* one starts where no player is near */
+        wr32(0x497938 + 4 * i, path - arena);
+        const int32_t x = (int32_t)below(0x280), y = (int32_t)below(0x190);
+        wr32(path, (uint32_t)(i & 1 ? (int32_t)below(0x400) - 0xc0 : x) << 15);
+        wr32(path + 4, (uint32_t)(i & 1 ? (int32_t)below(0x300) - 0xc0 : y) << 15);
+        wr16(path + 8, edge16());
+        wr16(path + 10, (uint16_t)below(0x200));
+        wr16(path + 12, (uint16_t)below(0x200));
+    }
+
+    const uint32_t start = SCRATCH + 0x8000;
+    emit = start;
+    for (unsigned n = below(4); n; n--) put_command();
+    const uint16_t on = (uint16_t)(chance(50) ? rd16(0x4b3ba0) : below(0x20)), fresh = (uint16_t)(on & ~rd16(0x4b3ba0));
+    put16(on);
+    for (uint16_t bit = 0x10; bit; bit = bit == 0x10 ? 2 : bit == 2 ? 4 : 0) if (fresh & bit) put_layer();
+    if (fresh & 8) { put16(edge16()); put16(edge16()); }
+    const unsigned groups = below(4);
+    const bool stray = chance(3);                               /* a kind there is none of ends it */
+    put16(groups + stray);
+    uint32_t had = 0;
+    for (unsigned i = 0; i < groups; i++) put_group(&had);
+    if (stray) put16(0x77);
+    put16(edge16());
+    wr32(0x4b1f64, start);
+    if (chance(15)) {                                            /* the level is being rushed: groups left out */
+        wr16(0x4b3ba2, 1);
+        wr32(0x46ffc0, SCRATCH + 0x2000 - arena);
+        for (uint32_t i = 0; i < 16; i++) wr16(SCRATCH + 0x2000 + 2 * i, 4);
+    }
+}
+
+/* Class 10 (enemies.c): one ship on its course, its gun either kind, near
+ * the end of the course now and then. */
+static void in_class10(void)
+{
+    in_spawn_bullets();
+    enemy_world();
+    const uint32_t e = 0x52a760, course = SCRATCH + 0x800;
+    for (uint32_t i = 0; i < 0x52; i += 2) wr16(e + i, edge16());
+    wr16(e, 1);
+    wr16(0x496090, 1);
+    wr16(e + 2, (uint16_t)below(300));
+    wr16(e + 4, (uint16_t)below(200));
+    for (uint32_t i = 0; i < 4; i++) {
+        wr16(course + 8 * i, (uint16_t)(chance(70) ? 0 : 1));
+        wr16(course + 8 * i + 2, (uint16_t)(below(300) - 50));
+        wr16(course + 8 * i + 4, (uint16_t)(below(200) - 50));
+        wr16(course + 8 * i + 6, (uint16_t)(4 * below(4)));
+    }
+    wr16(course + 32, 0xffff);
+    wr32(e + 6, course + 8 * (chance(10) ? 4 : below(4)));
+    wr32(e + 0x12, chance(30) ? 2 * below(20) : 0);
+    wr32(e + 0x16, chance(10) ? 1 + below(3) : 0);
+    wr16(e + 0x1a, (uint16_t)(chance(45) ? 0 : chance(80) ? 1 : 2));
+    wr16(e + 0x1c, (uint16_t)below(8));
+    wr16(e + 0x1e, (uint16_t)(1 + below(60)));
+    wr16(e + 0x20, (uint16_t)below(0x200));
+    wr16(e + 0x22, (uint16_t)below(4));
+    wr16(e + 0x24, (uint16_t)below(4));
+    wr16(e + 0x2c, (uint16_t)(2 + below(16)));
+    wr16(e + 0x50, (uint16_t)below(8));
+    wr32(e + 0x2e, SCRATCH);
+    wr32(e + 0x32, enemy_sprites(SCRATCH, 4));
+    wr16(e + 0x36, (uint16_t)(1 + below(40)));
+    wr16(e + 0x38, (uint16_t)(1 + below(40)));
+    wr16(e + 0x4a, (uint16_t)(4 * below(4)));
+    wr16(e + 0x4c, (uint16_t)below(40));
+    wr16(e + 0x4e, (uint16_t)below(40));
+    uint16_t live = 0;                                           /* the hazards it starts */
+    for (uint32_t i = 1; i <= 16; i++) {
+        const bool use = i < 8 && chance(30);
+        wr16(0x51fd6e + 0x1e * i, use);
+        live += use;
+    }
+    wr16(0x4b16b6, live);
+    for (uint32_t i = 1; i <= 20; i++) wr16(0x51f498 + 12 * i, i < 8 && chance(30) ? 2 : 0);
+}
+
 typedef struct {
     const char *name;
     void (*fn)(void);
@@ -1976,6 +2308,7 @@ static const target k_targets[] = {
     {"Enemy1_Step", f_424512, in_enemy1, 25},
     {"Enemy8_Step", f_4259eb, in_enemy8, 25},
     {"Enemy9_Step", f_42622b, in_enemy9, 25},
+    {"Class10_Step", f_4264e0, in_class10, 50},
     {"Player_Move", f_4162a4, in_player_move, 50},
     {"Player_ShipState", f_414884, in_ship_state, 50},
     {"Player_DrawShips", f_4174fd, in_draw_ships, 25},
@@ -2031,6 +2364,7 @@ static const target k_targets[] = {
     {"Ship7_Fire2", f_418512, in_fire, 10},
     {"Ship9_Fire1", f_4184ab, in_fire, 10},
     {"Ship9_Fire2", f_418519, in_fire, 10},
+    {"Script_Run", f_41f109, in_script, 200},
 };
 
 static bool listed(const char *list, const char *name)

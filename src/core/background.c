@@ -4,7 +4,7 @@
  * are listed as HAND_STATE in replaced.h, so the differential build checks
  * them by the game state they leave; their HAND_FN bodies are only the glue
  * between the emulated calls and the C functions. The level script
- * (Script_Run) is still register-level and is called through core_call.
+ * (Script_Run, script.c) is called through its entry, core_call.
  *
  * The background is up to three scrolling layers of 20x20-pixel tiles. Each
  * layer keeps a ring buffer of rows in the arena; when its scroll counter
@@ -449,7 +449,7 @@ static void draw_layers(void)
 #define G_IDLE_COUNT    0x4b1f8au   /* word: 0x1e units a frame towards the next idle run */
 #define SCRIPT_RUN_RET  0x41cf89u   /* Level_ScrollAndDraw, after its call of Level_Scroll */
 
-/* Script_Run (0x41f109) is register-level and reads no registers. The
+/* Script_Run (0x41f109, script.c) reads no registers. The
  * original reaches it from Level_Scroll, called from Level_ScrollAndDraw: by a
  * jump (it returns to 0x41cf89) or by a call (to 0x41ed17, under 0x41cf89). */
 static void run_script(void) { core_call(f_41f109, SCRIPT_RUN_RET); }

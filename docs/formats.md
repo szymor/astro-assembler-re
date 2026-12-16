@@ -101,29 +101,67 @@ LEVEL1.DAT (the other levels have the same kind of layout):
 - Also in ASTRO.exe `.data`. `LevelScriptTable` (`0x4c1da4`) holds a pointer per
   level to 12 script pointers: 4 sections x 3 difficulties (`g_cfgDifficulty`).
   A level's section 0 is the previous level's section 3.
-- Interpreted by `Script_Run` (`0x41f109`). Words with high byte `0xEF..0xFD` are
-  opcodes; any other word goes to a default handler (wait/spawn flags,
-  variable length; not decoded yet).
+- Interpreted by `Script_Run` (`0x41f109`; in C `src/core/script.c` and
+  `waves.c`), every `0x4b0` units of the main scroll, from the position at
+  `0x4b1f64`. Words with high byte `0xEF..0xFF` are commands; they run one after
+  the other up to the next **stop**, any other word. All 45 scripts parse with
+  the tables below.
+- Layers in a low byte: 0 = A (`0x4b1f70..`, layer bit 4), 1 = B (`0x4b1fa0..`,
+  bit 2), 2 = C (`0x4b1fc4..`, bit 0x10). "Offset" is relative to the arena.
 
-| Opcode word | Operand bytes | Meaning |
+| Command word | Operand bytes | Meaning |
 |---|---|---|
-| `EFxx` | 0 | set `0x47004a` = 0x1f3 |
-| `F0xx` | 8 | call `0x44703d(eax, ebx)` |
-| `F1xx` | 20 | call native code pointer at +16 with eax/ecx/edx/ebx |
-| `F2xx` | 0 | stop CD audio |
+| `EFxx` | 0 | `0x47004a` (the level-end counter) = 0x1f3 |
+| `F0xx` | 8 | CD volume fade: u32 percent, u32 frames (`0x44703d`; not used) |
+| `F1xx` | 20 | call the routine at +16 with eax/ecx/edx/ebx; skipped while a speed list runs. Only used for sounds |
+| `F2xx` | 0 | stop CD audio (not used) |
 | `F3xx` | 2 | play CD track |
-| `F4xx` | 4 | set two words (`0x470ff4/6`) |
-| `F500..F502` | 20 | spawn/setup (arena-relative pointers) |
-| `F6xx` | 4, or 8 if low byte != 0 | set pointers `0x4ba90c/10` |
-| `F700..F702` | 0 | flags |
+| `F4xx` | 4 | the enemies' lowest and highest bullet speed (`0x470ff4/6`) |
+| `F500..F502` | 20 | fast-forward one layer unseen: u16 frames, u16 speed, offset of the map (0: keep), tiles (0: keep), u32 last tile and offset of the second plane's tiles (A: negative keeps both, B: 0 does; C has none). Everything but the map position is put back |
+| `F6xx` | 4, or 8 if low byte != 0 | a sound cue, or the two pointers at `0x4ba90c/10` |
+| `F700..F702` | 22 | set a layer up: offset of the map, tiles, last tile, second plane's tiles (kept as with `F5`, but B like A), a routine to call or 0 (`0x41f0e1`), u16 speed |
 | `F8nn` | 4 | random branch: jump to the u32 pointer unless `Core_Random() % nn == 0` |
-| `F9xx` | 6 | palette fade: u16 frames, u32 target palette |
-| `FAxx` | 0 | flag `0x47004a` = 1 |
-| `FBxx` | 24 | … |
-| `FCxx` | 72 | … |
-| `FDxx` | 2 | … |
-| `FE00..FE02` | 6 | … |
-| `FF00..FF02` | 2 | … |
+| `F9xx` | 6 | palette fade: u16 frames, u32 target palette; skipped while one runs |
+| `FAxx` | 0 | the level is cleared: `0x47004a` = 1, unless the game is over |
+| `FBxx` | 24 | the palette (`0x4be944`), four offsets of colour tables (`0x409658`), the colour cycling's frames (`0x4bcb10`); 0 keeps each |
+| `FCxx` | 72 | show a text (`0x4161ab`): string, times, and its style |
+| `FDnn` | 2 | decorations: nn shown, one more or less every u16 frames (not used) |
+| `FE00..FE02` | 6 | a layer's speed changes little by little: u16 target, step, period |
+| `FF00..FF02` | 2 | a layer's speed, at once |
+
+### Stops
+
+1. u16: the layer bits on from here (1 stars, 2 B, 4 A, 8 decorations, 0x10 C).
+2. For each bit that was off before, in this order: C, B, A: 22 bytes as `F7`;
+   decorations: 4 bytes (u16 how many, u16 period).
+3. u16: the number of groups; then each group: u16 kind and its data.
+4. i16: the distance from this word to where the script goes on next time.
+
+Most kinds are a u16 count and that many records. y positions are relative to
+the stop. A "template" is an offset in the kind's list of pointers to the rest
+of a record. The kinds marked * are left out while a speed list runs
+(`0x4b3ba2`: the level is rushed to its end).
+
+| Kind | Bytes per record | What appears (table) |
+|---|---|---|
+| `02` * | 24 | enemy class 1 (`0x527568`) |
+| `04` | 6 + 2n | pickups (`0x51f3c0`): x, y, n, then n contents, one picked by the random seed. `FCxx`/`FDxx`: a part missing from the ships in bits 0-8 |
+| `05` * | 40 in all | class 2 (`0x5278b0`): one formation: count, frames they stay, places, turning, ... |
+| `08` * | 24 | class 4 (`0x528a00`); with no vertical speed it is thrown at the nearer player from the screen's edge |
+| `0c` | u16 at +4 in all | a carrier (`0x528f28`) with its own list at +12 |
+| `0d` * | 28 | class 5 (`0x528ff0`): a header of four words (item, its content, files, type), then files of ships |
+| `0e` | 18 | armoured objects (`0x52b270`) |
+| `10` | 56 in all | a big enemy (`0x52b860`) |
+| `11` *, `12` *, `16` * | 48, 32, 34 | classes 6, 7 and 9 |
+| `13` * | 12 | objects 1 (`0x52a94c`) |
+| `14`, `17` | 22 | objects 2 and 3 (`0x52abf4`, `0x52af28`) |
+| `18` *, `19` *, `1a` * | 80, 58, 38 | classes 3, 8 and 10 (`0x52a760`) |
+| `1b` * | 4 | moving objects (`0x51bfe8`, at most 100) on a random course |
+| `1f` | 26 | objects 4 (`0x52d0c8`, at most 4) |
+| `15`, `1c` | 26 in all | the bosses of levels 2 and 3 |
+| `1d`, `1e` | 0 | the bosses of levels 4 and 5 |
+| `20`, `21`, `22` | 0 | the final boss: outer, middle, core |
+| `23` | 14 | its turrets (`0x52d148`) |
 
 ## Music: CD tracks → FLAC
 
@@ -168,7 +206,6 @@ so the port has to keep those variables bit-exact.
 - Collision masks: which sprites have them
 - Rest of the non-sprite level data (tile maps, scripts' data)
 - MENU.DAT (66 distinct byte values, mostly 0 and 255, not RLE, not a plain image)
-- Default script handler and the remaining opcodes
 
 ## Packaged assets (`tools/package_assets.py`)
 

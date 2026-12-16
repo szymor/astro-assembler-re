@@ -481,3 +481,13 @@
 447a52	Sound_Play42	superseded by sound.c (its callers are plain C)
 447aa6	Sound_Play3CTo3E	superseded by sound.c (its callers are plain C)
 447af7	Sound_Play3F	superseded by sound.c (its callers are plain C)
+#   The level script (src/core/script.c, waves.c): Script_Run's own helpers.
+414007	Movers_FindFreeSlot	superseded by waves.c
+414026	Movers_Aim	superseded by waves.c
+414091	Movers_AimAxes	superseded by waves.c
+41efcc	Script_SetUpLayerA	superseded by script.c
+41f02a	Script_SetUpLayerB	superseded by script.c
+41f088	Script_SetUpLayerC	superseded by script.c
+41faa8	Math_PlanMove3D	superseded by math.c (only called from plain C)
+423f05	Objects4_FindFreeSlot	superseded by waves.c
+4423b2	Core_PickAnyPlayer	superseded by waves.c

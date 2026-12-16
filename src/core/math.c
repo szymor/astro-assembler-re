@@ -22,41 +22,31 @@ static uint32_t muldiv32(int32_t a, int32_t b, int32_t d, uint32_t *rem)
 }
 
 /*
- * Math_PlanMove3D (0x41faa8): a straight move from the point at EDI to the
- * point at ESI (three 16.16 dwords each) at the speed in 0x46ff6c. The
- * difference goes to 0x46ff60..0x46ff68 and its length (of the integer parts
- * >> 12, so the squares stay in 32 bits) to 0x46ff5c; EBX = the frames the move
- * takes, the velocity goes to EBP, and the point at ESI is moved to where that
- * many frames of the velocity actually end. ECX = frames * speed, EDX the last
- * remainder, EAX the last coordinate; flags of its addition.
+ * Math_PlanMove3D (0x41faa8) in plain C: a straight move from the point at
+ * `from` to the point at `to` (three 16.16 dwords each) at the speed in
+ * 0x46ff6c. The difference goes to 0x46ff60..0x46ff68 and its length (of the
+ * integer parts >> 12, so the squares stay in 32 bits) to 0x46ff5c; the
+ * velocity goes to `vel`, and the point at `to` is moved to where the move's
+ * whole number of frames actually ends.
  */
-HAND_FN(41faa8)
+void plan_move(uint32_t from, uint32_t to, uint32_t vel)
 {
-    const uint32_t from = EDI, to = ESI, vel = EBP;
-    const uint32_t speed_at = 0x46ff6cu, diff = 0x46ff60u, len_at = 0x46ff5cu;
-    uint32_t d[3];
-    for (unsigned i = 0; i < 3; i++) d[i] = rd32(to + 4 * i) - rd32(from + 4 * i);
-    for (unsigned i = 0; i < 3; i++) wr32(diff + 4 * i, d[i]);
-    uint32_t sq[3];
+    const uint32_t diff = 0x46ff60u, len_at = 0x46ff5cu, speed = rd32(0x46ff6cu);
+    uint32_t sum = 0, rem;
     for (unsigned i = 0; i < 3; i++) {
-        const uint32_t c = (uint32_t)((int32_t)d[i] >> 12);
-        sq[i] = c * c;                                                  /* IMUL: the low dword */
+        const uint32_t d = rd32(to + 4 * i) - rd32(from + 4 * i);
+        wr32(diff + 4 * i, d);
+        const uint32_t c = (uint32_t)((int32_t)d >> 12);
+        sum += c * c;                                                   /* IMUL: the low dword */
     }
-    const uint32_t sum = add32(sq[0] + sq[1], sq[2]);
     wr32(len_at, sum);
     const uint32_t len = x87_isqrt(len_at, (int32_t)sum, 0x41faecu);
-    uint32_t edx;
-    const uint32_t frames = div32(len << 12, rd32(speed_at), &edx);
-    const uint32_t ecx = frames * rd32(speed_at);                               /* MUL: the low dword */
-    uint32_t eax = 0;
+    const uint32_t frames = div32(len << 12, speed, &rem);
     for (unsigned i = 0; i < 3; i++) {
-        eax = muldiv32((int32_t)rd32(diff + 4 * i), (int32_t)rd32(speed_at), (int32_t)ecx, &edx);
-        wr32(vel + 4 * i, eax);
-        eax = add32(eax * frames, rd32(from + 4 * i));
-        wr32(to + 4 * i, eax);
+        const uint32_t v = muldiv32((int32_t)rd32(diff + 4 * i), (int32_t)speed, (int32_t)(frames * speed), &rem);
+        wr32(vel + 4 * i, v);
+        wr32(to + 4 * i, v * frames + rd32(from + 4 * i));
     }
-    WR_REG(R_EAX, 4, eax); WR_REG(R_EBX, 4, frames); WR_REG(R_ECX, 4, ecx); WR_REG(R_EDX, 4, edx);
-    x86_ret();
 }
 
 /*

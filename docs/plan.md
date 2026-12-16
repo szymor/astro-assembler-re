@@ -44,7 +44,7 @@ into the next tracks (reproduced, port.md, "Audio").
 - [x] Runtime memory layout (allocation block, arena, file load offsets)
 - [x] RLE sprite encoding, sprite regions in GAME.DAT / LEVELn.DAT
 - [x] Palettes (in ASTRO.exe, 6-bit, 240 fadeable colours), level palettes
-- [x] Level script location, difficulty variants, opcode lengths (partial)
+- [x] Level script location, difficulty variants, commands and stops
 - [x] CD track → FLAC mapping confirmed (FLAC NN = track NN+1)
 - [x] RNG located (`Core_Random`)
 - [x] `tools/datview.py`: segment / render sprite sheets / raw views
@@ -94,17 +94,17 @@ Three stages; the first two are done, the third is the way to plain C.
 
 ### Stage C tasks
 
-Where it stands (2026-12-15, default build): 263 functions hand-written (103
-game-state entries, 158 register-exact, 2 unchecked), 445 unreachable or
-superseded ones stubbed (`re/unreachable.tsv`), 407 generated functions still
-linked (~0.85 MB of compiled code).
+Where it stands (2026-12-16, default build): 264 functions hand-written (105
+game-state entries, 157 register-exact, 2 unchecked), 454 unreachable or
+superseded ones stubbed (`re/unreachable.tsv`), 397 generated functions still
+linked (~0.74 MB of compiled code).
 
 Order from here:
 
 1. Coverage: the other missing recordings (rare situations), before the
-   bosses and the script
-2. Enemy spawning together with the level script, then the rest of the
-   subsystems; milestone: all gameplay in C
+   bosses
+2. The bosses' steps, then the rest of the subsystems; milestone: all gameplay
+   in C
 3. Embedded data, C structs, the build without the recompiler
 
 - [x] **Game-state check mode** in the differential harness (`HAND_STATE`):
@@ -227,7 +227,7 @@ Order from here:
     - [x] `Level_ScrollAndDraw`, `Level_Scroll` and `Level_SkipAhead`
           (the script command that fast-forwards the level): the subsystem's
           two entries are now `Level_ScrollAndDraw` and `Level_SkipAhead`;
-          `Script_Run` is called through `core_call`
+          `Script_Run` (plain C since) is called through its entry
     - [x] Its generated functions left the default build (the function table
           lists only computed-call targets and the linker collects the rest;
           recompiler.md, "What the default build leaves out"); two starfield
@@ -296,8 +296,12 @@ Order from here:
           (`0x4342e0`..`0x4345a6`), the segment test and the pixel test
           `0x433b65` stay register-level, as does what is left of the level 2
           boss's wreck (`0x42753e`)
-    - [ ] Spawning, and the other objects the frame's enemy step drives
-          (`0x4264e0`, table `0x52a760`)
+    - [x] Class 10 (`0x4264e0`, table `0x52a760`; `enemies.c`): ships on a
+          fixed course that fire bullets or fans of hazards
+    - [x] Spawning (`src/core/waves.c`): what a stop of the level script
+          brings in, the second half of `Script_Run`: 15 kinds of group that
+          are lists of records (one table), pickups, class 2 formations,
+          carriers, class 5 files, big enemies, and the set-up of every boss
   - [x] Player: controls, movement, weapons, special ships, assembling, hits,
         lives and the two-player rules. Each player has its own copy of most
         routines (player 2's on its fields, +0x158). The frame's steps:
@@ -345,9 +349,11 @@ Order from here:
           score) (`0x4140b8`, `0x414697` and the hit handlers), and the boxed
           ones against the other objects (`0x435c2e`). The shared box scan
           `0x435cd4` is plain C in `collide.c`
-  - [ ] Level script interpreter (`Script_Run`, the largest generated
-        function left) and the wave spawner, together with the enemies'
-        spawning above
+  - [x] Level script interpreter (`Script_Run`, `0x41f109`, 2 577
+        instructions; `src/core/script.c`): the commands and the stops
+        (docs/formats.md, "Level scripts"). The text routine `0x4161ab`, the
+        CD fade `0x44703d` and the first moves of the bosses of levels 4 and 5
+        (`0x42f6c3`, `0x42fdb8`) stay generated: other callers need them
   - [ ] Bosses of levels 1-6
   - [ ] Capsules, ship parts, items and other pickups
   - [ ] HUD, score, lives, hall of fame

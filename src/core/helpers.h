@@ -67,6 +67,11 @@ void sort_descending(uint32_t keys, uint32_t vals, uint32_t lo, uint32_t hi);
  * EBP). */
 void project_points(uint32_t points, uint16_t n, uint32_t obj);
 
+/* Math_PlanMove3D (0x41faa8, only called from here now): the move from the
+ * point at `from` to the one at `to` at the speed in 0x46ff6c: the velocity
+ * at `vel`, and `to` where its whole frames end. */
+void plan_move(uint32_t from, uint32_t to, uint32_t vel);
+
 /* Per-frame steps and small table routines (lists.c, tables.c, stage.c,
  * init.c, spawn.c): one worker on a register set each, which the core runs
  * on a copy of the registers (poisoning what it changed, and the argument
