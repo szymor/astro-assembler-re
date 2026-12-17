@@ -1,0 +1,327 @@
+/*
+ * The machinery that the bosses of levels 2 and 3 share (stage C,
+ * docs/plan.md), in plain C; see limbs.h. The original has every routine
+ * twice, once per boss.
+ */
+#include "core.h"
+#include "deaths.h"
+#include "effects.h"
+#include "limbs.h"
+
+#define G_LEFT    0x46ffa4u   /* word */
+#define G_SEED    0x46ffa6u   /* word: the random seed */
+#define G_SMOKE_X 0x46ff64u   /* dwords: the middle of its smoke */
+#define G_SMOKE_Y 0x46ff5cu
+
+/* ---- health ------------------------------------------------------------------------------------- */
+
+/* 0x42930f, 0x42cd17 */
+void boss_smoke(uint32_t smoke, place at)
+{
+    wr32(G_SMOKE_Y, at.y);
+    wr32(G_SMOKE_X, at.x);
+    static const piece_kind k_cloud = {0x40, 0x36, 1, 1, 1, 1, 0x10};
+    const uint32_t level = rd32(smoke + SMOKE_LEVEL);
+    if (!level) return;
+    add32_at(smoke + SMOKE_WAIT, (uint32_t)-2);
+    if ((int32_t)rd32(smoke + SMOKE_WAIT) > 0) return;
+    wr32(smoke + SMOKE_WAIT, 0x19 - level / 0x28);
+    for (uint32_t n = level / 0x258 + 1; n; n--) {
+        if (!free_slot200()) continue;
+        const uint32_t kind = rd16(G_SEED) & 7u, frames = rd32(0x498038u + 4 * kind), spread = rd32(smoke + SMOKE_SPREAD);
+        if (!(uint16_t)spread) rt_divide_error();
+        uint32_t y = ((uint32_t)(core_random() % (uint16_t)spread) - spread / 2) << 14;
+        uint32_t x = ((uint32_t)(core_random() % (uint16_t)spread) - spread / 2) << 14;
+        y = (uint32_t)((int32_t)((y + rd32(G_SMOKE_Y) - 0x1b0000u) * 0x3c) >> 16);
+        x = (uint32_t)((int32_t)(x + rd32(G_SMOKE_X) - 0x200000u) >> 15);
+        piece(frames, 0, (uint16_t)x, (uint16_t)y, &k_cloud);
+        if (!(rd16(G_SEED) & 1)) sound_panned(0x447c04, x + 0x40, 0x3ac + 8 * kind);
+    }
+}
+
+void health_smoke(uint32_t health, uint32_t smoke, place at)
+{
+    if (!rd16(health + 2)) rt_divide_error();
+    const uint32_t lost = 0x258 - ((uint32_t)rd16(health) << 8) / rd16(health + 2);
+    if (lost <= 0x258) wr32(smoke + SMOKE_LEVEL, lost);
+    boss_smoke(smoke, (place){((uint32_t)rd16(G_SCROLL_X) << 15) + at.x, at.y});
+}
+
+/* 0x42975e, 0x42d0fc */
+uint16_t health_stage(uint32_t e, uint32_t blink, unsigned whole)
+{
+    static const uint8_t period[9] = {8, 8, 8, 8, 8, 8, 9, 0xa, 1}, on[9] = {6, 5, 4, 3, 2, 1, 1, 1, 0};
+    if (!rd16(e + 2)) rt_divide_error();
+    const uint16_t stage = (uint16_t)(rd16(e) / rd16(e + 2));
+    const unsigned row = (stage < whole ? stage : whole) + 8 - whole;
+    wr16(blink, period[row]);
+    wr16(blink + 2, on[row]);
+    return stage;
+}
+
+void delays_at(const fire_delay *k, unsigned n, uint16_t stage)
+{
+    static const uint8_t k_below[4] = {10, 6, 2, 1};
+    for (; n; n--, k++) {
+        uint16_t v = rd16(k->from);
+        for (unsigned i = 0; i < 4 && stage < k_below[i]; i++) v = (uint16_t)(v - k->less[i]);
+        wr16(k->to, v);
+    }
+}
+void delays_shorten(const fire_delay *k, unsigned n)
+{
+    for (; n; n--, k++)
+        if (s16(k->to) > k->floor) add16_at(k->to, -1);
+}
+
+/* ---- moving --------------------------------------------------------------------------------------- */
+
+uint32_t phase_pace(uint16_t stage) { return stage >= 14 ? 4 : stage >= 8 ? 4 + 2 * (14u - stage) : 0x18u - stage; }
+
+/* 0x4299b8, 0x42d318 */
+void boss_path(uint32_t path, uint32_t scale, uint32_t speed, uint32_t origin, uint32_t pos)
+{
+    if (!rd32(path + PATH_OFFSET)) return;
+    const uint32_t points = rd32(path + PATH_OFFSET) + rd32(G_ARENA_BASE);
+    uint32_t at = rd32(path + PATH_POS);
+    wr32(pos, (uint32_t)s16(points + at) * scale + rd32(origin));
+    wr32(pos + 4, (uint32_t)s16(points + at + 2) * scale + rd32(origin + 4));
+    const uint32_t step = ((rd32(speed) + 0x8000u) >> 16) << 2;
+    at += step > 0x20 ? 0x20 : step;
+    wr32(path + PATH_POS, rd16(points + at) == 0x8000 ? 0 : at);
+}
+
+/* 0x429a5f, 0x42d38b, 0x42d3c8 */
+void step_to(uint32_t at)
+{
+    const int32_t target = (int32_t)rd32(at + 4), step = (int32_t)rd32(at + 8);
+    if ((int32_t)rd32(at) == target) return;
+    const int32_t v = (int32_t)(rd32(at) + (uint32_t)step);
+    wr32(at, (uint32_t)((step < 0 ? v < target : v > target) ? target : v));
+}
+
+/* Whether a shake ends (its curve reads 0x80000000); its entry is free then. */
+static bool shake_over(uint32_t e, uint32_t curve, uint32_t count)
+{
+    if (rd32(curve) != 0x80000000u) return false;
+    wr16(e, 0);
+    add16_at(count, -1);
+    return true;
+}
+
+/* 0x429a9c, 0x42d405: an angle, a strength and a curve. */
+void shakes(uint32_t count, uint32_t before, uint32_t pos)
+{
+    uint32_t e = before;
+    for (uint16_t n = rd16(count); n; n--) {
+        do e += 0x12; while (!rd16(e));
+        wr16(G_LEFT, n);
+        const uint32_t curve = rd32(e + 0xa);
+        if (!shake_over(e, curve, count)) {
+            const uint32_t across = rd32(e + 6);
+            const place w = way(rd32(e + 2), (uint32_t)((int32_t)(across * 0xd555u) >> 16), across);
+            const int32_t v = (int32_t)rd32(curve);
+            add32_at(pos + 4, 0u - (uint32_t)(((int64_t)(int32_t)w.y * v) >> 24));
+            add32_at(pos, (uint32_t)(((int64_t)(int32_t)w.x * v) >> 24));
+            add32_at(e + 0xa, rd32(e + 0xe));
+        }
+        wr16(G_LEFT, (uint16_t)(n - 1));
+    }
+}
+
+/* 0x429b5f, 0x42d4c8: a strength and a curve. */
+uint32_t twists(uint32_t count, uint32_t before, uint32_t angle)
+{
+    uint32_t e = before;
+    for (uint16_t n = rd16(count); n; n--) {
+        do e += 0xe; while (!rd16(e));
+        const uint32_t curve = rd32(e + 6);
+        if (!shake_over(e, curve, count)) {
+            angle = degrees(angle + (uint32_t)(((int64_t)(int32_t)rd32(e + 2) * (int32_t)rd32(curve)) >> 10));
+            add32_at(e + 6, rd32(e + 0xa));
+        }
+        wr16(G_LEFT, (uint16_t)(n - 1));
+    }
+    return angle;
+}
+
+/* 0x42ab8a, 0x42e1d1 */
+uint32_t turned(uint32_t angle, uint32_t to, uint32_t most)
+{
+    int32_t d = (int32_t)(to - angle);
+    if (d > 0xb40000) d -= (int32_t)CIRCLE;
+    else if (d < -0xb40000) d += (int32_t)CIRCLE;
+    if (d >= (int32_t)most) d = (int32_t)most;
+    if (d <= -(int32_t)most) d = -(int32_t)most;
+    return degrees(angle + (uint32_t)d);
+}
+
+/* 0x42aa58, 0x42e178 */
+uint32_t angle_to_player(uint32_t pos, uint32_t ret)
+{
+    const int32_t x = (int32_t)rd32(pos), y = (int32_t)rd32(pos + 4);
+    pick_nearer_player((uint16_t)(y >> 15), (uint16_t)(x >> 15));
+    const uint32_t dx = ((uint32_t)(s16(G_TARGET_X) + 0x20) << 5) - (uint32_t)((int32_t)((uint32_t)x + 0x200) >> 10);
+    const uint32_t dy = (uint32_t)((int32_t)((uint32_t)y + 0x200) >> 10) - ((uint32_t)(s16(G_TARGET_Y) + 0x24) << 5);
+    WR_REG(R_ECX, 4, dx);
+    WR_REG(R_EDX, 4, (uint32_t)((int32_t)(dy * 0x13333u) >> 16));
+    core_call(f_42aab2, ret);
+    return (uint32_t)(uint16_t)EBX << 15;
+}
+
+uint32_t picture_state(uint32_t flash_list, uint32_t flash_left, uint32_t period)
+{
+    const uint32_t left = rd32(flash_left), state = left ? rd32(left + rd32(flash_list)) : 0;
+    if (state) return state;
+    if (!rd16(period)) rt_divide_error();
+    return rd16(G_FRAME) % rd16(period) < rd16(period + 2) ? 4 : 0;
+}
+
+/* ---- the limbs -------------------------------------------------------------------------------------- */
+
+/* 0x42b030, 0x42e61e */
+void limb_move(uint32_t path, uint32_t next, uint32_t step)
+{
+    const uint32_t reach = path + REACH_FROM_PATH;
+    wr16(reach + REACH_RETRACT, 1);
+    wr16(reach + REACH_EXTEND, 0);
+    wr32(reach + REACH_NEXT_PATH, next);
+    wr32(reach + REACH_STEP, step);
+    wr32(reach + REACH_LIMIT, 0x10000);
+}
+
+/* 0x42ad07, 0x42e241 */
+void limb_reach(uint32_t path)
+{
+    const uint32_t r = path + REACH_FROM_PATH, step = rd32(r + REACH_STEP);
+    if (rd16(r + REACH_RETRACT)) {
+        const int64_t left = (int64_t)(int32_t)rd32(r + REACH_VALUE) - (int32_t)step;
+        wr32(r + REACH_VALUE, (uint32_t)left);
+        if (left <= 0) {
+            wr32(r + REACH_VALUE, 0);
+            wr16(r + REACH_RETRACT, 0);
+            wr16(r + REACH_EXTEND, 1);
+            wr32(path + PATH_OFFSET, rd32(r + REACH_NEXT_PATH));
+            wr32(path + PATH_POS, 0);
+        }
+    }
+    if (rd16(r + REACH_EXTEND)) {
+        add32_at(r + REACH_VALUE, step);
+        if ((int32_t)rd32(r + REACH_VALUE) >= (int32_t)rd32(r + REACH_LIMIT)) {
+            wr32(r + REACH_VALUE, rd32(r + REACH_LIMIT));
+            wr16(r + REACH_EXTEND, 0);
+        }
+    }
+}
+
+/* 0x42aee4, 0x42e495 */
+void limb_follow(uint32_t path, uint32_t upper, uint32_t lower)
+{
+    if (!rd32(path + PATH_OFFSET)) return;
+    const uint32_t points = rd32(path + PATH_OFFSET) + rd32(G_ARENA_BASE), pos = rd32(path + PATH_POS), size = lower ? 8 : 4;
+    const int64_t reach = (int32_t)rd32(path + PATH_SCALE);
+    wr32(upper, (uint32_t)((reach * (int32_t)rd32(points + pos)) >> 16));
+    if (lower) wr32(lower, (uint32_t)((reach * (int32_t)rd32(points + pos + 4)) >> 16));
+    wr32(path + PATH_POS, rd32(points + pos + size) == 0x80000000u ? 0 : pos + size);
+}
+
+void limb_places(uint32_t e, place body, uint32_t angle, const radius r[5], int32_t near)
+{
+    const place shoulder = from_far(body, angle, r[0], near);
+    angle = degrees(angle + rd32(e + LIMB_UPPER_FIXED) + rd32(e + LIMB_UPPER_PATH));
+    wr32(e + LIMB_UPPER_ANGLE, angle);
+    const place elbow = from_far(shoulder, angle, r[2], near);
+    put(e + LIMB_SHOULDER, shoulder);
+    put(e + LIMB_UPPER, from_far(shoulder, angle, r[1], near));
+    put(e + LIMB_ELBOW, elbow);
+    angle = degrees(angle + rd32(e + LIMB_LOWER_FIXED) + rd32(e + LIMB_LOWER_PATH));
+    wr32(e + LIMB_LOWER_ANGLE, angle);
+    put(e + LIMB_LOWER, from_far(elbow, angle, r[3], near));
+    put(e + LIMB_HAND, from_far(elbow, angle, r[4], near));
+}
+
+/* ---- attacks ------------------------------------------------------------------------------------------- */
+
+attack_step attack(uint32_t a, uint32_t left, uint32_t from_frame)
+{
+    if (!rd16(a)) return WAITS;
+    add16_at(left, -1);
+    const uint16_t n = rd16(left);
+    if (!n) {
+        wr16(a, 0);
+        return ENDS;
+    }
+    return n > rd16(from_frame) ? WAITS : n == rd16(from_frame) ? STARTS : GOES_ON;
+}
+
+bool sees(uint32_t at_x, uint32_t at_y, uint32_t left, uint32_t top, uint32_t *dist)
+{
+    return player_distance((uint16_t)((int32_t)(rd32(at_y) - top) >> 15),
+                           (uint16_t)(((int32_t)(rd32(at_x) - left) >> 15) + rd16(G_SCROLL_X)), dist);
+}
+
+bool gun_fires(const gun *g, uint32_t at_x, uint32_t at_y, uint32_t left, uint32_t top)
+{
+    uint32_t dist;
+    if (!sees(at_x, at_y, left, top, &dist) || dist < g->near) return false;
+    if (!rd32(g->range)) rt_divide_error();
+    const uint32_t q = dist / rd32(g->range);
+    const uint16_t least = (uint16_t)(rd16(G_SHOT_MIN) + g->faster), most = (uint16_t)(rd16(G_SHOT_MAX) + g->faster);
+    uint16_t speed = (uint16_t)q, step = speed;
+    if (speed < least) speed = least;
+    if (speed > most) speed = most;
+    wr32(G_SHOT_SPEED, (q & 0xffff0000u) | speed);
+    if (g->left) {
+        if (step < 1) step = 1;
+        if (step > 0xc) step = 0xc;
+        const int32_t was = s16(g->left);
+        add16_at(g->left, -step);
+        if (was > step) return false;
+        wr16(g->left, rd16(g->left - 2));
+    }
+    wr16(G_SHOT_STEP, g->step);
+    wr16(G_SHOT_PAIRS, g->pairs);
+    wr16(G_SHOT_ANGLE, 0);
+    wr32(G_SHOT_EFFECT, 0);
+    spawn_bullets(dist, g->type);
+    return true;
+}
+
+bool flash(const gun_flash *k)
+{
+    const uint32_t s = free_slot100();
+    if (!s) return false;
+    wr32(s, k->pictures);
+    wr16(s + 4, 0);
+    wr16(s + 6, 1);
+    wr16(s + 8, 1);
+    wr32(s + 0xa, k->x);
+    wr32(s + 0xe, k->y);
+    wr16(s + 0x12, (uint16_t)k->left);
+    wr16(s + 0x14, (uint16_t)k->top);
+    wr16(s + 0x16, k->w);
+    wr16(s + 0x18, k->h);
+    wr16(s + 0x1a, k->layer);
+    wr16(s + 0x1c, 0);
+    wr8(s + 0x1e, 0);
+    wr8(s + 0x1f, 8);
+    add16_at(0x4b04c8u, 1);
+    return true;
+}
+
+void hazard(const hazard_kind *k, uint32_t angle, uint32_t at_x, uint32_t at_y, uint32_t ret)
+{
+    wr16(0x46ff46u, k->v46);
+    wr16(0x46ff44u, 4);
+    wr16(0x46ff3cu, k->v3c);
+    wr16(0x46ff42u, k->v42);
+    wr16(0x46ff40u, k->v40);
+    wr16(0x46ff3eu, k->v3e);
+    wr16(0x46ff48u, 0x2710);
+    wr32(G_SHOT_EFFECT, 0);
+    WR_REG(R_EBX, 2, angle);
+    WR_REG(R_ECX, 4, (uint32_t)((int32_t)(rd32(at_x) + 0x4000) >> 15));
+    WR_REG(R_EAX, 4, (uint32_t)((int32_t)(rd32(at_y) + 0x4000) >> 15));
+    WR_REG(R_EDX, 2, k->dx);
+    core_call(f_41bc3e, ret);
+}

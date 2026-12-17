@@ -154,32 +154,6 @@ HAND_FN(41b54b)
 }
 
 /*
- * Core_SplitFixed (0x42be54): ECX and EBX (16.16 fixed point) are split: the
- * rounded integer parts go to 0x4b3bb8 (from ECX) and
- * 0x4b3bb4 (from EBX); EAX and EDX are left holding them shifted back (<< 16); the remainders (below one unit, plus 2,
- * divided by 4) to 0x4b3bc0 (ECX) and 0x4b3bbc (EBX). Flags: those of the last
- * arithmetic shift (OF of the preceding addition).
- */
-HAND_FN(42be54)
-{
-    uint32_t ecx = ECX, ebx = EBX;
-    const uint32_t eax = (uint32_t)((int32_t)(ecx + 0x8000u) >> 16);
-    const uint32_t edx = (uint32_t)((int32_t)(ebx + 0x8000u) >> 16);
-    wr32(0x4b3bb8u, eax);
-    wr32(0x4b3bb4u, edx);
-    ecx = sub32(ecx, eax << 16);
-    ebx = sub32(ebx, edx << 16);
-    ecx = add32(ecx, 2);
-    ebx = add32(ebx, 2);
-    ecx = sar32(ecx, 2);
-    ebx = sar32(ebx, 2);
-    wr32(0x4b3bc0u, ecx);
-    wr32(0x4b3bbcu, ebx);
-    WR_REG(R_EAX, 4, eax << 16); WR_REG(R_EDX, 4, edx << 16); WR_REG(R_ECX, 4, ecx); WR_REG(R_EBX, 4, ebx);
-    x86_ret();
-}
-
-/*
  * Core_SpawnShot (0x41b676): takes the first free entry (first word zero,
  * 12 bytes, from ESI + 0xc on) and fills it in: word 2 at +0, the dword at
  * 0x46ff64 at +2, DI at +0xa, and the two components of a velocity at +6 and +8:
@@ -215,102 +189,6 @@ HAND_FN(41b676)
     WR_REG(R_EBP, 4, ebp);
     WR_REG(R_EDX, 4, edx);
     WR_REG(R_EAX, 4, eax);
-    x86_ret();
-}
-
-/*
- * The rounded speed (16.16 bytes per frame) as whole 4-byte path steps, at
- * most 0x20 bytes, with the flags of that compare.
- */
-static uint32_t path_advance(uint32_t speed_at)
-{
-    uint32_t step = ((rd32(speed_at) + 0x8000u) >> 16) << 2;
-    cmp32(step, 0x20);
-    if (cond_a()) step = 0x20;
-    return step;
-}
-
-/*
- * Boss3_FollowPath (0x42d318): the level-3 boss's movement. Its position is
- * its origin plus the point of its path (BOSS3_PATH, two words per point)
- * times the path's scale; the path position advances by the rounded speed,
- * back to 0 at a word of 0x8000. Nothing happens without a path (EDI = 0).
- * EDI = the path in the arena, EAX the advance and EBX the y.
- */
-HAND_FN(42d318)
-{
-    const uint32_t off = rd32(BOSS3_PATH + PATH_OFFSET);
-    test32(off, 0xffffffffu);
-    if (flag(R_ZF)) { WR_REG(R_EDI, 4, 0); x86_ret(); return; }
-    const uint32_t path = off + rd32(G_ARENA_BASE);
-    uint32_t pos = rd32(BOSS3_PATH + PATH_POS);
-    const int32_t scale = (int32_t)rd32(BOSS3_PATH_SCALE);
-    uint32_t x = (uint32_t)((int32_t)(int16_t)rd16(path + pos) * scale);
-    uint32_t y = (uint32_t)((int32_t)(int16_t)rd16(path + pos + 2) * scale);
-    x = add32(x, rd32(BOSS3_ORIGIN_X));
-    y = add32(y, rd32(BOSS3_ORIGIN_Y));
-    wr32(BOSS3_POS_X, x);
-    wr32(BOSS3_POS_Y, y);
-    const uint32_t step = path_advance(BOSS3_SPEED);
-    pos = add32(pos, step);
-    cmp16(rd16(path + pos), 0x8000);
-    if (flag(R_ZF)) {                                               /* the end: XOR EBP, EBP */
-        pos = 0;
-        flags_szp32(0);
-        set_flag(R_CF, false);
-        set_flag(R_OF, false);
-    }
-    wr32(BOSS3_PATH + PATH_POS, pos);
-    WR_REG(R_EAX, 4, step); WR_REG(R_EBX, 4, y); WR_REG(R_EBP, 4, pos); WR_REG(R_EDI, 4, path);
-    x86_ret();
-}
-
-/*
- * Boss3_StepLimbPaths_q (0x42e495): the level-3 boss's parts follow their
- * paths: for a part with a path, the two dwords (part 0: one) at the position
- * times the reach (64-bit, >> 16) are its offsets (-0x18 and -0xc from the
- * record; part 0: -8), and the position moves on past them (to 0 at a
- * 0x80000000 end marker). EAX = the last result, EDX = its high dword, EBP =
- * the last position, EDI the last offset. Flags: those of the last compare, or
- * of the test of the first record without a path.
- */
-typedef struct { uint32_t eax, edx, ebp, edi; } points_regs;
-
-/* One part's path record at `b` (PATH_*, game.h): the part's offsets are the
- * path's values at the position (nvals dwords, 16.16) times the scale (its
- * reach), written to out[0..]; the position advances by `adv`, back to 0 at a
- * 0x80000000 end marker. */
-static void points_record(points_regs *r, uint32_t b, unsigned nvals, const uint32_t out[2], uint32_t adv)
-{
-    r->edi = rd32(b + PATH_OFFSET);
-    test32(r->edi, 0xffffffffu);
-    if (flag(R_ZF)) { r->edi = 0; return; }                         /* no path */
-    r->edi += rd32(G_ARENA_BASE);
-    r->ebp = rd32(b + PATH_POS);
-    for (unsigned k = 0; k < nvals; k++) {
-        r->eax = rd32(b + PATH_SCALE);
-        const int64_t p = (int64_t)(int32_t)r->eax * (int32_t)rd32(r->ebp + r->edi + 4 * k);
-        r->edx = (uint32_t)((uint64_t)p >> 32);
-        r->eax = (uint32_t)(((uint64_t)p >> 16) & 0xffffffffu);
-        wr32(out[k], r->eax);
-    }
-    r->ebp = add32(r->ebp, adv);
-    cmp32(rd32(r->ebp + r->edi), 0x80000000u);
-    if (flag(R_ZF)) { r->ebp = 0; flags_szp32(0); set_flag(R_CF, false); set_flag(R_OF, false); }
-    wr32(b + PATH_POS, r->ebp);
-}
-
-HAND_FN(42e495)
-{
-    points_regs r = {EAX, EDX, EBP, EDI};
-    const uint32_t one[2] = {k_boss3_part_path[0] - 8, 0};
-    points_record(&r, k_boss3_part_path[0], 1, one, 4);
-    for (unsigned i = 1; i < BOSS3_PARTS; i++) {
-        const uint32_t b = k_boss3_part_path[i];
-        const uint32_t out[2] = {b - 0x18, b - 0xc};
-        points_record(&r, b, 2, out, 8);
-    }
-    WR_REG(R_EAX, 4, r.eax); WR_REG(R_EDX, 4, r.edx); WR_REG(R_EBP, 4, r.ebp); WR_REG(R_EDI, 4, r.edi);
     x86_ret();
 }
 

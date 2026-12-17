@@ -603,3 +603,40 @@
 447a7c	Sound_Play44	superseded by sound.c (its callers are plain C)
 447be0	Sound_Play47	superseded by sound.c (its callers are plain C)
 44763b	Sound_PlaySequence	superseded by sound.c (its callers are plain C)
+42be32	Boss3_Way	superseded by limbs.h
+42be54	Core_SplitFixed	superseded by limbs.h
+42be97	Core_WrapPosition	superseded by limbs.h
+42beb7	Core_FineToIndex	superseded by limbs.h
+42bf92	Boss3_Arrive	superseded by boss3.c
+42cd17	Boss3_Smoke	superseded by limbs.c
+42ce28	Boss3_StepHealth	superseded by boss3.c
+42d0fc	Boss3_DamageFlash	superseded by limbs.c
+42d167	Boss3_StepMovement	superseded by boss3.c
+42d186	Boss3_StepShakes	superseded by boss3.c
+42d1a0	Boss3_StepPhase_q	superseded by boss3.c
+42d318	Boss3_FollowPath	superseded by limbs.c
+42d38b	Boss3_StepPathSpeed	superseded by limbs.c
+42d3c8	Boss3_StepPathScale	superseded by limbs.c
+42d405	Boss3_Pushes	superseded by limbs.c
+42d48f	Core_AddListEntry18b	superseded by bosses.c
+42d4c8	Boss3_Twists	superseded by limbs.c
+42d55f	Boss3_Fans	superseded by boss3.c
+42d692	Boss3_Salvos	superseded by boss3.c
+42d82d	Boss3_Mines	superseded by boss3.c
+42dae0	Boss3_Waves	superseded by boss3.c
+42dc3a	Boss3_Guns	superseded by boss3.c
+42de8f	Boss3_ChooseAttack	superseded by boss3.c
+42e178	Boss3_Aim	superseded by limbs.c
+42e1d1	Boss3_Turn	superseded by boss3.c
+42e230	Boss3_StepFlash	superseded by boss3.c
+42e241	Boss3_StepLimbReach_q	superseded by limbs.c
+42e495	Boss3_StepLimbPaths_q	superseded by limbs.c
+42e60f	Boss3_RestLimbs	superseded by boss3.c
+42e61e	Boss3_StartLimbMoves_q	superseded by limbs.c
+42e6d3	Boss3_PlaceParts	superseded by boss3.c
+42ecb8	Boss3_Draw	superseded by boss3.c
+447c04	Sound_Play21	superseded by sound.c (its callers are plain C)
+447c6f	Sound_Play34	superseded by sound.c (its callers are plain C)
+447c99	Sound_Play35	superseded by sound.c (its callers are plain C)
+447cc3	Sound_Play36	superseded by sound.c (its callers are plain C)
+447ced	Sound_Play38	superseded by sound.c (its callers are plain C)

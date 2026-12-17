@@ -118,26 +118,8 @@ HAND_FN(41c9b2) { free_slot_entry(&k_slot25); }
 HAND_FN(41cdb2) { free_slot_entry(&k_slot10); }
 
 /*
- * Core_WrapPosition (0x42be97): ESI += EAX, then wrapped into [0, 0x1680000)
- * (0x168 = 360 in 16.16 fixed point, presumably an angle in degrees). The
- * flags are those of the last compare with 0x1680000.
- */
-HAND_FN(42be97)
-{
-    uint32_t esi = add32(ESI, EAX);
-    while ((int32_t)esi < 0) esi += 0x1680000u;
-    for (;;) {
-        cmp32(esi, 0x1680000u);
-        if (cond_l()) break;
-        esi -= 0x1680000u;
-    }
-    WR_REG(R_ESI, 4, esi);
-    x86_ret();
-}
-
-/*
  * Core_WrapIndex (0x41cf6b): ESI += EAX, wrapped once into [0, 0xb40) (a
- * single step each way, unlike Core_WrapPosition). Flags of the last
+ * single step each way). Flags of the last
  * arithmetic instruction.
  */
 HAND_FN(41cf6b)
@@ -150,16 +132,3 @@ HAND_FN(41cf6b)
     x86_ret();
 }
 
-/*
- * Core_FineToIndex (0x42beb7): ESI = (ESI + 0x4000) >> 15 << 2, reduced by 0xb40
- * if that is not below it (the fixed-point position in 1/32768 steps, rounded,
- * as a multiple of 4).
- */
-HAND_FN(42beb7)
-{
-    uint32_t esi = ((ESI + 0x4000u) >> 15) << 2;
-    cmp32(esi, 0xb40u);
-    if (!flag(R_CF)) esi = sub32(esi, 0xb40u);
-    WR_REG(R_ESI, 4, esi);
-    x86_ret();
-}

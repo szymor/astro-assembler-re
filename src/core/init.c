@@ -367,57 +367,6 @@ HAND_FN(41599f)
 }
 
 /*
- * Boss3_StepPhase_q (0x42d1a0): the level-3 boss's phases. The countdown to the
- * next phase drops by an amount its damage stage chooses (4 at stage 14 and up
- * ... 0x17 at stage 1, 0x18 at 0: the more damaged, the faster). When it runs
- * out and none of its attacks is running, the next phase is taken from the list
- * (countdown, mode; mode 4 lets the attacks start), the phase timer is set to
- * 180 frames and the dword at 0x4983c4 (meaning unknown) to 0x20000; when the
- * timer then runs out with the attack k_boss3_attack[1] idle, that dword is set
- * to 0x18000.
- */
-HAND_FN(42d1a0)
-{
-    static const uint8_t amount[14] = {4, 6, 8, 0xa, 0xc, 0xe, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17};
-    uint32_t eax = 4, esi = ESI;
-    unsigned i = 0;
-    for (; i < 14; i++) {
-        eax = amount[i];
-        cmp16(rd16(BOSS3_STAGE), (uint16_t)(0xe - i));
-        if (cond_ae()) break;
-    }
-    if (i == 14) eax = 0x18;
-    const uint32_t left = sub32(rd32(BOSS3_PHASE_LEFT), eax);
-    wr32(BOSS3_PHASE_LEFT, left);
-    if (!flag(R_ZF) && flag(R_SF) == flag(R_OF)) goto timer;       /* JG: not yet */
-    for (unsigned k = 0; k < 5; k++) {
-        cmp16(rd16(k_boss3_attack[k]), 0);
-        if (!flag(R_ZF)) goto timer;                               /* an attack is running */
-    }
-    esi = rd32(BOSS3_PHASE_LIST);
-    eax = rd32(esi);
-    wr32(BOSS3_PHASE_LEFT, eax);
-    eax = rd32(esi + 4);
-    wr32(BOSS3_PHASE_MODE, eax);
-    esi += 8;
-    wr32(BOSS3_PHASE_LIST, esi);
-    wr16(BOSS3_PHASE_TIMER, 0xb4);
-    wr32(0x4983c4u, 0x20000);
-timer:
-    cmp16(rd16(BOSS3_PHASE_TIMER), 0);
-    if (!flag(R_ZF)) {
-        wr16(BOSS3_PHASE_TIMER, dec16(rd16(BOSS3_PHASE_TIMER)));
-        if (flag(R_ZF)) {
-            cmp16(rd16(k_boss3_attack[1]), 0);
-            if (flag(R_ZF)) wr32(0x4983c4u, 0x18000);
-        }
-    }
-    WR_REG(R_EAX, 4, eax);
-    WR_REG(R_ESI, 4, esi);
-    x86_ret();
-}
-
-/*
  * Core_PlayerDistance (0x41b494): the distance from the point (AX, BX) to the
  * player Core_PickNearerPlayer chooses (G_TARGET_X/Y offset by 0x1a and 0x24,
  * and the scroll G_SCROLL_X; AX is the point's y, BX its x): returns CF = 1 when the

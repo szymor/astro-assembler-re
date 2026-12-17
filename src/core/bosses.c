@@ -96,6 +96,7 @@ static void boss2_shake(uint32_t angle, uint32_t strength, uint32_t frames) { sh
 void boss2_kick(uint32_t angle, uint32_t strength) { shake(0x497c8e, 0x52c396, true, 0x5fd437, angle, strength, 4); }
 static void boss2_arm_shake(uint32_t strength, uint32_t frames) { shake(0x497c90, 0x52c71e, false, 0x5fcf93, 0, strength, frames); }
 static void boss3_shake(uint32_t angle, uint32_t strength, uint32_t frames) { shake(0x4984c6, 0x52c9d6, true, 0x573937, angle, strength, frames); }
+void boss3_kick(uint32_t angle, uint32_t strength) { shake(0x4984c6, 0x52c9d6, true, 0x573ddb, angle, strength, 4); }
 void boss3_arm_shake(uint32_t strength, uint32_t frames) { shake(0x4984c8, 0x52cd5e, false, 0x573937, 0, strength, frames); }
 
 /* The stagger counter at `at` ran out: it starts again. */

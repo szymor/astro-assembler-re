@@ -131,8 +131,6 @@ static inline uint32_t boss2_arm(unsigned arm, uint32_t field) { return 0x497d58
 #define BOSS3_PARTS        5
 /* Path records of its parts; the reach records follow (REACH_FROM_PATH). */
 static const uint32_t k_boss3_part_path[BOSS3_PARTS] = {0x4985fcu, 0x498686u, 0x4986feu, 0x498776u, 0x4987eeu};
-/* Its five attacks: a word each, non-zero while that attack runs. */
-static const uint32_t k_boss3_attack[5] = {0x4984c4u, 0x498550u, 0x4984d0u, 0x498502u, 0x498536u};
 
 /* ---- enemies ------------------------------------------------------------------
  * The nine enemy classes, in the order the collision routines check them:

@@ -235,7 +235,6 @@ static void in_slot10(void) { free_slot(0x4acb64, 0x4acb66, 10, 0x525c90, 0x1a0,
 static void in_slot50b(void) { free_slot(0x4acccc, 0, 0x32, 0x526cd0, 0x28, 2); }
 static void in_slot100b(void) { free_slot(0x4b37a8, 0, 0x64, 0x519d88, 0x30, 2); }
 static void in_slot200b(void) { free_slot(0x4b3b7c, 0, 0xc8, 0x51b048, 0x14, 2); }
-static void in_add_entry18b(void) { free_slot(0x4984c6, 0, 0x32, 0x52c9e8, 0x12, 2); }
 /* 415e97: 10 entries of 48 bytes, the count = the used ones; EDI is looked
  * for in their dword at +0xe. */
 static void in_find_entry(void)
@@ -285,38 +284,6 @@ static void in_palette_fade(void)
     rand_bytes(SCRATCH + 0x400, 0x2d0);
     WR_REG(R_ECX, 2, (uint16_t)(2 + below(254)));               /* IDIV by -CX: not 0 or 1 */
 }
-/* The path followers: a path offset (0 = none) into the arena, a cursor and a
- * speed; the path's words end with 0x8000. */
-static void path(uint32_t off_at, uint32_t cursor_at, uint32_t speed_at)
-{
-    const uint32_t arena = rd32(G_ARENA_BASE);
-    wr32(off_at, chance(20) ? 0 : SCRATCH - arena);
-    const uint32_t cur = 4 * below(16);
-    wr32(cursor_at, cur);
-    for (uint32_t i = 0; i < 64; i += 2) wr16(SCRATCH + i, chance(15) ? 0x8000 : edge16());
-    wr32(speed_at, chance(30) ? edge32() : below(0x100000));
-}
-static void in_follow_path(void)
-{
-    path(BOSS3_PATH + PATH_OFFSET, BOSS3_PATH + PATH_POS, BOSS3_SPEED);
-    wr32(BOSS3_PATH_SCALE, edge32());
-}
-
-/* The point records of 42e495: an offset into the arena (0 = none),
- * a cursor and a factor; the values end with 0x80000000. */
-static void point_record(uint32_t b, uint32_t k)
-{
-    const uint32_t data = SCRATCH + 0x200 * k, arena = rd32(G_ARENA_BASE);
-    wr32(b, chance(25) ? 0 : data - arena);
-    wr32(b + 4, 8 * below(8));
-    wr32(b + 8, edge32());
-    for (uint32_t i = 0; i < 0x80; i += 4) wr32(data + i, chance(15) ? 0x80000000u : edge32());
-}
-static void in_step_points2(void)
-{
-    for (uint32_t k = 0; k < BOSS3_PARTS; k++) point_record(k_boss3_part_path[k], k);
-}
-
 /* The discs and the ring (disc.c): centre and radius anywhere around the
  * screen, so that lines are cut at every edge and drawing stops at the
  * bottom; a scale up to twice the radius (wider lines than the disc is high);
@@ -2679,6 +2646,148 @@ static void in_boss2(void)
         if (chance(10)) wr32(e + 0x62, 0x10000 - rd32(e + 0x6e) + below(2));
     }
 }
+/* A path record: its path, where it is on it, and how far it reaches. */
+static void limb_path(uint32_t path, uint32_t curve)
+{
+    const uint32_t arena = rd32(G_ARENA_BASE), r = path + REACH_FROM_PATH;
+    for (uint32_t k = 0; k < 24; k++) wr32(curve + 4 * k, k % 2 == 0 && chance(20) ? 0x80000000u : below(0x800000) - 0x400000);
+    wr32(path, chance(20) ? 0 : curve - arena);
+    wr32(path + PATH_POS, 8 * below(10));
+    const bool in = chance(40);
+    wr32(r + REACH_VALUE, below(0x10001));
+    wr16(r + REACH_RETRACT, in); wr16(r + REACH_EXTEND, !in && chance(70));
+    wr32(r + REACH_NEXT_PATH, chance(20) ? 0 : curve - arena);
+    wr32(r + REACH_STEP, chance(70) ? 0x200 : below(0x10000));
+    if (chance(10)) wr32(r + REACH_VALUE, rd32(r + REACH_STEP));
+    wr32(r + REACH_LIMIT, 0x10000);
+    if (chance(10)) wr32(r + REACH_VALUE, 0x10000 - rd32(r + REACH_STEP) + below(2));
+}
+/* A shake list: five dwords an entry with an angle, or four. */
+static void shake_list(uint32_t count, uint32_t before, bool angled)
+{
+    const uint32_t stride = angled ? 0x12 : 0xe, o = angled ? 6 : 2, used = chance(4) ? 0x31 : below(4);
+    uint16_t live = 0;
+    for (uint32_t i = 1; i <= 0x32; i++) {
+        const uint32_t e = before + stride * i;
+        const bool on = live < used && (used > 3 || chance(50));
+        wr16(e, on);
+        live += on;
+        if (angled) wr32(e + 2, angle32());
+        wr32(e + o, below(0x1000) - 0x800);
+        wr32(e + o + 4, SCRATCH + 0x1c00 + 4 * below(0x10));
+        wr32(e + o + 8, 4 * below(8));
+    }
+    wr16(count, live);
+}
+/* The boss of level 3 (boss3.c). */
+static void boss3_parts(void)
+{
+    static bool drawn;
+    const uint32_t arena = rd32(G_ARENA_BASE);
+    if (!drawn) rand_bytes(arena + 0x51618d, 0x558477 - 0x51618d);  /* its pictures: noise */
+    drawn = true;
+    for (uint32_t i = 0; i < 6; i++) pixel_at(rd32(0x4988ec + 4 * i), (uint8_t)(1 + i));
+    for (uint32_t i = 0; i < 4; i++) wr32(0x46ffd4 + 4 * i, arena + 0x51618d + 0x1000 * i);
+    for (uint32_t o = 0x498870; o < 0x4988e8; o += 4) wr32(o, below(0x1000));
+    for (uint32_t o = 0; o < 16; o += 4) wr32(0x4983a8 + o, below(chance(80) ? 0x1400000 : 0x2000000) - (chance(20) ? 0x400000 : 0));
+    wr32(0x4983b8, angle32());
+    wr32(0x4983bc, chance(20) ? angle32() : chance(50) ? below(0x740000) : 0xf40000 + below(0x740000));
+    wr32(0x4985f4, below(0x400000) - 0x200000);
+    limb_path(0x4985fc, SCRATCH + 0x800);
+    for (uint32_t i = 0; i < 4; i++) {
+        const uint32_t e = 0x49862c + 0x78 * i;
+        wr32(e + 0x3e, angle32()); wr32(e + 0x42, below(0x400000) - 0x200000);
+        wr32(e + 0x4a, angle32()); wr32(e + 0x4e, below(0x400000) - 0x200000);
+        limb_path(e + 0x5a, SCRATCH + 0x200 * i);
+    }
+    wr16(0x4b1f98, (uint16_t)(chance(95) ? below(0x80) : 0xffff - below(0x40)));
+}
+static void in_boss3(void)
+{
+    boss_world();
+    boss3_parts();
+    const uint32_t arena = rd32(G_ARENA_BASE), points = SCRATCH + 0x1800, lists = SCRATCH + 0x1000;
+    boss2_health(0x4983a0);
+    if (chance(5)) wr16(0x4983a0, 0);
+    if (chance(5)) { wr16(0x4983a0, 1); wr16(0x4983a2, (uint16_t)(0xff + below(3))); }
+    wr16(0x49880a, (uint16_t)chance(15));                       /* arriving: near, or at its steps */
+    wr32(0x49880c, chance(90) ? 0 : 1 + below(3));
+    wr32(0x498810, chance(20) ? 0 : chance(40) ? below(0x120) : chance(40) ? 0x3b14 : below(0x4001));
+    wr32(0x4983a4, chance(50) ? below(0x20cf) : chance(50) ? 0x20ce + below(4) : 0x20cf + 4 * below(4 * 0x1a4 / 4) + below(2));
+    wr32(0x4983e0, 1u << (16 + below(8)));
+    static const uint32_t delays[] = {0x4984b4, 0x4984b6, 0x4984ca, 0x4984fc, 0x498530, 0x49854a};
+    for (unsigned i = 0; i < 6; i++) wr16(delays[i], (uint16_t)below(0x600));
+    static const uint32_t counts[] = {0x4984ba, 0x4984c2, 0x4984ce, 0x498500, 0x498534, 0x49854e, 0x498548};
+    for (unsigned i = 0; i < 7; i++) countdown(counts[i]);
+    wr16(0x4984bc, (uint16_t)(1 + below(60))); wr16(0x4984be, (uint16_t)below(chance(60) ? 3 : 20));
+    static const uint16_t floors[6] = {0x19, 0xfa, 0x190, 0x190, 0x190, 0x190};
+    static const uint32_t now[6] = {0x4984b8, 0x4984bc, 0x4984cc, 0x4984fe, 0x498532, 0x49854c};
+    for (unsigned i = 0; i < 6; i++) wr16(now[i], (uint16_t)(floors[i] - 2 + below(5)));
+
+    wr32(0x498494, chance(10) ? 0 : points - arena);            /* the path, its scale and speed */
+    wr32(0x498498, 4 * below(20));
+    for (uint32_t i = 0; i < 64; i++) {
+        wr16(points + 4 * i, (uint16_t)(chance(15) ? 0x8000 : below(0x2000) - 0x1000));
+        wr16(points + 4 * i + 2, (uint16_t)(below(0x2000) - 0x1000));
+    }
+    for (uint32_t i = 0; i < 2; i++) {
+        const uint32_t v = i ? 0x4984a8 : 0x49849c, most = i ? 0x800 : chance(90) ? 0x80000 : 0x200000;
+        wr32(v, below(most));
+        wr32(v + 4, chance(50) ? rd32(v) : below(most));
+        wr32(v + 8, chance(50) ? below(most / 8) : 0u - below(most / 8));
+    }
+    wr32(0x4983c0, chance(20) ? rd32(0x4983bc) : angle32());
+    wr32(0x4983c4, chance(50) ? 0x18000 : below(0x200000));
+    wr32(0x4983c8, lists + 0x20);
+    for (uint32_t i = 0; i < 2; i++) wr32(lists + 0x20 + 4 * i, i ? 4 * below(3) : 1 + below(0x400));
+    wr32(0x4983cc, below(0x28));
+    wr16(0x4983d0, (uint16_t)(chance(60) ? 0 : below(3)));
+    wr32(0x4983d4, chance(70) ? 4 : 4 * below(3));
+    wr16(0x4984c4, (uint16_t)(chance(70) ? 0 : below(4)));
+    for (uint32_t i = 0; i < 0x20; i++) wr32(SCRATCH + 0x1c00 + 4 * i, chance(30) ? 0x80000000u : below(0x2000) - 0x1000);
+    shake_list(0x4984c6, 0x52c9d6, true);
+    shake_list(0x4984c8, 0x52cd5e, false);
+
+    const unsigned which = below(8);                            /* an attack, none, or all of them */
+    static const uint32_t attacks[4][3] = {
+        {0x4984d0, 0x4984d6, 0x4984d4}, {0x498502, 0x498508, 0x498506}, {0x498536, 0x49853c, 0x49853a}, {0x498550, 0x498554, 0x498552},
+    };
+    for (unsigned i = 0; i < 4; i++) {
+        wr16(attacks[i][0], 0);
+        if (which == i || which == 7) attack_at(attacks[i][0], attacks[i][1], attacks[i][2]);
+        if (i < 3) wr16(attacks[i][0] + 2, (uint16_t)(chance(20) ? rd16(attacks[i][1]) - 1 : rd16(attacks[i][1]) + 1));
+    }
+    static const uint32_t shots[4] = {0x4984dc, 0x498510, 0x498544, 0x498556};
+    for (unsigned i = 0; i < 4; i++) wr16(shots[i], (uint16_t)below(9));
+    static const uint32_t speeds[3] = {0x4984d8, 0x49850c, 0x498540};
+    for (unsigned i = 0; i < 3; i++) wr32(speeds[i], below(0x80000));
+    wr32(0x4984e0, below(0x10)); wr16(0x4984e4, (uint16_t)(1 + below(20)));
+    wr32(0x498514, below(0x20)); wr16(0x498518, (uint16_t)(1 + below(20)));
+    wr16(0x498558, (uint16_t)below(0x10)); wr16(0x49855a, (uint16_t)(2 + below(20)));
+    for (uint32_t i = 0; i < 3; i++) {
+        wr32(0x4984e8 + 4 * i, below(0x10)); wr16(0x4984f4 + 2 * i, (uint16_t)(1 + below(20)));
+        wr32(0x49851c + 4 * i, below(0x20)); wr16(0x498528 + 2 * i, (uint16_t)(1 + below(20)));
+        wr16(0x49855c + 2 * i, (uint16_t)below(0x10)); wr16(0x498562 + 2 * i, (uint16_t)(2 + below(20)));
+    }
+    wr16(0x4984fa, (uint16_t)below(3)); wr16(0x49852e, (uint16_t)below(3)); wr16(0x498548, (uint16_t)below(3));
+    wr16(0x498568, (uint16_t)(1 + below(5))); wr16(0x49856a, (uint16_t)(1 + below(3)));
+    if (chance(10)) effects(0x4b04c8, 0, 100, 0x521a9c, 0x20);
+    wr32(0x46ff84, chance(50) ? 0 : 0x4b0510);
+
+    wr32(0x498814, chance(20) ? 0 : below(0x259)); wr32(0x498818, below(6)); wr32(0x49881c, 1 + below(0x200));
+    for (uint32_t i = 0; i < 8; i++) wr32(SCRATCH + 0x1d00 + 4 * i, 4 * below(3));
+    wr32(0x498850, SCRATCH + 0x1d00);
+    wr32(0x498854, chance(50) ? 0 : 4 * below(8));
+    wr32(0x4988e8, 4 * below(6));
+}
+static void in_boss3_wreck(void)
+{
+    boss_world();
+    boss3_parts();
+    wr16(0x49880a, (uint16_t)chance(90));
+    wr32(0x49880c, chance(10) ? 0 : 1 + below(4));
+    wr32(0x498810, chance(50) ? 0x4000 : below(0x4001));
+}
 static void in_boss2_wreck(void)
 {
     boss_world();
@@ -2766,7 +2875,6 @@ static const target k_targets[] = {
     {"Core_FindFreeSlot50b", f_41cf17, in_slot50b, 50},
     {"Core_FindFreeSlot100b", f_415fe8, in_slot100b, 50},
     {"Core_FindFreeSlot200b", f_416283, in_slot200b, 50},
-    {"Core_AddListEntry18b", f_42d48f, in_add_entry18b, 50},
     {"Core_FindEntryOrFree", f_415e97, in_find_entry, 100},
     {"Core_GrowSlot1", f_424120, in_grow_slot, 20},
     {"Core_CountUp1", f_4240e1, in_count_up, 50},
@@ -2776,8 +2884,6 @@ static const target k_targets[] = {
     {"Core_FillRandomPairs", f_41cd6f, in_random_fill, 50},
     {"Core_FillRandomFlags", f_41cae3, in_random_fill, 50},
     {"Palette_StartFade", f_4135ba, in_palette_fade, 20},
-    {"Boss3_FollowPath", f_42d318, in_follow_path, 100},
-    {"Boss3_StepLimbPaths_q", f_42e495, in_step_points2, 100},
     {"Render_Disc", f_4428cb, in_disc, 25},
     {"Render_BlendedDisc", f_442b14, in_blended_disc, 25},
     {"Render_BlendedRing", f_442c57, in_blended_ring, 25},
@@ -2798,6 +2904,8 @@ static const target k_targets[] = {
     {"BigEnemies_Step", f_4267ce, in_big_enemies, 100},
     {"Boss2_Step", f_4274f3, in_boss2, 150},
     {"Boss2_Wreck", f_42753e, in_boss2_wreck, 50},
+    {"Boss3_Step", f_42bee4, in_boss3, 150},
+    {"Boss3_Wreck", f_42bf36, in_boss3_wreck, 50},
     {"FinalBoss_Step", f_43060a, in_final_boss, 100},
     {"Player_Move", f_4162a4, in_player_move, 50},
     {"Player_ShipState", f_414884, in_ship_state, 50},

@@ -129,6 +129,7 @@ static const sound_helper k_helpers[] = {
     {0x447c6f, 1, {0x34}, 4, FROM_NONE, FROM_ARG, 0, 0, 0},
     {0x447c99, 1, {0x35}, 4, FROM_NONE, FROM_ARG, 0, 0, 0},
     {0x447cc3, 1, {0x36}, 4, FROM_NONE, FROM_ARG, 0, 0, 0},
+    {0x447ced, 1, {0x38}, 4, FROM_NONE, FROM_ARG, 0, 0, 0},
 };
 
 static const sound_helper *helper(uint32_t addr)

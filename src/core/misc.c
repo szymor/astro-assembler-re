@@ -6,31 +6,6 @@
 #include "core.h"
 
 /*
- * A value at `cur` moves by the signed step at `step` towards the target at
- * `limit` and stops there (it is left alone once it has arrived): the level-3
- * boss's path speed and scale (Boss3_StepPathSpeed, Boss3_StepPathScale).
- */
-static void step_towards(uint32_t cur, uint32_t limit, uint32_t step)
-{
-    uint32_t eax = rd32(cur);
-    WR_REG(R_EAX, 4, eax);
-    cmp32(eax, rd32(limit));
-    if (flag(R_ZF)) { x86_ret(); return; }
-    const uint32_t ebx = rd32(step);
-    WR_REG(R_EBX, 4, ebx);
-    test32(ebx, 0xffffffffu);
-    eax = add32(eax, ebx);
-    cmp32(eax, rd32(limit));
-    const bool neg = (ebx & 0x80000000u) != 0;          /* the sign was tested before the addition */
-    if (neg ? !cond_ge() : !cond_le()) eax = rd32(limit);
-    WR_REG(R_EAX, 4, eax);
-    wr32(cur, eax);
-    x86_ret();
-}
-HAND_FN(42d38b) { step_towards(BOSS3_SPEED, BOSS3_SPEED_TARGET, BOSS3_SPEED_STEP); }
-HAND_FN(42d3c8) { step_towards(BOSS3_PATH_SCALE, BOSS3_SCALE_TARGET, BOSS3_SCALE_STEP); }
-
-/*
  * The first free slot (word 0 is zero) after the first in a table of
  * `stride`-byte slots at `base`, unless the count at `count_at` says it is
  * full. Carry set: full; clear: EBP points at a free slot.

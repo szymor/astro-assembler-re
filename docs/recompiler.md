@@ -305,12 +305,10 @@ those inside the checks of other replaced functions):
 | `0x4137f4` | `Core_AddEntry8` | `pools.c` | 2 444 calls in the full-game recording |
 | `0x41c033` | `Core_FindFreeSlot200` | `pools.c` | 219 063 calls in the full-game recording |
 | `0x41cb30` | `Core_FindFreeSlot30` | `pools.c` | 5 335 calls in the full-game recording |
-| `0x42be97` | `Core_WrapPosition` | `pools.c` | 291 838 calls in the full-game recording |
 | `0x41c27d` | `Core_FindFreeSlot100` | `pools.c` | 2 376 calls in the full-game recording |
 | `0x41c9b2` | `Core_FindFreeSlot25` | `pools.c` | 61 calls in the full-game recording |
 | `0x41cdb2` | `Core_FindFreeSlot10` | `pools.c` | 88 calls in the full-game recording |
 | `0x41cf6b` | `Core_WrapIndex` | `pools.c` | 1 390 calls in the full-game recording |
-| `0x42beb7` | `Core_FineToIndex` | `pools.c` | 352 560 calls in the full-game recording |
 | `0x408cf1` | `Core_GetLevelScript` | `spawn.c` | 14 calls in the full-game recording |
 | `0x41bea9` | `Core_StartObject28` | `spawn.c` | 1 043 calls in the full-game recording |
 | `0x4435ec` | `Core_AddVectors` | `vectors.c` | 194 389 calls in the full-game recording |
@@ -319,7 +317,6 @@ those inside the checks of other replaced functions):
 | `0x41b54b` | `Core_WrapAngle16` | `vectors.c` | 3 670 calls in the full-game recording |
 | `0x423f3f` | `Core_StartTimedEntry` | `spawn.c` | 69 calls in the full-game recording |
 | `0x41c49a` | `Core_FindFreeSlot50` | `pools.c` | 46 calls in the full-game recording |
-| `0x42be54` | `Core_SplitFixed` | `vectors.c` | 94 419 calls in the full-game recording (caught EAX/EDX being left shifted) |
 | `0x409658` | `Core_StoreFrameConstants` | `init.c` | 9 calls in the full-game recording |
 | `0x409e91` / `0x409f04` | `Core_InitPlayer1Ship` / `2Ship` | `init.c` | 7 and 6 calls in the full-game recording |
 | `0x445a93` | `Core_ClearTables` | `init.c` | 52 calls in the full-game recording |
@@ -332,21 +329,15 @@ those inside the checks of other replaced functions):
 | `0x41b026` | `Core_ClearFinishedB` | `tables.c` | 130 092 calls in the full-game recording |
 | `0x415e97` | `Core_FindEntryOrFree` | `tables.c` | 3 318 calls in the full-game recording |
 | `0x413849` | `Core_NextFrames` | `tables.c` | 130 092 calls in the full-game recording |
-| `0x42d0fc` | `Boss3_DamageFlash` | `tables.c` | 4 303 calls in the full-game recording |
 | `0x4135ba` | `Palette_StartFade` | `tables.c` | one call (its 720 components) in the full-game recording |
-| `0x42e61e` | `Boss3_StartLimbMoves_q` | `tables.c` | 15 calls in the full-game recording |
 | `0x430874` | `Core_SetRecordFields` | `tables.c` | 9 calls in the full-game recording (which of its four cases are reached is not recorded) |
 | `0x41b676` | `Core_SpawnShot` | `vectors.c` | 6 607 calls in the full-game recording |
-| `0x42d318` | `Boss3_FollowPath` | `vectors.c` | 4 303 calls in the full-game recording |
 | `0x419819` / `0x41aa6d` | `Core_StepEntries24` / `Core_StepEntries14` | `tables.c` | 130 092 calls each in the full-game recording |
 | `0x4097d9` | `Core_CopyTiles` | `init.c` | 2 calls in the full-game recording |
 | `0x415a58` | `Core_MaskBlit` | `init.c` | 3 calls in the full-game recording |
 | `0x433acd` | `Core_Cross4` | `init.c` | 151 974 calls in the full-game recording |
 | `0x41599f` | `Core_MaskBlitRows` | `init.c` | 974 calls in the full-game recording |
-| `0x42d1a0` | `Boss3_StepPhase_q` | `init.c` | 4 303 calls in the full-game recording |
 | `0x41be2a` | `Core_ProjectPoints` | `vectors.c` | 430 584 calls in the full-game recording |
-| `0x42e241` | `Boss3_StepLimbReach_q` | `tables.c` | 5 020 calls in the full-game recording |
-| `0x42e495` | `Boss3_StepLimbPaths_q` | `vectors.c` | 5 020 calls in the full-game recording |
 | `0x4434c4` | `Math_BuildRotation` | `vectors.c` | one call per recording that reaches it |
 | `0x41cd6f`, `0x41cae3` | `Core_FillRandomPairs`, `Core_FillRandomFlags` | `spawn.c` | 88 and 5 335 calls in the full-game recording; they call `Core_Random` (the first hand-written functions to call another core function, through `HAND_CALL` in `core.h`) |
 | `0x41b494` | `Core_PlayerDistance` | `init.c` | 200 720 calls in the full-game recording; calls `Core_PickNearerPlayer` |
@@ -362,14 +353,12 @@ those inside the checks of other replaced functions):
 | `0x41f0e1` | `Core_SetScrollWindow` | `small.c` | 1 call |
 | `0x4342e0`, `0x43430a`, `0x434338`, `0x43435e`, `0x43438b`, `0x4343d4`, `0x4343f9`, `0x434429`, `0x43457c` | `Enemy1_TwinPod_Box_q`, `Enemy2_Orb_…`, `Enemy3_Dome_…`, `Enemy4_Claw_…`, `Enemy5_Gunship_…`, `Enemy6_Mech_…`, `Enemy7_Cruiser_…`, `Enemy8_Bomber_…`, `Enemy9_Turner_Box_q` | `hitbox.c` | 5 371 to 67 776 calls each (bounding boxes of objects) |
 | `0x43444f`, `0x434472`, `0x434495`, `0x4344b8`, `0x4344db` | `BossArm_SegmentBox1_q`-`5_q` | `hitbox.c` | about 31 000 calls each |
-| `0x42d48f` | `Core_AddListEntry18b` | `hitbox.c` | 1 call (`0x42d529` is not called by any recording) |
 | `0x4240e1`, `0x424120` | `Core_CountUp1`, `Core_GrowSlot1` | `counters.c` | 9 and 1 calls (thin: the second player's counterparts `0x4243b6` and `0x4243f5` are not called by any recording) |
 | `0x41b710`, `0x41b9b6` | `Core_ReloadEntries1/2` | `counters.c` | 46 calls each |
 | `0x41bd40`, `0x419446`, `0x419971`, `0x41abba` | `Core_StepDeadlines`, `Core_StepEntriesA/B/C` | `lists.c` | 46 and 137 037 calls each (per-frame steps over entry lists) |
 | `0x446bc6`, `0x41b944` | `Core_AddEntry5`, `Core_AddPhaseEntry` | `lists.c` | 6 542 and 62 calls |
 | `0x424030` | `Core_NextRecord18` | `lists.c` | 7 calls |
 | `0x415b51` | `Core_MaskRows8` | `lists.c` | 1 144 calls (`0x4423b2` and `0x408fd2` are not called by any recording) |
-| `0x42d38b`, `0x42d3c8` | `Boss3_StepPathSpeed`, `Boss3_StepPathScale` | `misc.c` | 4 303 calls each (clamped steppers) |
 | `0x41cf17`, `0x415fe8`, `0x416283` | `Core_FindFreeSlot50b`, `Core_FindFreeSlot100b`, `Core_FindFreeSlot200b` | `misc.c` | 80, 740 and 611 calls (carry = table full; named by capacity, like those in `pools.c`) |
 | `0x415d5c`, `0x415d7f`, `0x4233c9` | `Core_BoxOutside`, `Core_ScaledPos`, `Core_VectorOffset` | `misc.c` | 63 341, 5 986 and 30 845 calls |
 | `0x44688f`, `0x446c99` | `Core_CopyRun`, `Core_CopyScreen` | `misc.c` | 1 200 057 and 22 690 calls (`0x42d529`, `0x446e32` and `0x424320` are not called by any recording) |
@@ -417,6 +406,7 @@ the callee returns anywhere else.
 | `0x43060a` | `FinalBoss_Step` | `finalboss.c` | the final boss: the outer part that opens and shuts with four attacks, the turrets and the dome, the core with six attacks, its smoke; one timing routine for all twelve attacks; and the script's objects 4 | recordings; fuzz inputs: every line. Of 39 planted bugs (with the bosses above) three are not caught, and reading the code shows why they have no effect: the guns' range divisors are constants, so the quotient's high word is always 0; of the level 5 boss's arms only two ever count as turning, so the order they are checked in is the same; and `Core_SpawnShot` wraps a fan's angle itself |
 | `0x4267ce` | `BigEnemies_Step` | `bigenemy.c` | the big enemies (the boss of level 1, two in level 4): the head on random paths or after the player, the trail its ten parts are drawn along, the rays and two guns, the next script when they are gone | recordings; fuzz inputs: every line. Of 51 planted bugs two are not caught and have no effect: a fire delay of 200 set to 200, and a lower limit the range divisor (a constant) never lets the count reach |
 | `0x4274f3`, `0x42753e` | `Boss2_Step`, `Boss2_Wreck` | `boss2.c` | the boss of level 2: its phases, path, shakes and turn, its four jointed arms, four attacks and five guns, its drawing; and its wreck and the arms shot off it, falling and lying on the ground, then the next script | recordings; fuzz inputs: every line. Of 75 planted bugs one is not caught and has no effect: a second muzzle flash tried although the first found no free record (there is none for it either) |
+| `0x42bee4`, `0x42bf36` | `Boss3_Step`, `Boss3_Wreck` | `boss3.c`, `limbs.c` | the boss of level 3: its arrival from far away, its phases, path, shakes and turn, its trunk, tail and four limbs, five attacks and three guns, its drawing; and its wreck. What it shares with the boss of level 2 is `limbs.c` | recordings; fuzz inputs: every line, and all of 86 planted bugs caught |
 
 ## Known gaps / next steps
 

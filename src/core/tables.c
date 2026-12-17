@@ -161,31 +161,6 @@ HAND_FN(413849)
 }
 
 /*
- * The bosses' damage flash. Each boss divides its health into stages (AX: 0 =
- * nearly destroyed, 7 and up = untouched); the stage selects how its hit
- * frames blink: every BX frames, for CX of them (1/0 = never).
- * Boss3_DamageFlash (0x42d0fc, the level-3 robot; bosses 2, 4 and 5 have
- * their own, boss2.c and boss45.c): 1/0 for 7 and up, 0xa/1 for 6, 9/1 for 5, 8/1 for 4, 8/2 for 3,
- * 8/3 for 2, 8/4 for 1, 8/5 for 0. Flags: those of the last compare of AX.
- */
-HAND_FN(42d0fc)
-{
-    static const uint16_t bx[8] = {1, 0xa, 9, 8, 8, 8, 8, 8};
-    static const uint16_t cx[8] = {0, 1, 1, 1, 2, 3, 4, 5};
-    const unsigned n = 7;
-    const uint16_t ax = (uint16_t)EAX;
-    for (unsigned i = 0; i < n; i++) {
-        WR_REG(R_EBX, 2, bx[i]);
-        WR_REG(R_ECX, 2, cx[i]);
-        cmp16(ax, (uint16_t)(n - i));
-        if (cond_ae()) { x86_ret(); return; }
-    }
-    WR_REG(R_EBX, 2, bx[n]);
-    WR_REG(R_ECX, 2, cx[n]);
-    x86_ret();
-}
-
-/*
  * Palette_StartFade (0x4135ba): CX = the number of steps, EDI the
  * target palette (720 bytes: 240 colours of 3 components). Stores the step count
  * and target, then for each of the 720 components the current value (as a 16-bit
@@ -237,30 +212,6 @@ HAND_FN(4135ba)
     WR_REG(R_ECX, 4, ecx);
     WR_REG(R_ESI, 4, esi);
     WR_REG(R_EDI, 4, edi);
-    x86_ret();
-}
-
-/*
- * Boss3_StartLimbMoves_q (0x42e61e): when an attack starts, the
- * level-3 boss's parts retract, to take the next paths (parts 1-4 and then part
- * 0) from the five dwords at ESI and extend again.
- */
-HAND_FN(42e61e)
-{
-    static const unsigned order[BOSS3_PARTS] = {1, 2, 3, 4, 0};
-    uint32_t esi = ESI, eax = 0;
-    for (unsigned i = 0; i < BOSS3_PARTS; i++) {
-        const uint32_t reach = k_boss3_part_path[order[i]] + REACH_FROM_PATH;
-        eax = rd32(esi);
-        esi += 4;
-        wr16(reach + REACH_RETRACT, 1);
-        wr16(reach + REACH_EXTEND, 0);
-        wr32(reach + REACH_NEXT_PATH, eax);
-        wr32(reach + REACH_STEP, EBX);
-        wr32(reach + REACH_LIMIT, ECX);
-    }
-    WR_REG(R_ESI, 4, esi);
-    WR_REG(R_EAX, 4, eax);
     x86_ret();
 }
 
@@ -392,50 +343,3 @@ static void step_entries14_r(regs32 *r)
 }
 HELPER_NOARGS(41aa6d, step_entries14, step_entries14_r)
 
-
-/*
- * Boss3_StepLimbReach_q (0x42e241): the reach of the level-3 boss's five parts
- * (the REACH_* records, game.h). A retracting arm shrinks by its step; at 0 or
- * below it stops at 0, takes its next path (written to its path record, at the
- * start) and starts extending. An extending arm grows by its step up to its
- * limit. EAX = the last dword read. Flags: those of the last compare or
- * arithmetic.
- */
-/* One reach record at `r`; returns the updated EAX. */
-static uint32_t step_reach(uint32_t r, uint32_t eax)
-{
-    const uint32_t path = r - REACH_FROM_PATH;
-    cmp16(rd16(r + REACH_RETRACT), 0);
-    if (!flag(R_ZF)) {
-        eax = rd32(r + REACH_STEP);
-        wr32(r + REACH_VALUE, sub32(rd32(r + REACH_VALUE), eax));
-        if (!(!flag(R_ZF) && flag(R_SF) == flag(R_OF))) {          /* not JG: fully retracted */
-            wr32(r + REACH_VALUE, 0);
-            wr16(r + REACH_RETRACT, 0);
-            wr16(r + REACH_EXTEND, 1);
-            eax = rd32(r + REACH_NEXT_PATH);
-            wr32(path + PATH_OFFSET, eax);
-            wr32(path + PATH_POS, 0);
-        }
-    }
-    cmp16(rd16(r + REACH_EXTEND), 0);
-    if (!flag(R_ZF)) {
-        eax = rd32(r + REACH_STEP);
-        wr32(r + REACH_VALUE, add32(rd32(r + REACH_VALUE), eax));
-        eax = rd32(r + REACH_LIMIT);
-        cmp32(rd32(r + REACH_VALUE), eax);
-        if (!cond_l()) {
-            wr32(r + REACH_VALUE, eax);
-            wr16(r + REACH_EXTEND, 0);
-        }
-    }
-    return eax;
-}
-
-HAND_FN(42e241)
-{
-    uint32_t eax = EAX;
-    for (unsigned i = 0; i < BOSS3_PARTS; i++) eax = step_reach(k_boss3_part_path[i] + REACH_FROM_PATH, eax);
-    WR_REG(R_EAX, 4, eax);
-    x86_ret();
-}

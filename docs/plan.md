@@ -94,10 +94,10 @@ Three stages; the first two are done, the third is the way to plain C.
 
 ### Stage C tasks
 
-Where it stands (2026-12-17, default build): 253 functions hand-written (109
-game-state entries, 142 register-exact, 2 unchecked), 564 unreachable or
-superseded ones stubbed (`re/unreachable.tsv`), 298 generated functions still
-linked (~0.51 MB of compiled code).
+Where it stands (2026-12-17, default build): 243 functions hand-written (111
+game-state entries, 130 register-exact, 2 unchecked), 601 unreachable or
+superseded ones stubbed (`re/unreachable.tsv`), 271 generated functions still
+linked (~0.40 MB of compiled code).
 
 Order from here:
 
@@ -365,8 +365,9 @@ Order from here:
           boss of level 1, and two in level 4
     - [x] Level 2 (`boss2.c`, `Boss2_Step` `0x4274f3`, `Boss2_Wreck`
           `0x42753e`): the body and its four arms, and their wreck
-    - [ ] Level 3 (`0x42bee4` and its wreck, `0x42bf36`, about 2 600
-          instructions)
+    - [x] Level 3 (`boss3.c`, `Boss3_Step` `0x42bee4`, `Boss3_Wreck`
+          `0x42bf36`): its arrival, the body and its four limbs, and its
+          wreck; what it shares with level 2's is `limbs.c`
   - [ ] Capsules, ship parts, items and other pickups
   - [ ] HUD, score, lives, hall of fame
   - [ ] **Milestone: all gameplay in C** (menus and set-up still generated)

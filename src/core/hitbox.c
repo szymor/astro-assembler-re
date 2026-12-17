@@ -143,30 +143,3 @@ BOX_FN(43457c)
     SET_DX(add16(DXV, F16(0x3a))); SET_BX(add16(BXV, F16(0x3c)));
 BOX_END
 
-/*
- * 42d48f: the first free entry of a list of 0x32 (18 bytes each) gets the
- * values in the registers and the list's counter is incremented; a full list
- * is left alone.
- */
-HAND_FN(42d48f)
-{
-    const uint32_t counter = 0x4984c6;
-    cmp16(rd16(counter), 0x32);
-    if (!flag(R_ZF)) {
-        uint32_t ebp = 0x52c9d6;
-        do {
-            ebp = add32(ebp, 0x12);
-            cmp16(rd16(ebp), 0);
-        } while (!flag(R_ZF));
-        WR_REG(R_EBP, 4, ebp);
-        wr16(ebp, 1);
-        wr32(ebp + 2, EAX);
-        wr32(ebp + 6, EBX);
-        const uint32_t ecx = add32(ECX, rd32(G_ARENA_BASE));
-        WR_REG(R_ECX, 4, ecx);
-        wr32(ebp + 0xa, ecx);
-        wr32(ebp + 0xe, EDX);
-        wr16(counter, inc16(rd16(counter)));
-    }
-    x86_ret();
-}
