@@ -94,10 +94,10 @@ Three stages; the first two are done, the third is the way to plain C.
 
 ### Stage C tasks
 
-Where it stands (2026-12-17, default build): 243 functions hand-written (111
-game-state entries, 130 register-exact, 2 unchecked), 601 unreachable or
-superseded ones stubbed (`re/unreachable.tsv`), 271 generated functions still
-linked (~0.40 MB of compiled code).
+Where it stands (2026-12-17, default build): 237 functions hand-written (112
+game-state entries, 123 register-exact, 2 unchecked), 667 unreachable or
+superseded ones stubbed (`re/unreachable.tsv`), 211 generated functions still
+linked (~0.37 MB of compiled code).
 
 Order from here:
 
@@ -368,7 +368,8 @@ Order from here:
     - [x] Level 3 (`boss3.c`, `Boss3_Step` `0x42bee4`, `Boss3_Wreck`
           `0x42bf36`): its arrival, the body and its four limbs, and its
           wreck; what it shares with level 2's is `limbs.c`
-  - [ ] Capsules, ship parts, items and other pickups
+  - [x] Capsules, ship parts, items and other pickups (`pickups.c`,
+        `Capsules_Step` `0x4234a8`; the handlers are called by the contacts)
   - [ ] HUD, score, lives, hall of fame
   - [ ] **Milestone: all gameplay in C** (menus and set-up still generated)
   - [ ] Commands outside gameplay: logos, title, menu and options, ending
@@ -397,18 +398,12 @@ Order from here:
         282 handlers, of which the recordings run 131): one table-driven
         routine now (`collide.c`); the fuzz check runs it against the
         original's handlers
-  - [~] Pickup handlers (table `0x471014`: 32 kinds for player 1, then 32
-        for player 2, called by `Pickups_Collect`). 19 handlers never ran,
-        more than the triage listed. `replay-full-bot-two-players-pickups`
-        (astro-bot's `pickups` goal) runs nine of them: player 1's kinds 7, 21
-        and 27, player 2's 8, 10 and 20, and the shared 4, 5 and 29. Left,
-        all mirrors of a handler that does run or one to three instructions:
-        player 1's 10, 11, 20 and 26, player 2's 7, 14, 21 and 26. Level 2's
-        capsule at x 322 holds one of 7, 8, 11, 14 and 21, and level 6's pair
-        gives either 27 or 26 and 8, so one playthrough cannot get them all.
-        Kind 28 (`0x42417c`, `0x424451`) is in no capsule of the level scripts
-        (all 243 listed and seen in the recordings) and the choice for `0xff`
-        never gives it: a candidate for `re/unreachable.tsv`
+  - [x] Pickup handlers (table `0x471014`: 32 kinds for player 1, then 32
+        for player 2): one routine for both players now (`pickup_take`); the
+        fuzz check of the contacts runs every kind against the original's
+        handlers. `replay-full-bot-two-players-pickups` (astro-bot's `pickups`
+        goal) runs nine that no other recording did. Kind 28 is in no capsule
+        of the level scripts and the choice for `0xff` never gives it
   - [x] The joystick schemes' readers (above; `replay-joysticks`)
   - [ ] Branches no recording takes in functions that run:
         `Ship1_Disassemble` / `Ship2_Disassemble` (from

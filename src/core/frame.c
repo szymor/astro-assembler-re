@@ -15,6 +15,7 @@
  * hashes.
  */
 #include "core.h"
+#include "pickups.h"
 
 #define G_FRAME_COUNT  0x46ffa0u   /* dword: frames since the level started */
 #define G_PLAYER_SET   0x46ffe4u   /* dword: the players still in the game (bit 0, 1) */
@@ -80,11 +81,12 @@ static bool key_held(uint32_t binding)
 }
 
 /* A player's extra life: the score now (EBX) and the frame before (EDI)
- * crossing one of the 13 thresholds calls `award` once (0x4240b6 / 0x4243a6).
+ * crossing one of the 13 thresholds gives one.
  * Then the player's record at `record` + 4 moves down 4 bytes (0x19 dwords,
  * REP MOVSD). */
-static void extra_life(uint32_t score_at, rt_func award, uint32_t award_ret, uint32_t record)
+static void score_lives(unsigned player)
 {
+    const uint32_t score_at = player_field(player, P1_SCORE), record = player_field(player, 0x470100u);
     const uint32_t now = rd32(score_at), before = rd32(score_at + 4);
     WR_REG(R_EBX, 4, now);
     WR_REG(R_EDI, 4, before);
@@ -100,7 +102,7 @@ static void extra_life(uint32_t score_at, rt_func award, uint32_t award_ret, uin
         if (!flag(R_CF)) {
             cmp32(before, eax);
             if (flag(R_CF)) {
-                core_call(award, award_ret);
+                extra_life(player);
                 break;
             }
         }
@@ -312,8 +314,8 @@ HAND_FN(40ae24)
             cmp32(rd32(G_PAUSED), 0);
             if (flag(R_ZF)) break;
         }
-        extra_life(0x470050u, f_4240b6, 0x40afabu, 0x470100u);
-        extra_life(0x4701a8u, f_4243a6, 0x40afe5u, 0x470258u);
+        score_lives(0);
+        score_lives(1);
         player_step(0);
         player_step(1);
         if (!level_step()) {

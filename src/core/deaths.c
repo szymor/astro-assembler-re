@@ -32,9 +32,9 @@ void add_score(uint32_t points)
     wr32(at, rd32(at) + points);
 }
 
-/* 0x423f3f (spawn.c has the register-level one): a bonus of `points` shown at
+/* 0x423f3f: a bonus of `points` shown at
  * (x, y) for 120 frames; a negative score becomes 0. */
-static void show_bonus(uint16_t picture, uint32_t points, uint16_t x, uint16_t y)
+void show_bonus(uint16_t picture, uint32_t points, uint16_t x, uint16_t y)
 {
     const uint32_t at = rd32(G_SCORE_AT), score = rd32(at) + points;
     wr32(at, score & 0x80000000u ? 0 : score);

@@ -247,8 +247,7 @@ build, fuzz check, coverage and profiling builds) carries over.
   the worker changed (`diff_poison_regs`), so a path that leaves a register
   alone does not poison it.
 - **Limits**: a function nobody calls in any recording cannot be checked, so
-  it is not kept unless the fuzz check below calls it (`0x40b866`, `0x4422c2`, and 15 of the 18 one-store setters
-  in the `0x4240xx`-`0x4244xx` range).
+  it is not kept unless the fuzz check below calls it (`0x40b866`, `0x4422c2`).
 - **What is left** (survey of 2026-11-27, `ASTRO_PROFILE` below): of 1 272
   functions 1 106 are still generated, about 660 of them called in the
   recordings. Few have anything in the way: none of the obstacles once
@@ -315,7 +314,6 @@ those inside the checks of other replaced functions):
 | `0x44359c` | `Core_StepAngles` | `vectors.c` | 175 525 calls in the full-game recording |
 | `0x443554` | `Core_NormaliseVectors` | `vectors.c` | 165 637 calls in the full-game recording; the IDIV by a zero sum would fault as in the original (never reached) |
 | `0x41b54b` | `Core_WrapAngle16` | `vectors.c` | 3 670 calls in the full-game recording |
-| `0x423f3f` | `Core_StartTimedEntry` | `spawn.c` | 69 calls in the full-game recording |
 | `0x41c49a` | `Core_FindFreeSlot50` | `pools.c` | 46 calls in the full-game recording |
 | `0x409658` | `Core_StoreFrameConstants` | `init.c` | 9 calls in the full-game recording |
 | `0x409e91` / `0x409f04` | `Core_InitPlayer1Ship` / `2Ship` | `init.c` | 7 and 6 calls in the full-game recording |
@@ -341,7 +339,6 @@ those inside the checks of other replaced functions):
 | `0x4434c4` | `Math_BuildRotation` | `vectors.c` | one call per recording that reaches it |
 | `0x41cd6f`, `0x41cae3` | `Core_FillRandomPairs`, `Core_FillRandomFlags` | `spawn.c` | 88 and 5 335 calls in the full-game recording; they call `Core_Random` (the first hand-written functions to call another core function, through `HAND_CALL` in `core.h`) |
 | `0x41b494` | `Core_PlayerDistance` | `init.c` | 200 720 calls in the full-game recording; calls `Core_PickNearerPlayer` |
-| `0x42414a`, `0x424154`, `0x42415e` | `Script_ProtectSpeed`, `Script_ProtectWeapon`, `Script_ProtectWeapon2` | `setters.c` | 2, 1 and 1 calls (one-store script handlers) |
 | `0x408cb5` | `Core_CallShell` | `shellcall.c` | 455 182 calls in the full-game recording (454 962 checked on their own); the shell callbacks it makes are recorded and replayed |
 | `0x408c44` | `Core_Dispatch` | `shellcall.c` | not checked itself (`HAND_UNCHECKED`): one call runs a whole command, 4 to 12 per recording; what it calls is checked per call |
 | `0x409639` | `Core_ApplyCdVolume` | `shellcall.c` | 1 to 8 calls |
@@ -353,11 +350,9 @@ those inside the checks of other replaced functions):
 | `0x41f0e1` | `Core_SetScrollWindow` | `small.c` | 1 call |
 | `0x4342e0`, `0x43430a`, `0x434338`, `0x43435e`, `0x43438b`, `0x4343d4`, `0x4343f9`, `0x434429`, `0x43457c` | `Enemy1_TwinPod_Box_q`, `Enemy2_Orb_…`, `Enemy3_Dome_…`, `Enemy4_Claw_…`, `Enemy5_Gunship_…`, `Enemy6_Mech_…`, `Enemy7_Cruiser_…`, `Enemy8_Bomber_…`, `Enemy9_Turner_Box_q` | `hitbox.c` | 5 371 to 67 776 calls each (bounding boxes of objects) |
 | `0x43444f`, `0x434472`, `0x434495`, `0x4344b8`, `0x4344db` | `BossArm_SegmentBox1_q`-`5_q` | `hitbox.c` | about 31 000 calls each |
-| `0x4240e1`, `0x424120` | `Core_CountUp1`, `Core_GrowSlot1` | `counters.c` | 9 and 1 calls (thin: the second player's counterparts `0x4243b6` and `0x4243f5` are not called by any recording) |
 | `0x41b710`, `0x41b9b6` | `Core_ReloadEntries1/2` | `counters.c` | 46 calls each |
 | `0x41bd40`, `0x419446`, `0x419971`, `0x41abba` | `Core_StepDeadlines`, `Core_StepEntriesA/B/C` | `lists.c` | 46 and 137 037 calls each (per-frame steps over entry lists) |
 | `0x446bc6`, `0x41b944` | `Core_AddEntry5`, `Core_AddPhaseEntry` | `lists.c` | 6 542 and 62 calls |
-| `0x424030` | `Core_NextRecord18` | `lists.c` | 7 calls |
 | `0x415b51` | `Core_MaskRows8` | `lists.c` | 1 144 calls (`0x4423b2` and `0x408fd2` are not called by any recording) |
 | `0x41cf17`, `0x415fe8`, `0x416283` | `Core_FindFreeSlot50b`, `Core_FindFreeSlot100b`, `Core_FindFreeSlot200b` | `misc.c` | 80, 740 and 611 calls (carry = table full; named by capacity, like those in `pools.c`) |
 | `0x415d5c`, `0x415d7f`, `0x4233c9` | `Core_BoxOutside`, `Core_ScaledPos`, `Core_VectorOffset` | `misc.c` | 63 341, 5 986 and 30 845 calls |
@@ -407,6 +402,7 @@ the callee returns anywhere else.
 | `0x4267ce` | `BigEnemies_Step` | `bigenemy.c` | the big enemies (the boss of level 1, two in level 4): the head on random paths or after the player, the trail its ten parts are drawn along, the rays and two guns, the next script when they are gone | recordings; fuzz inputs: every line. Of 51 planted bugs two are not caught and have no effect: a fire delay of 200 set to 200, and a lower limit the range divisor (a constant) never lets the count reach |
 | `0x4274f3`, `0x42753e` | `Boss2_Step`, `Boss2_Wreck` | `boss2.c` | the boss of level 2: its phases, path, shakes and turn, its four jointed arms, four attacks and five guns, its drawing; and its wreck and the arms shot off it, falling and lying on the ground, then the next script | recordings; fuzz inputs: every line. Of 75 planted bugs one is not caught and has no effect: a second muzzle flash tried although the first found no free record (there is none for it either) |
 | `0x42bee4`, `0x42bf36` | `Boss3_Step`, `Boss3_Wreck` | `boss3.c`, `limbs.c` | the boss of level 3: its arrival from far away, its phases, path, shakes and turn, its trunk, tail and four limbs, five attacks and three guns, its drawing; and its wreck. What it shares with the boss of level 2 is `limbs.c` | recordings; fuzz inputs: every line, and all of 86 planted bugs caught |
+| `0x4234a8` | `Capsules_Step` | `pickups.c` | the capsules: opening, what comes out (a ship part, a pickup, or one chosen by what the player lacks), moving and drawing, with the floating part. `pickup_take`, called by the contacts, replaces both players' 32 pickup handlers (`0x471014`, `0x471094`) | recordings; fuzz inputs (its own and the contacts'): every line, and all of 85 planted bugs caught |
 
 ## Known gaps / next steps
 

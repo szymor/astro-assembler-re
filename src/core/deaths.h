@@ -82,6 +82,8 @@ void next_script(uint32_t section);
 
 /* Adds points to the current score. */
 void add_score(uint32_t points);
+/* The same, shown at (x, y) for 120 frames; a negative score becomes 0. */
+void show_bonus(uint16_t picture, uint32_t points, uint16_t x, uint16_t y);
 
 /* The frame's blasts that burst (0x436399) and "destroy everything"
  * (KillAll, 0x4241f2) are entries in sweep.c. */

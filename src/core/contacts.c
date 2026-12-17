@@ -20,6 +20,7 @@
 #include "core.h"
 #include "deaths.h"
 #include "effects.h"
+#include "pickups.h"
 
 #define G_SHOT_OWNER    0x46ff80u   /* dword: the player (0 or 4) */
 #define G_SCORE_AT      0x46ffe8u   /* dword: that player's score */
@@ -579,8 +580,8 @@ static void contacts(unsigned p, uint32_t esp)
 /* ---- the pickups and the ship part ------------------------------------------------------ */
 
 /* 0x434b80: the pickups the player's box touches (state 0x10, not yet
- * taken): a sound, their handler for the player (0x47100c + 0x46ff80, by
- * the pickup's kind), and they are taken. BP counts them. */
+ * taken): a sound, what their kind does (pickups.c), and they are taken. BP
+ * counts them. */
 static void pickups(void)
 {
     uint16_t bp = rd16(0x47100a);
@@ -600,11 +601,8 @@ static void pickups(void)
         if (overlaps()) {
             sound(0x4476a3, 0);
             const uint32_t kind = rd16(e + 6);
-            const uint32_t handler = rd32(rd32(rd32(G_SHOT_OWNER) + 0x47100cu) + kind * 4);
-            set32(R_EDX, handler);
-            set32(R_ESI, G_HANDLER);
-            wr32(G_HANDLER, handler);
-            core_callind(handler, 0x434c19u);
+            wr32(G_HANDLER, rd32(rd32(rd32(G_SHOT_OWNER) + 0x47100cu) + kind * 4));   /* (the original calls it) */
+            pickup_take(rd32(G_SHOT_OWNER) ? 1 : 0, kind, (uint16_t)r16(R_ECX), (uint16_t)top);
             set32(R_EDI, e);
             set16(R_EBP, bp);
             wr16(e + 6, 0x8000);

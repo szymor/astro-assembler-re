@@ -243,24 +243,6 @@ static void in_find_entry(void)
     wr16(0x4ba740, (uint16_t)live);
     if (chance(50)) WR_REG(R_EDI, 4, rd32(0x519a60 + 0x30 * below(10) + 0xe));
 }
-static void in_grow_slot(void) { wr8(P1_ENERGY_MAX, (uint8_t)(chance(30) ? 0x20 : 0x19 + below(8))); }
-static void in_count_up(void)
-{
-    wr8(P1_ENERGY, (uint8_t)edge16());
-    wr8(P1_ENERGY_MAX, (uint8_t)edge16());
-}
-static void in_next_record(void)
-{
-    wr8(P1_WEAPON, (uint8_t)below(4));
-    wr8(P1_WEAPON_STEP, (uint8_t)below(3));
-    rand_bytes(0x519a00, 0x36);
-}
-static void in_timed_entry(void)
-{
-    wr32(0x46ffe8, SCRATCH);
-    wr32(SCRATCH, edge32());
-    slots(0x51f440, 0xa, 1 + below(12), 2, 60, true, NULL);
-}
 static void in_phase_entry(void)
 {
     slots(0x51fbac, 0x18, 1 + below(12), 2, 60, true, NULL);
@@ -1052,7 +1034,7 @@ static void in_contacts(void)
     wr16(0x4ba908, (uint16_t)(cues_full ? 25 : 0));
     wr32(G_GAME_TIME, below(0x1000));
     wr16(G_SCROLL_X, (uint16_t)below(0xa0));
-    const bool huge = chance(25);
+    const bool huge = chance(mode == 2 ? 70 : 25);
     wr16(0x470890, huge ? (uint16_t)0xe000 : (uint16_t)below(0x20));
     wr16(0x470892, huge ? (uint16_t)0xe000 : (uint16_t)below(0x20));
     wr16(0x470894, (uint16_t)(huge ? 0x4000 : 0x10 + below(0x30)));
@@ -1083,6 +1065,22 @@ static void in_contacts(void)
         wr16(r + 2, (uint16_t)below(0x200));
         wr16(r + 4, (uint16_t)below(0x2000));
         wr16(r + 6, chance(20) ? 0x8000 : (uint16_t)below(0x20));
+    }
+    for (unsigned p = 0; p < 2 && mode == 2; p++) {          /* what their limits depend on */
+        wr8(player_field(p, P1_ENERGY_MAX), (uint8_t)(0x19 + below(8)));
+        wr8(player_field(p, P1_ENERGY), (uint8_t)(chance(50) ? below(4) : 0x16 + below(0xb)));
+        wr8(player_field(p, P1_WEAPON_STEP), (uint8_t)below(3));
+        wr8(player_field(p, P1_WEAPON2_DELAY), (uint8_t)(0x19 * (1 + below(3))));
+        wr8(player_field(p, P1_LIVES), (uint8_t)below(8));
+        wr32(player_field(p, P1_WEAPON2), below(5));
+        wr32(player_field(p, P1_SCORE), chance(50) ? below(0x9c40) : below(0x1000000));
+        wr16(player_field(p, 0x4700c4), (uint16_t)(chance(50) ? 0 : 0xffff));
+    }
+    if (mode == 2) {
+        wr16(0x4711b4, (uint16_t)below(3));
+        wr16(0x4b3ba2, (uint16_t)(chance(70) ? 0 : 1));
+        rand_bytes(0x519a00, 0x36);
+        rand_bytes(0x519d08, 0x80);
     }
     wr16(0x47100a, (uint16_t)((rd16(0x51f3c0) == 0x10 && rd16(0x51f3c6) != 0x8000)
                               + (rd16(0x51f3c8) == 0x10 && rd16(0x51f3ce) != 0x8000)));
@@ -2679,6 +2677,47 @@ static void shake_list(uint32_t count, uint32_t before, bool angled)
     }
     wr16(count, live);
 }
+/* The capsules, the pickups and the floating part (pickups.c). */
+static void in_capsules(void)
+{
+    boss_world();
+    pixel_at(0x1f5f64, 1); pixel_at(0x1f61c4, 2); pixel_at(0x1d45c9, 3); pixel_at(0x1d45c9 + 0x70, 4);
+    for (uint32_t i = 0; i < 32; i++) pixel_at(rd32(0x471114 + 4 * i), (uint8_t)(0x10 + i));
+    for (uint32_t i = 0; i < 27; i++) pixel_at(rd32(0x4b0828 + 4 * i), (uint8_t)(0x40 + i));
+    for (uint32_t i = 0; i < 4; i++) wr32(0x46ffd4 + 4 * i, rd32(G_ARENA_BASE) + 0x1cf000 + 0x1000 * i);
+    uint16_t closed = 0, open = 0, pickups = 0;
+    for (uint32_t i = 1; i <= 16; i++) {
+        const uint32_t e = 0x51f3b8 + 8 * i;
+        const uint16_t state = (uint16_t)(i > 6 || chance(40) ? 0 : chance(30) ? 1 : chance(30) ? 0x10 : chance(70) ? 0xf : 2 + below(0xd));
+        wr16(e, state);
+        wr16(e + 2, (uint16_t)(below(0x2c0) - 0x20));
+        wr16(e + 4, (uint16_t)(chance(20) ? 0x34bc - below(0x80) : below(0x3800) - 0x400));
+        const uint32_t kind = chance(50) ? 0xff : chance(20) ? 6 : below(0x20);
+        wr16(e + 6, (uint16_t)(chance(10) ? 0x8000 : state == 0x10 ? (chance(40) ? 6 : below(0x20))
+                               : chance(40) ? kind : (chance(50) ? 0xff00 : (1 + below(0x1d)) << 8) | kind));
+        closed += state == 1; open += state > 1; pickups += state == 0x10 && rd16(e + 6) != 0x8000;
+    }
+    wr16(0x471006, closed); wr16(0x471008, open); wr16(0x47100a, pickups);
+    wr16(0x4711b4, (uint16_t)(chance(60) ? 0 : below(3)));
+    wr16(0x4b1f98, (uint16_t)below(0x80)); wr16(0x4b1f96, (uint16_t)below(0x100));
+    wr16(0x4b3ba2, (uint16_t)chance(20));
+    wr32(0x4c1d98, below(8)); wr32(0x470004, chance(50));
+    wr16(0x46ffa6, (uint16_t)rnd());
+    rand_bytes(0x4711a4, 0x10);
+    for (unsigned p = 0; p < 2; p++) {
+        wr16(player_field(p, P1_SPEED), (uint16_t)(2 + below(3)));
+        wr8(player_field(p, P1_WEAPON), (uint8_t)(1 + below(3)));
+        wr32(player_field(p, P1_WEAPON2), below(5));
+        wr8(player_field(p, P1_WEAPON2_DELAY), (uint8_t)(chance(40) ? 0x31 + below(2) : chance(50) ? 0x4a + below(2) : 0x19));
+        for (uint32_t k = P1_PROTECT_SPEED; k <= P1_PROTECT_WEAPON2; k += 2) wr16(player_field(p, k), (uint16_t)chance(40));
+        wr32(player_field(p, 0x47008c), rnd());
+    }
+    wr8(0x4b0620, (uint8_t)(chance(40) ? 0 : 1 + below(27)));
+    wr16(0x4b0628, (uint16_t)below(0x2c0));
+    wr16(0x4b062a, (uint16_t)(chance(20) ? 0x2ee0 - below(0x100) : below(0x3000) - (chance(20) ? 0x800 : 0)));
+    wr16(0x4b062c, (uint16_t)below(0x20)); wr16(0x4b062e, (uint16_t)below(0x10)); wr16(0x4b0630, (uint16_t)(1 + below(0x30)));
+    wr16(0x4b0636, (uint16_t)(chance(40) ? 0 : 1 + below(0x4f)));
+}
 /* The boss of level 3 (boss3.c). */
 static void boss3_parts(void)
 {
@@ -2876,10 +2915,6 @@ static const target k_targets[] = {
     {"Core_FindFreeSlot100b", f_415fe8, in_slot100b, 50},
     {"Core_FindFreeSlot200b", f_416283, in_slot200b, 50},
     {"Core_FindEntryOrFree", f_415e97, in_find_entry, 100},
-    {"Core_GrowSlot1", f_424120, in_grow_slot, 20},
-    {"Core_CountUp1", f_4240e1, in_count_up, 50},
-    {"Core_NextRecord18", f_424030, in_next_record, 20},
-    {"Core_StartTimedEntry", f_423f3f, in_timed_entry, 50},
     {"Core_AddPhaseEntry", f_41b944, in_phase_entry, 50},
     {"Core_FillRandomPairs", f_41cd6f, in_random_fill, 50},
     {"Core_FillRandomFlags", f_41cae3, in_random_fill, 50},
@@ -2906,6 +2941,7 @@ static const target k_targets[] = {
     {"Boss2_Wreck", f_42753e, in_boss2_wreck, 50},
     {"Boss3_Step", f_42bee4, in_boss3, 150},
     {"Boss3_Wreck", f_42bf36, in_boss3_wreck, 50},
+    {"Capsules_Step", f_4234a8, in_capsules, 200},
     {"FinalBoss_Step", f_43060a, in_final_boss, 100},
     {"Player_Move", f_4162a4, in_player_move, 50},
     {"Player_ShipState", f_414884, in_ship_state, 50},

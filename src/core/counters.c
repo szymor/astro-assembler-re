@@ -4,66 +4,6 @@
  */
 #include "core.h"
 
-static uint8_t add8(uint8_t a, uint8_t b)
-{
-    const uint8_t r = (uint8_t)(a + b);
-    set_flag(R_CF, r < a);
-    set_flag(R_OF, ((a ^ r) & (b ^ r) & 0x80) != 0);
-    flags_szp8(r);
-    return r;
-}
-static void flags_xor_self(void)
-{
-    set_flag(R_CF, false); set_flag(R_OF, false); set_flag(R_SF, false);
-    set_flag(R_ZF, true); set_flag(0x202, true);
-}
-
-/* Core_CountUp1 (0x4240e1; 0x4243b6, player 2's, is not called by any
- * recording): the player's energy goes up by one (from 0 if it was negative),
- * at most to its cap. */
-static void energy_up(unsigned player)
-{
-    const uint32_t energy = player_field(player, P1_ENERGY), cap = player_field(player, P1_ENERGY_MAX);
-    WR_REG(R_EBX, 1, 1);
-    uint8_t al = add8(rd8(energy), 1);
-    if (flag(R_SF)) { al = 0; flags_xor_self(); }
-    cmp8(al, rd8(cap));
-    if (flag(R_CF) == 0 && !flag(R_ZF)) al = rd8(cap);
-    WR_REG(R_EAX, 1, al);
-    wr8(energy, al);
-    x86_ret();
-}
-HAND_FN(4240e1) { energy_up(0); }
-
-/*
- * Core_GrowSlot1 (0x424120; 0x4243f5 is player 2's): the energy cap grows by
- * one (at most 0x20) and the slot it names in the table at `table` (one per
- * cap step from 0x1a on; tentatively the energy gauge's cells) is given a
- * lifetime of 0x48 and the value 1.
- */
-static void grow_slot(uint32_t count_at, uint32_t table)
-{
-    uint32_t eax = rd8(count_at);
-    WR_REG(R_EAX, 4, eax);
-    cmp8((uint8_t)eax, 0x20);
-    if (!flag(R_ZF)) {
-        uint8_t al = inc8((uint8_t)eax);
-        wr8(count_at, al);
-        al = sub8(al, 0x19);
-        set_flag(R_CF, ((al >> 6) & 1) != 0);                 /* SHL AL, 2 */
-        al = (uint8_t)(al << 2);
-        flags_szp8(al);
-        eax = al;
-        WR_REG(R_EAX, 4, eax);
-        const uint32_t esi = add32(table, eax);
-        WR_REG(R_ESI, 4, esi);
-        wr16(esi, 0x48);
-        wr16(esi + 2, 1);
-    }
-    x86_ret();
-}
-HAND_FN(424120) { grow_slot(P1_ENERGY_MAX, 0x519d08); }
-
 /*
  * 41b710 / 41b9b6: the first `count` active entries (word 0 non-zero) of a list
  * with the given stride get word 0 reloaded from the word at offset 1 of the

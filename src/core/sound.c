@@ -106,6 +106,8 @@ static const sound_helper k_helpers[] = {
     {0x447608, 1, {0x2b}, 6, FROM_ARG, FROM_CONST, 0x3e8, 0, 0},
     {0x447670, 1, {0x0e}, 6, FROM_ARG, FROM_CONST, 0x3e8, 0, 0},
     {0x4476a3, 1, {0x15}, 0, FROM_NONE, FROM_NONE, 0, 0, 0},
+    {0x4476eb, 1, {0x17}, 0, FROM_NONE, FROM_NONE, 0, 0, 0},
+    {0x44770f, 1, {0x18}, 0, FROM_NONE, FROM_NONE, 0, 0, 0},
     {0x44779f, 1, {0x12}, 4, FROM_NONE, FROM_ARG, 0, 0, 0},
     {0x447967, 1, {0x39}, 4, FROM_NONE, FROM_ARG, 0, 0x5199ec, 0x3c},
     {0x4479a4, 1, {0x3a}, 4, FROM_NONE, FROM_ARG, 0, 0x5199f0, 0x96},
