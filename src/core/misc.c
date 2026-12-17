@@ -26,58 +26,6 @@ static bool find_free_slot(uint32_t count_at, uint16_t full, uint32_t base, uint
     return true;
 }
 HAND_FN(41cf17) { find_free_slot(0x4acccc, 0x32, 0x526ca8, 0x28); x86_ret(); }
-HAND_FN(415fe8) { find_free_slot(0x4b37a8, 0x64, 0x519d58, 0x30); x86_ret(); }
-HAND_FN(416283) { find_free_slot(0x4b3b7c, 0xc8, 0x51b034, 0x14); x86_ret(); }
-
-/* 415d5c: carry set if the point (AX, CX) is outside the box around (BX, DX). */
-HAND_FN(415d5c)
-{
-    uint16_t ax = (uint16_t)EAX, bx = (uint16_t)EBX, cx = (uint16_t)ECX, dx = (uint16_t)EDX;
-    bool outside = false;
-    cx = add16(cx, 0x20); WR_REG(R_ECX, 2, cx);
-    dx = add16(dx, 0x24); WR_REG(R_EDX, 2, dx);
-    cmp16(ax, dx);
-    if (!flag(R_ZF) && cond_ge()) outside = true;           /* JG */
-    else {
-        bx = sub16(bx, 0x16); WR_REG(R_EBX, 2, bx);
-        cmp16(cx, bx);
-        if (cond_l()) outside = true;
-        else {
-            bx = add16(bx, 0x2c); WR_REG(R_EBX, 2, bx);
-            cmp16(cx, bx);
-            if (!flag(R_ZF) && cond_ge()) outside = true;
-        }
-    }
-    set_flag(R_CF, outside);
-    x86_ret();
-}
-
-/* 415d7f: x and y of the object at ESI from two scaled word sources (offsets and divisors in the object). */
-HAND_FN(415d7f)
-{
-    const uint32_t esi = ESI;
-    uint32_t edi = rd32(esi + 0x14);
-    WR_REG(R_EDI, 4, edi);
-    int32_t a = (int16_t)rd16(edi), d = (int16_t)rd16(esi + 0x1c);
-    uint16_t ax = (uint16_t)(a / d);
-    WR_REG(R_EDX, 2, (uint16_t)(a % d));
-    ax = sub16(ax, rd16(G_SCROLL_X));
-    set_flag(R_CF, ax & 1);                                  /* SAR AX, 1 */
-    ax = (uint16_t)((int16_t)ax >> 1);
-    set_flag(R_OF, false);
-    flags_szp16(ax);
-    ax = add16(ax, rd16(esi + 0x20));
-    wr16(esi + 2, ax);
-    edi = rd32(esi + 0x18);
-    WR_REG(R_EDI, 4, edi);
-    a = (int16_t)rd16(edi); d = (int16_t)rd16(esi + 0x1e);
-    ax = (uint16_t)(a / d);
-    WR_REG(R_EDX, 2, (uint16_t)(a % d));
-    ax = add16(ax, rd16(esi + 0x22));
-    wr16(esi + 4, ax);
-    WR_REG(R_EAX, 2, ax);
-    x86_ret();
-}
 
 /* 44688f: EAX is a row offset and ECX the length; copy a run from the source (row * pitch + EAX) to the frame buffer. */
 HAND_FN(44688f)

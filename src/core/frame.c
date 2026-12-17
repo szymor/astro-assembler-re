@@ -15,6 +15,7 @@
  * hashes.
  */
 #include "core.h"
+#include "hud.h"
 #include "pickups.h"
 
 #define G_FRAME_COUNT  0x46ffa0u   /* dword: frames since the level started */
@@ -120,10 +121,8 @@ static void score_lives(unsigned player)
  * 0x46ff44/46): the four sets the loop uses. */
 typedef struct { uint16_t w40; uint32_t d5c, d60, d64, d70, d74, d78, d7c, d80, d84, d88, d8c, d90; uint16_t w44, w46; } text_style;
 
-static void text(uint32_t esi, uint32_t edi, const text_style *t, uint32_t ret)
+static void text(uint32_t esi, uint32_t edi, const text_style *t)
 {
-    WR_REG(R_ESI, 4, esi);
-    WR_REG(R_EDI, 4, edi);
     wr16(0x46ff40u, t->w40);
     wr16(0x46ff42u, 0x1c);
     wr32(0x46ff5cu, t->d5c);
@@ -142,7 +141,9 @@ static void text(uint32_t esi, uint32_t edi, const text_style *t, uint32_t ret)
     wr32(0x46ff90u, t->d90);
     wr16(0x46ff44u, t->w44);
     wr16(0x46ff46u, t->w46);
-    core_call(f_4161ab, ret);
+    text_show(esi, edi);
+    for (unsigned r = R_EAX; r <= R_EDI; r += 4)          /* (nothing reads what the original left) */
+        if (r != R_ESP) DIFF_POISON(r, 4);
 }
 
 #define SMALL(w40, d90) {w40, 0, 0xe71, 0x10000, 0x4b397c, 0, 0x4b20fc, 0x4b37ac, 0x11999a, 0xb0, 0x7b, 0x4b21e6, d90, 0xe, 0xc}
@@ -158,15 +159,15 @@ typedef struct {
     uint32_t out, lost, lives, ship, part1, part2, parts, done, kept;   /* fields */
     uint32_t other_bit;                                                  /* the other player's bit in G_PLAYER_SET */
     uint32_t out_text, one_pt, one_list, two_pt, two_list;               /* the texts and their digit lists */
-    uint32_t out_ret, lives_ret, respawn_ret;
+    uint32_t respawn_ret;
     rt_func respawn;
 } player_copy;
 
 static const player_copy k_players[2] = {
     {0x4700a6, 0x4700a4, 0x47004f, 0x47004e, 0x470088, 0x470089, 0x47008c, 0x470090, 0x4c1d9c, 2,
-     0x4b3208, 0x4b2968, 0x4b29c4, 0x4b2d68, 0x4b2dc4, 0x40b0e6, 0x40b2bc, 0x40b2ce, f_409e91},
+     0x4b3208, 0x4b2968, 0x4b29c4, 0x4b2d68, 0x4b2dc4, 0x40b2ce, f_409e91},
     {0x4701fe, 0x4701fc, 0x4701a7, 0x4701a6, 0x4701e0, 0x4701e1, 0x4701e4, 0x4701e8, 0x4c1da0, 1,
-     0x4b3223, 0x4b2996, 0x4b29c4, 0x4b2d95, 0x4b2dc4, 0x40b3b8, 0x40b58e, 0x40b5a0, f_409f04},
+     0x4b3223, 0x4b2996, 0x4b29c4, 0x4b2d95, 0x4b2dc4, 0x40b5a0, f_409f04},
 };
 
 /* The two digits of n (0..255) as characters, AH and then AH of the second
@@ -191,7 +192,7 @@ static void player_step(unsigned p)
         cmp16(rd16(c->out), 0x190);
         if (flag(R_ZF)) {
             cmp16(rd16(G_GAME_OVER), 0);
-            if (flag(R_ZF)) text(c->out_text, 0x4b323e, &k_out[p], c->out_ret);
+            if (flag(R_ZF)) text(c->out_text, 0x4b323e, &k_out[p]);
         }
         wr16(c->out, dec16(rd16(c->out)));
     }
@@ -231,7 +232,7 @@ static void player_step(unsigned p)
         edi = rd32(edi + ebx * 4);
         WR_REG(R_EBX, 4, (ebx & 0xffff0000u) | 0x300a);
         digits(esi + (two ? 0x12 : 5), ax);
-        text(esi, edi, &k_lives[p], c->lives_ret);
+        text(esi, edi, &k_lives[p]);
     }
     wr16(c->lost, dec16(rd16(c->lost)));
     if (flag(R_ZF)) {
@@ -247,8 +248,8 @@ static bool level_step(void)
     if (!flag(R_ZF)) {
         cmp16(rd16(G_GAME_OVER), 0x190);
         if (flag(R_ZF)) {
-            text(0x4b31d6, 0x4b31e4, &k_game_over[0], 0x40b67cu);
-            text(0x4b31d6, 0x4b31f6, &k_game_over[1], 0x40b73bu);
+            text(0x4b31d6, 0x4b31e4, &k_game_over[0]);
+            text(0x4b31d6, 0x4b31f6, &k_game_over[1]);
         }
         cmp16(rd16(G_GAME_OVER), 0xc8);
         if (flag(R_ZF)) {
@@ -275,9 +276,7 @@ static bool level_step(void)
     }
     cmp16(rd16(G_LEVEL_END), 0x15e);
     if (flag(R_ZF)) {
-        WR_REG(R_EAX, 4, 0);
-        WR_REG(R_EBX, 4, 0xc8);
-        core_call(f_44703d, 0x40b796u);
+        music_fade(0, 0xc8);
         WR_REG(R_EBX, 4, 0x4baa92u);
         WR_REG(R_ECX, 4, 0);
         core_call(f_4137f4, 0x40b7a5u);

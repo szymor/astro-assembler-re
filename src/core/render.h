@@ -34,3 +34,7 @@ void texture_centred(uint32_t angle);
 /* Render_TextureAffine (0x442ecc): the same with its half size and offsets set
  * up by the caller too. */
 void texture_affine(uint32_t angle);
+
+/* Render_SpanShape (0x44413a): the shape whose arguments are at 0x4b3b80.. and
+ * 0x46ff6c (shape.c). */
+void span_shape(void);

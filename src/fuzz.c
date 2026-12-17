@@ -233,16 +233,6 @@ static void in_slot50(void) { free_slot(0x4abba8, 0, 50, 0x52271c, 0x5e, 4); }
 static void in_slot25(void) { free_slot(0x4ab678, 0x4ab67a, 25, 0x523ef4, 0x2c, 2); }
 static void in_slot10(void) { free_slot(0x4acb64, 0x4acb66, 10, 0x525c90, 0x1a0, 2); }
 static void in_slot50b(void) { free_slot(0x4acccc, 0, 0x32, 0x526cd0, 0x28, 2); }
-static void in_slot100b(void) { free_slot(0x4b37a8, 0, 0x64, 0x519d88, 0x30, 2); }
-static void in_slot200b(void) { free_slot(0x4b3b7c, 0, 0xc8, 0x51b048, 0x14, 2); }
-/* 415e97: 10 entries of 48 bytes, the count = the used ones; EDI is looked
- * for in their dword at +0xe. */
-static void in_find_entry(void)
-{
-    const unsigned live = slots(0x519a60, 0x30, 10, 2, chance(20) ? 100 : 50, false, NULL);
-    wr16(0x4ba740, (uint16_t)live);
-    if (chance(50)) WR_REG(R_EDI, 4, rd32(0x519a60 + 0x30 * below(10) + 0xe));
-}
 static void in_phase_entry(void)
 {
     slots(0x51fbac, 0x18, 1 + below(12), 2, 60, true, NULL);
@@ -380,43 +370,6 @@ static void in_blend_polygon(void)
     polygon_common();
     disc_table();
     wr32(0x46ff78, below(0x100) << 8 | (rnd() & 0xff));
-}
-/* The span shapes (shape.c): a synthetic shape in scratch memory (row
- * entries, some empty, with spans that may be reversed or reach past the
- * edges), its offset from the arena, a scale from a quarter to four times,
- * positions around and across the screen; the colour table in scratch too. */
-static void in_span_shape(void)
-{
-    const uint32_t arena = rd32(G_ARENA_BASE), shape = SCRATCH, rows = 1 + below(40);
-    wr32(0x4b3b80, shape - arena);
-    for (uint32_t i = 0; i < rows + 4; i++) {       /* entries -1 .. rows + 2: the first screen row */
-        const uint32_t n = chance(15) ? 0 : 1 + below(3), spans = SCRATCH + 0x1000 + 0x40 * i;   /* takes */
-        wr32(shape + 8 * i, n);                       /* the source row half a row up */
-        wr32(shape + 4 + 8 * i, spans);
-        for (uint32_t k = 0; k < n; k++) {
-            const int32_t l = (int32_t)below(60) - 10, r = l + (int32_t)below(50) - 5;
-            wr32(spans + 8 * k, (uint32_t)r);
-            wr32(spans + 8 * k + 4, (uint32_t)l);
-        }
-    }
-    const uint32_t scale = 0x4000 + below(0x3c000);
-    wr32(0x4b3b84, scale);
-    wr32(0x4b3b88, below(20) - 10);
-    wr32(0x4b3b8c, below(20) - 10);
-    wr32(0x4b3b90, 1 + below(50));
-    wr32(0x4b3b94, rows);
-    wr32(0x4b3b98, (below(440) - 80) << 16 | (rnd() & 0xffff));
-    /* Not so far above the screen that no row is left after the ones above
-     * it: the row count would wrap (as in the original) and run for ever. */
-    const int32_t h = (int32_t)(rows * scale), y_off = (int32_t)(((int64_t)(int32_t)rd32(0x4b3b8c) * (int32_t)scale) >> 16);
-    int32_t y;
-    do y = (int32_t)((below(300) - 60) << 16 | (rnd() & 0xffff));
-    while (((y + y_off) >> 16) < 0 && ((y + y_off) >> 16) + ((h + 0x8000) >> 16) <= 0);
-    wr32(0x4b3b9c, (uint32_t)y);
-    wr32(0x46ff6c, SCRATCH2 + (below(0x100) << 8));
-    rand_bytes(SCRATCH2, 0x10100);
-    wr32(0x444289, chance(50) ? 0 : below(0x100));
-    wr32(0x444384, rd32(0x444289));
 }
 static void in_offset_vectors(void)
 {
@@ -589,10 +542,18 @@ static void in_enemy9(void)
  * key states through one of the four keyboard schemes, at and past the
  * playfield's edges, under the autopilot (all three modes, near its point),
  * with swapped controls, the ship window, the view push on or off. */
+static void targets_world(void);
+static void part_shown(void);
+static void dirty_free(uint32_t first, uint32_t stride, uint32_t n);
 static void in_player_move(void)
 {
     static const int16_t xs[] = {-0x12, -0x10, -0xf, 0, 0x100, 0x24f, 0x250, 0x252};
     static const int16_t ys[] = {-0xe, -0xc, -0xb, 0, 0xa0, 0x15f, 0x160, 0x162};
+    targets_world();
+    part_shown();
+    dirty_free(0x521a9c, 0x20, 100);
+    dirty_free(0x52271c, 0x5e, 50);
+    wr16(0x46ffa6, (uint16_t)rnd());
     wr32(G_PLAYER_MASK, 1 + below(3));
     for (uint32_t i = 0; i < 256; i++) wr8(G_KEY_HISTORY + i, (uint8_t)below(4));
     for (unsigned p = 0; p < 2; p++) {
@@ -607,7 +568,7 @@ static void in_player_move(void)
         wr16(player_field(p, 0x4700f0), (uint16_t)(1 + below(4)));
         wr16(player_field(p, 0x4700c4), chance(80) ? 0 : chance(50) ? 0xffff : edge16());
         wr16(player_field(p, 0x4700c6), (uint16_t)(1 + below(3)));
-        wr8(player_field(p, 0x470089), (uint8_t)below(2));
+        wr8(player_field(p, 0x470089), (uint8_t)(chance(60) ? 1 : 2 * below(2)));
         wr16(player_field(p, 0x470094), (uint16_t)(0x50 * below(10)));
         wr16(player_field(p, 0x470096), chance(70) ? rd16(player_field(p, 0x470094)) : (uint16_t)(0x50 * below(10)));
         wr16(player_field(p, 0x470168), (uint16_t)(1 + below(4)));
@@ -619,6 +580,12 @@ static void in_player_move(void)
         wr16(player_field(p, 0x47009a), (uint16_t)(2 * below(20)));
         wr16(player_field(p, 0x47009c), (uint16_t)below(42));
         wr16(player_field(p, 0x4700a8), 1);           /* its contact checks wait a frame */
+        /* the ship window: parts (often complete), energy at the limits */
+        wr8(player_field(p, 0x470088), (uint8_t)(chance(50) ? 0 : 1 + below(0x3c)));
+        wr32(player_field(p, 0x47008c), chance(60) ? rnd() | rnd() | rnd() : rnd());
+        wr8(player_field(p, P1_SHIP_TYPE), (uint8_t)(chance(50) ? 0 : 1 + below(9)));
+        wr8(player_field(p, P1_ENERGY), (uint8_t)(chance(60) ? 8 * (1 + below(3)) - below(2) : below(0x21)));
+        wr16(0x4b063c + 2 * p, (uint16_t)below(0x91));
     }
     wr16(0x4b3ba0, (uint16_t)(chance(50) ? 4 : 0));
     wr16(G_SCROLL_X, (uint16_t)(below(0xa4) - 2));
@@ -1821,6 +1788,25 @@ static void in_project(void)
 /* ---- the run ---------------------------------------------------------------- */
 /* ---- the level script (script.c, waves.c) ------------------------------------ */
 
+/* What the last user left in a table's free records (their first word is 0). */
+static void dirty_free(uint32_t first, uint32_t stride, uint32_t n)
+{
+    for (uint32_t e = first; e < first + stride * n; e += stride)
+        if (!rd16(e)) rand_bytes(e + 4, stride - 4);
+}
+/* Two lines with letters of every kind, blanks and some without a picture. */
+static uint32_t text_lines(void)
+{
+    const uint32_t text = SCRATCH2 + 0x30000;
+    uint32_t at = text;
+    for (unsigned line = 0; line < 2; line++) {
+        wr16(at, (uint16_t)below(320)); wr16(at + 2, (uint16_t)below(200));
+        at += 4;
+        for (uint32_t n = below(8); n; n--) wr8(at++, (uint8_t)(chance(20) ? 0x20 + 0x3b * below(2) : 0x21 + below(0x3a)));
+        wr8(at++, line ? 'q' : 'f');
+    }
+    return text;
+}
 static uint32_t emit;                                /* where the script under construction goes on */
 static void put16(uint32_t v) { wr16(emit, (uint16_t)v); emit += 2; }
 static void put32(uint32_t v) { wr32(emit, v); emit += 4; }
@@ -2007,6 +1993,22 @@ static void put_command(void)
         for (uint32_t i = 0; i < 0x48; i += 2) put16(rd16(0x4c1eb2 + i));
         if (chance(50)) wr16(emit - 0x48 + 0x22, 0);
         if (chance(50)) wr16(emit - 0x48 + 0x20, 0);
+        if (chance(50)) wr32(emit - 0x48 + 0x44, 4 * below(4));                          /* its flash, */
+        wr32(emit - 0x48 + 4, SCRATCH2 + 0x30100);
+        for (uint32_t i = 0; i < 64; i++) wr16(SCRATCH2 + 0x30100 + 2 * i, (uint16_t)below(40));
+        if (chance(60)) {                                                                /* letters that stay */
+            wr16(emit - 0x48 + 0x20, (uint16_t)(0x100 + below(0x100)));
+            wr32(emit - 0x48 + 0x24, chance(50) ? 0 : rnd());
+            wr32(emit - 0x48 + 0x28, chance(50) ? 0x4b20fc : 0x4b225c);
+            wr16(emit - 0x48 + 0x3c, (uint16_t)(1 + below(0x20)));
+            wr16(emit - 0x48 + 0x3e, (uint16_t)(1 + below(0x20)));
+        }
+        dirty_free(0x51b048, 0x14, 200);
+        dirty_free(0x519d88, 0x30, 100);
+        dirty_free(0x521a9c, 0x20, 100);
+        if (chance(50)) wr32(emit - 0x48, text_lines());                                 /* other lines */
+        if (chance(30)) wr16(0x4b37a8, (uint16_t)(0x64 - below(3)));                     /* and no room */
+        if (chance(30)) wr16(0x4b3b7c, (uint16_t)(0xc8 - below(3)));
         break;
     case 11:
         put16(0xfb00);
@@ -2718,6 +2720,227 @@ static void in_capsules(void)
     wr16(0x4b062c, (uint16_t)below(0x20)); wr16(0x4b062e, (uint16_t)below(0x10)); wr16(0x4b0630, (uint16_t)(1 + below(0x30)));
     wr16(0x4b0636, (uint16_t)(chance(40) ? 0 : 1 + below(0x4f)));
 }
+/* ---- the status display, the texts, the ship windows (hud.c, text.c, shipwindow.c) ------- */
+
+/* The part collected last: its picture (mask pairs) in scratch memory, its
+ * place; noise for the ship lists and the ships' pictures. */
+static void part_shown(void)
+{
+    const uint32_t arena = rd32(G_ARENA_BASE);
+    static bool noise;
+    if (!noise) rand_bytes(arena + 0xfa00, 0x34000 - 0xfa00);
+    noise = true;
+    wr32(0x4b0624, below(27));
+    wr16(0x4b0630, (uint16_t)(1 + below(0x10)));
+    wr32(0x4b0632, SCRATCH + 0x3800);
+    wr32(0x4b0638, 0x140 * below(0x10) + 4 * below(6));
+    rand_bytes(SCRATCH + 0x3800, 0x200);
+}
+/* Shape k of the letters' shapes: rows of spans, as in_span_shape's. */
+#define LETTER_SHAPES (SCRATCH + 0x4000)
+static uint32_t letter_shape(uint32_t k, uint32_t rows)
+{
+    const uint32_t shape = LETTER_SHAPES + 0x1000 * k;
+    for (uint32_t i = 0; i < rows + 4; i++) {
+        const uint32_t n = chance(15) ? 0 : 1 + below(3), spans = shape + 0x400 + 0x20 * i;
+        wr32(shape + 8 * i, n);
+        wr32(shape + 4 + 8 * i, spans);
+        for (uint32_t j = 0; j < n; j++) {
+            const int32_t l = (int32_t)below(60) - 10;
+            wr32(spans + 8 * j, (uint32_t)(l + (int32_t)below(50) - 5));
+            wr32(spans + 8 * j + 4, (uint32_t)l);
+        }
+    }
+    return shape - rd32(G_ARENA_BASE);
+}
+/* A place up or down for the letter at e: not so far above the screen that no
+ * row is left after the ones above it: the row count would wrap (as in the
+ * original) and run for ever. */
+static uint32_t letter_y(uint32_t e, uint32_t rows)
+{
+    const int32_t scale = (int32_t)rd32(e + 6), h = (int32_t)rows * scale;
+    const int32_t off = (int32_t)(((int64_t)(int32_t)rd32(e + 0xe) * scale) >> 16);
+    int32_t y;
+    do y = (int32_t)((below(300) - 60) << 16 | (rnd() & 0xffff));
+    while (((y + off) >> 16) < 0 && ((y + off) >> 16) + ((h + 0x8000) >> 16) <= 0);
+    return (uint32_t)y;
+}
+/* Letters flying and standing, in tables with gaps; delays and times about to
+ * run out. */
+static void letters(void)
+{
+    uint16_t flying = 0, standing = 0;
+    rand_bytes(SCRATCH2, 0x10100);
+    wr32(0x444289, SCRATCH2 - 0x8000); wr32(0x444384, SCRATCH2 - 0x8000);
+    for (uint32_t i = 1; i <= 100; i++) {
+        const uint32_t e = 0x519d58 + 0x30 * i;
+        const bool live = i < 10 && chance(40);
+        wr16(e, (uint16_t)(live ? 1 + below(chance(50) ? 3 : 0x1c) : 0));
+        if (!live) continue;
+        flying++;
+        const uint32_t rows = 4 + below(30), scale = 0x8000 + below(0x28000);
+        wr32(e + 2, letter_shape(i, rows));
+        wr32(e + 6, scale);
+        wr32(e + 0xa, below(20) - 10);
+        wr32(e + 0xe, below(20) - 10);
+        wr32(e + 0x12, 1 + below(50));
+        wr32(e + 0x16, rows);
+        wr32(e + 0x1a, (below(400) - 40) << 16 | (rnd() & 0xffff));
+        if (chance(30)) wr32(e + 6, (scale & ~0xfffu) | 0x7ff);      /* just short of rounding up */
+        wr32(e + 0x1e, letter_y(e, rows));
+        wr32(e + 0x22, below(0x2000) - 0x1000);
+        wr32(e + 0x26, 0xc00 + below(0x800));
+        if ((rd32(e + 6) & 0xfff) == 0x7ff) { wr32(e + 0x22, 0); wr32(e + 0x26, 0x1001); }
+        wr32(e + 0x2a, 0x4b397c + 4 * (chance(40) ? 27 : below(28)));
+        wr16(e + 0x2e, (uint16_t)(chance(60) ? 0 : 1 + below(3)));
+    }
+    for (uint32_t i = 1; i <= 200; i++) {
+        const uint32_t e = 0x51b034 + 0x14 * i;
+        const bool live = i < 16 && chance(50);
+        wr16(e, (uint16_t)(live ? 1 + below(chance(50) ? 3 : 0xd2) : 0));
+        if (!live) continue;
+        standing++;
+        pixel_at(0x4c43a + 8 * i, (uint8_t)(0x80 + i));
+        wr32(e + 2, 0x4c43a + 8 * i);
+        wr16(e + 6, (uint16_t)(below(340) - 10));
+        wr16(e + 8, (uint16_t)(below(210) - 5));
+        wr16(e + 0xa, (uint16_t)(1 + below(0x18)));
+        wr16(e + 0xc, (uint16_t)(1 + below(0x10)));
+        wr16(e + 0xe, (uint16_t)(chance(50) ? 0 : 1 + below(3)));
+        wr32(e + 0x10, chance(30) ? 0 : 0x4bb3f2 + below(16));
+    }
+    wr16(0x4b37a8, flying);
+    wr16(0x4b3b7c, standing);
+}
+/* The window's state: turning in, about to stand or standing, the list at
+ * rest or scrolling, at a ship complete and affordable or not quite, or the
+ * part's countdown at its turning points. */
+static void ship_windows(void)
+{
+    static const uint16_t times[] = {0, 1, 2, 0x4a, 0x4b, 0x4c, 0x4d, 0x58, 0x59, 0x60, 0x61, 0x8f, 0x90};
+    part_shown();
+    for (unsigned p = 0; p < 2; p++) {
+        wr8(player_field(p, 0x470088), (uint8_t)(chance(50) ? 0x3c : chance(50) ? 0x3a + below(2) : 1 + below(0x3b)));
+        wr8(player_field(p, 0x470089), (uint8_t)(chance(15) ? 0 : 1 + below(2)));
+        wr16(player_field(p, 0x470094), (uint16_t)(0x50 * below(10)));
+        wr16(player_field(p, 0x470096), chance(70) ? rd16(player_field(p, 0x470094)) : (uint16_t)(0x50 * below(10)));
+        wr16(player_field(p, 0x470098), (uint16_t)(chance(50) ? 0x10 : -0x10));
+        wr32(player_field(p, 0x47008c), chance(60) ? rnd() | rnd() | rnd() : rnd());
+        wr16(0x4b063c + 2 * p, chance(70) ? times[below(13)] : (uint16_t)below(0x90));
+        for (unsigned i = 0; i < 3; i++) {
+            wr16(0x4ba1e8 + 0xc * p + 4 * i, (uint16_t)(4 * below(0x2d0)));
+            wr16(0x4ba1ea + 0xc * p + 4 * i, (uint16_t)(4 * below(0x11) - 0x20));
+        }
+    }
+}
+/* Hud_Draw: one or two players, scores of any length, lives and cells
+ * blinking or not, energy to 32 cells, the windows and the texts. A one-pixel
+ * sprite stands for each picture. */
+static void in_hud(void)
+{
+    const uint32_t arena = rd32(G_ARENA_BASE);
+    static bool noise;
+    boss_world();
+    if (!noise) { rand_bytes(arena + 0x51618d, 0x4000); rand_bytes(arena + 0x1d325b, 0x200); }
+    noise = true;
+    for (uint32_t i = 0; i < 64000; i += 4) wr32(rd32(0x55c7f4) + i, rnd());
+    for (uint32_t i = 0; i < 4; i++) wr32(0x46ffd4 + 4 * i, arena + 0x51618d + 0x1000 * i);
+    for (uint32_t i = 0; i < 10; i++) pixel_at(rd32(0x4b20fc + 4 * (i + 0xf)), (uint8_t)(1 + i));
+    for (uint32_t i = 0; i < 10; i++) pixel_at(rd32(0x4b1fe0 + 4 * i), (uint8_t)(0x20 + i));
+    for (uint32_t i = 0; i < 4; i++) pixel_at((i & 2 ? 0x5220a : 0x52140) + (i & 1 ? 0x65 : 0), (uint8_t)(0x30 + i));
+    wr32(0x46f440, 1 + below(2));
+    wr32(0x46ffe4, below(4));
+    wr32(G_GAME_TIME, rnd() & 0xffff);
+    letters();
+    ship_windows();
+    for (unsigned p = 0; p < 2; p++) {
+        uint32_t limit = 10;
+        for (uint32_t i = below(8); i; i--) limit *= 10;
+        wr32(player_field(p, P1_SCORE), chance(10) ? 0 : below(limit));
+        wr8(player_field(p, P1_LIVES), (uint8_t)(chance(50) ? below(8) : 4 + below(3)));
+        wr8(player_field(p, P1_ENERGY_MAX), (uint8_t)(0x18 + below(9)));
+        wr8(player_field(p, 0x47004d), (uint8_t)(chance(40) ? below(0x19) : below(0x21)));
+        for (uint32_t i = 0; i < 8; i++) wr16(0x519d0a + 0x20 * p + 4 * i, (uint16_t)below(2));
+        for (uint32_t i = 0; i < 5; i++) {
+            wr16(0x519d48 + 0x20 * p + 6 * i, (uint16_t)(chance(40) ? 0 : 1 + below(0x48)));
+            wr32(0x519d4a + 0x20 * p + 6 * i, chance(50) ? 0x65 : 0);
+        }
+        for (uint32_t i = 0; i < 3; i++) {
+            const uint32_t e = 0x519a38 + 0x14 * p + 6 * i;
+            wr16(e, (uint16_t)(chance(20) ? 0 : 1 + below(0x48)));
+            wr8(e + 2, (uint8_t)(1 + below(8)));
+            wr16(e + 4, (uint16_t)(0xc0 * below(2)));
+        }
+        wr16(0x519a38 + 0x14 * p + 18, 1);            /* (not a fourth) */
+        wr8(0x519a38 + 0x14 * p + 20, 1);
+    }
+}
+/* Bonus_Draw: up to 12 bonuses, some about to go, the last one sometimes. */
+static void in_bonuses(void)
+{
+    uint16_t n = 0;
+    for (uint32_t i = 0; i < 18; i++) pixel_at(rd32(0x4b2074 + 4 * i), (uint8_t)(1 + i));
+    const unsigned pct = chance(40) ? 8 : 50;
+    for (uint32_t i = 1; i <= 12; i++) {
+        const uint32_t e = 0x51f436 + 0xa * i;
+        const bool live = chance(pct);
+        wr16(e, (uint16_t)(live ? 1 + below(chance(40) ? 2 : 0x78) : 0));
+        wr16(e + 2, (uint16_t)(8 * below(9)));
+        wr16(e + 4, (uint16_t)(4 * below(2)));
+        wr16(e + 6, (uint16_t)(below(340) - 10));
+        wr16(e + 8, (uint16_t)(below(210) - 5));
+        n = (uint16_t)(n + live);
+    }
+    wr16(0x4b203c, n);
+}
+/* Capsule_Markers: capsules around the players, markers of every age on some
+ * of them, the table sometimes nearly full. */
+static void in_markers(void)
+{
+    const uint32_t arena = rd32(G_ARENA_BASE);
+    boss_world();
+    for (uint32_t i = 0; i < 4; i++) wr32(0x46ffd4 + 4 * i, SCRATCH2);
+    rand_bytes(SCRATCH2, 0x10100);
+    pixel_at(0x393af, 1); pixel_at(0x39469, 2);
+    wr32(0x46ffe4, below(4));
+    wr32(G_GAME_TIME, rnd() & 0xffff);
+    wr16(G_SCROLL_X, (uint16_t)below(0xa0));
+    uint16_t closed = 0, markers = 0;
+    for (uint32_t i = 1; i <= 16; i++) {
+        const uint32_t e = 0x51f3b8 + 8 * i, p = below(2);
+        wr16(e, (uint16_t)(chance(60) ? 1 : chance(50) ? 0 : 0x10));
+        wr16(e + 2, (uint16_t)(rd16(player_field(p, P1_X)) + rd16(G_SCROLL_X) + 4 + below(0x40) - 0x20));
+        const uint32_t y = chance(60) ? rd16(player_field(p, P1_Y)) + 0x3du - below(chance(50) ? 4 : 0x80) : below(0x1a0);
+        wr16(e + 4, (uint16_t)(chance(10) ? 0x8000 + below(0x8000) : (y & 0x7ff) > 0x440 ? 0 : (y & 0x7ff) * 0x1e + below(0x1e)));
+        closed += rd16(e) == 1;
+    }
+    wr16(0x471006, closed);
+    const unsigned pct = chance(20) ? 100 : 40;
+    for (uint32_t i = 1; i <= 10; i++) {
+        static const uint8_t ages[] = {0, 3, 4, 5, 6, 0x10, 0x18, 0x19, 0x1a, 0x1c, 0x1d, 0x1e, 0x40};
+        const uint32_t e = 0x519a30 + 0x30 * i, c = 0x51f3b8 + 8 * i;
+        const bool live = chance(pct);
+        wr16(e, live);
+        markers = (uint16_t)(markers + live);
+        wr16(e + 2, (uint16_t)rnd()); wr16(e + 4, (uint16_t)rnd());
+        wr32(e + 6, ages[below(13)]);
+        wr32(e + 0xa, 0x1900000 + 0x3e6666 * below(20));
+        wr32(e + 0xe, c);
+        wr16(e + 0x12, 1);
+        wr32(e + 0x14, c + 2); wr32(e + 0x18, c + 4);
+        wr16(e + 0x1c, 1); wr16(e + 0x1e, 0x3c);
+        wr16(e + 0x20, 0xd); wr16(e + 0x22, 0xfff4);
+        for (unsigned a = 0; a < 3; a++) {
+            wr16(e + 0x24 + 4 * a, (uint16_t)(4 * below(0x2d0)));
+            wr16(e + 0x26 + 4 * a, (uint16_t)(4 * below(0x11) - 0x20));
+        }
+    }
+    wr16(0x4ba740, markers);
+    dirty_free(0x519a60, 0x30, 10);
+    wr16(0x519a00, 0); wr16(0x519a30, 0);             /* (nothing is there) */
+    wr32(0x4b461c, 0); wr32(0x4b7544, rnd()); wr32(0x4b7d14, rnd());
+    (void)arena;
+}
 /* The boss of level 3 (boss3.c). */
 static void boss3_parts(void)
 {
@@ -2912,9 +3135,6 @@ static const target k_targets[] = {
     {"Core_FindFreeSlot25", f_41c9b2, in_slot25, 50},
     {"Core_FindFreeSlot10", f_41cdb2, in_slot10, 50},
     {"Core_FindFreeSlot50b", f_41cf17, in_slot50b, 50},
-    {"Core_FindFreeSlot100b", f_415fe8, in_slot100b, 50},
-    {"Core_FindFreeSlot200b", f_416283, in_slot200b, 50},
-    {"Core_FindEntryOrFree", f_415e97, in_find_entry, 100},
     {"Core_AddPhaseEntry", f_41b944, in_phase_entry, 50},
     {"Core_FillRandomPairs", f_41cd6f, in_random_fill, 50},
     {"Core_FillRandomFlags", f_41cae3, in_random_fill, 50},
@@ -2927,7 +3147,6 @@ static const target k_targets[] = {
     {"Math_AngleToTable", f_442f91, in_angle, 50},
     {"Render_FillPolygon", f_44392c, in_fill_polygon, 25},
     {"Render_BlendPolygon", f_443d40, in_blend_polygon, 25},
-    {"Render_SpanShape", f_44413a, in_span_shape, 25},
     {"Core_OffsetVectors", f_4435fc, in_offset_vectors, 50},
     {"Enemy1_Step", f_424512, in_enemy1, 25},
     {"Enemy8_Step", f_4259eb, in_enemy8, 25},
@@ -2942,6 +3161,9 @@ static const target k_targets[] = {
     {"Boss3_Step", f_42bee4, in_boss3, 150},
     {"Boss3_Wreck", f_42bf36, in_boss3_wreck, 50},
     {"Capsules_Step", f_4234a8, in_capsules, 200},
+    {"Hud_Draw", f_414fe7, in_hud, 100},
+    {"Bonus_Draw", f_415ed2, in_bonuses, 100},
+    {"Capsule_Markers", f_415b76, in_markers, 100},
     {"FinalBoss_Step", f_43060a, in_final_boss, 100},
     {"Player_Move", f_4162a4, in_player_move, 50},
     {"Player_ShipState", f_414884, in_ship_state, 50},

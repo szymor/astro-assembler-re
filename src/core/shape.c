@@ -1,9 +1,8 @@
 /*
  * The scaled span shapes (stage C, docs/plan.md), in plain C: Render_SpanShape
- * (0x44413a, HAND_STATE), a shape made of horizontal spans, scaled and
- * blended with the screen through a colour table, for the effects that
- * 0x415f5b steps and draws. Its arguments are the eight dwords at 0x4b3b80
- * and the table at 0x46ff6c; it writes no registers.
+ * (0x44413a), a shape made of horizontal spans, scaled and blended with the
+ * screen through a colour table, for the letters that fly in (text.c). Its
+ * arguments are the eight dwords at 0x4b3b80 and the table at 0x46ff6c.
  *
  * The shape (at the arena offset 0x4b3b80, + 8) has one entry per source row:
  * a span count and the address of its spans, two dwords each (right, left).
@@ -16,6 +15,7 @@
  * as does the scale it patches into four instructions of its own code.
  */
 #include "core.h"
+#include "render.h"
 
 #define G_FRAME_BUFFER 0x55c7f4u
 #define G_SHAPE        0x4b3b80u   /* dword: the shape's offset in the arena */
@@ -59,7 +59,7 @@ static uint32_t row_entry(uint32_t v, uint32_t *spans)
     return count;
 }
 
-static void span_shape(void)
+void span_shape(void)
 {
     const uint32_t scale = rd32(G_SCALE);
     uint32_t x = (uint32_t)(((int64_t)(int32_t)rd32(G_ORIGIN_X) * (int32_t)scale) >> 16);   /* SHRD 16 */
@@ -143,11 +143,4 @@ static void span_shape(void)
         wr32(G_LINE, rd32(G_LINE) + SCREEN_W);
         wr32(G_ROWS_LEFT, rd32(G_ROWS_LEFT) - 1);
     } while (rd32(G_ROWS_LEFT));
-}
-
-/* Render_SpanShape (0x44413a). */
-HAND_FN(44413a)
-{
-    span_shape();
-    x86_ret();
 }

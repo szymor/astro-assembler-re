@@ -94,10 +94,10 @@ Three stages; the first two are done, the third is the way to plain C.
 
 ### Stage C tasks
 
-Where it stands (2026-12-17, default build): 237 functions hand-written (112
-game-state entries, 123 register-exact, 2 unchecked), 667 unreachable or
-superseded ones stubbed (`re/unreachable.tsv`), 211 generated functions still
-linked (~0.37 MB of compiled code).
+Where it stands (2026-12-17, default build): 231 functions hand-written (114
+game-state entries, 115 register-exact, 2 unchecked), 697 unreachable or
+superseded ones stubbed (`re/unreachable.tsv`), 187 generated functions still
+linked (~0.31 MB of compiled code).
 
 Order from here:
 
@@ -351,8 +351,8 @@ Order from here:
           `0x435cd4` is plain C in `collide.c`
   - [x] Level script interpreter (`Script_Run`, `0x41f109`, 2 577
         instructions; `src/core/script.c`): the commands and the stops
-        (docs/formats.md, "Level scripts"). The text routine `0x4161ab` and
-        the CD fade `0x44703d` stay generated: other callers need them
+        (docs/formats.md, "Level scripts"). With it the text routine (`text_show`,
+        `text.c`) and the CD fade (`music_fade`, `sound.c`)
   - [ ] Bosses: what they do every frame (their hits and set-ups are above)
     - [x] Levels 4 and 5 (`src/core/boss45.c`): the chain and the five-part
           model on their recorded courses, drawn before or after the others
@@ -370,9 +370,29 @@ Order from here:
           wreck; what it shares with level 2's is `limbs.c`
   - [x] Capsules, ship parts, items and other pickups (`pickups.c`,
         `Capsules_Step` `0x4234a8`; the handlers are called by the contacts)
-  - [ ] HUD, score, lives, hall of fame
+  - [x] HUD, score, lives (`hud.c`, `Hud_Draw` `0x414fe7`), with the texts
+        during play (`text.c`), the ship windows and choosing a ship
+        (`shipwindow.c`), the bonuses shown (`Bonus_Draw` `0x415ed2`) and the
+        capsules' markers (`Capsule_Markers` `0x415b76`). The hall of fame is
+        in the commands outside gameplay
+  - [ ] What else of a frame is still generated (steps called by `frame.c`):
+    - [ ] The script's objects (`0x4227ee`: `0x422817`, `0x422aa5`,
+          `0x422cb8`, `0x422fd0`), with the hazard `0x41bc3e`
+    - [ ] Explosions, effects and decorations drawn by layer (`0x41c790`,
+          `0x41c4b9`, `0x41bf08`, `0x41c9d9`, `0x41cbe0`, `0x41c7cd`,
+          `0x41c4f1`, `0x41bf44`, `0x41ca13`, `0x41cc20`, `0x41cddc`,
+          `0x41c672`, `0x41c150`, `0x41c29c`)
+    - [ ] The players' shots moved and drawn (`0x418593`, with the bomb
+          `0x4191e1`), and `0x423d46`
+    - [ ] The enemies' bullets and the hazards (`0x41b37e`)
+    - [ ] Palette fades and flashes (`0x413562`), sounds in sequence and the
+          music's volume (`0x446ec8`), the keys (`0x40b7e4`)
+    - [ ] The wrappers `0x4267b8`, `0x426785`, `0x4244a8`, `0x42677a`,
+          `0x413552`; `0x4256cc`, `0x4257a0` (enemies) and `0x433b65` (the
+          contacts' pixel test), called from plain C
   - [ ] **Milestone: all gameplay in C** (menus and set-up still generated)
-  - [ ] Commands outside gameplay: logos, title, menu and options, ending
+  - [ ] Commands outside gameplay: logos, title, menu and options, hall
+        of fame, ending
   - [ ] Start-up and per-level set-up commands
 - [ ] **Coverage**: more recordings, since a check only covers what is played,
       and the comparison ends with the generated code. Done: the special

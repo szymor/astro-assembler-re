@@ -8,6 +8,7 @@
  * appear (waves.c). The word after them is the way to the next commands.
  */
 #include "core.h"
+#include "hud.h"
 #include "script.h"
 
 #define G_SCRIPT        0x4b1f64u   /* dword: where it goes on */
@@ -116,9 +117,7 @@ static void show_text(uint32_t at)
     wr16(0x46ff46u, rd16(at + 0x3e));
     wr32(0x46ff8cu, rd32(at + 0x40));
     wr32(0x46ff90u, rd32(at + 0x44));
-    WR_REG(R_ESI, 4, rd32(at));
-    WR_REG(R_EDI, 4, rd32(at + 4));
-    core_call(f_4161ab, 0x41f52fu);
+    text_show(rd32(at), rd32(at + 4));
 }
 
 /* FB: the palette (0x4be944), the four arena tables of the level's colours
@@ -251,9 +250,7 @@ static bool command(uint16_t op, uint32_t *at)
         *at = call_routine(s);
         return true;
     case 0xf0:                                          /* a CD volume fade: percent, frames */
-        WR_REG(R_EAX, 4, rd32(s));
-        WR_REG(R_EBX, 4, rd32(s + 4));
-        core_call(f_44703d, 0x41f6bau);
+        music_fade(rd32(s), rd32(s + 4));
         *at = s + 8;
         return true;
     default:

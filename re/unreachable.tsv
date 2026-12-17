@@ -706,3 +706,33 @@
 42445b	Pickup_AllUpgradesP2	superseded by pickups.c
 4476eb	Sound_Play17	superseded by sound.c (its callers are plain C)
 44770f	Sound_Play18	superseded by sound.c (its callers are plain C)
+414abb	Ship1_Disassemble	superseded by player.c
+414d51	Ship2_Disassemble	superseded by player.c
+41599f	Core_MaskBlitRows	superseded by init.c
+415a58	Core_MaskBlit	superseded by init.c
+415ac7	Hud_Number	superseded by hud.c
+415b51	Core_MaskRows8	superseded by init.c
+415b81	Capsule_StepMarkers	superseded by hud.c
+415d03	Capsule_MarkerStays	superseded by hud.c
+415d1d	Player_LinedUp	superseded by hud.c
+415d5c	Core_BoxOutside	superseded by hud.c
+415d7f	Core_ScaledPos	superseded by hud.c
+415db2	Capsule_NewMarkers	superseded by hud.c
+415e97	Core_FindEntryOrFree	superseded by hud.c
+415f5b	Text_StepFlying	superseded by text.c
+415fe8	Core_FindFreeSlot100b	superseded by text.c
+416008	Text_Letter	superseded by text.c
+4161ab	Text_Show	superseded by text.c
+41620f	Text_StepLetters	superseded by text.c
+416283	Core_FindFreeSlot200b	superseded by text.c
+416d3b	ShipWindow1_Open	superseded by shipwindow.c
+416d6b	ShipWindow2_Open	superseded by shipwindow.c
+416d9b	Ship1_SelectOrAssemble	superseded by shipwindow.c
+41714c	Ship2_SelectOrAssemble	superseded by shipwindow.c
+44413a	Render_SpanShape	superseded by shape.c
+44703d	Music_Fade	superseded by sound.c
+44712a	Sound_Play19	superseded by sound.c (its callers are plain C)
+44714e	Sound_Play1a_P1	superseded by sound.c (its callers are plain C)
+44717c	Sound_Play1a_P2	superseded by sound.c (its callers are plain C)
+4471aa	Sound_Play1b	superseded by sound.c (its callers are plain C)
+4476c7	Sound_Play16	superseded by sound.c (its callers are plain C)

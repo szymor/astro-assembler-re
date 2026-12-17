@@ -216,27 +216,3 @@ HAND_FN(41b944)
     x86_ret();
 }
 
-/* 415b51: eight rows of three dwords at EDI are masked (AND, OR) with six dwords
- * per row from ESI; EDI moves down 0x140 bytes per row. */
-HAND_FN(415b51)
-{
-    uint32_t esi = ESI, edi = EDI, eax = 0;
-    uint16_t bx = 8;
-    do {
-        for (int i = 0; i < 3; i++) {
-            eax = rd32(esi); esi += 4;
-            wr32(edi + 4 * i, rd32(edi + 4 * i) & eax);
-            eax = rd32(esi); esi += 4;
-            wr32(edi + 4 * i, rd32(edi + 4 * i) | eax);
-            if (i == 2) { set_flag(R_CF, false); set_flag(R_OF, false); }
-        }
-        edi = add32(edi, 0x140);
-        bx = dec16(bx);
-    } while (!flag(R_ZF));
-    WR_REG(R_EAX, 4, eax);
-    WR_REG(R_EBX, 2, bx);
-    WR_REG(R_ESI, 4, esi);
-    WR_REG(R_EDI, 4, edi);
-    x86_ret();
-}
-

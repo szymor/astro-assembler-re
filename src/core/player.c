@@ -12,6 +12,7 @@
  * a 2-bit history (bit 0: held now).
  */
 #include "core.h"
+#include "hud.h"
 #include "render.h"
 
 #define G_INTRO_TIMER   0x47004au   /* word: the level's intro countdown (fire skips it to 0x12b) */
@@ -67,10 +68,7 @@ static void read_dirs(uint32_t c, uint16_t v[4])
 /* 0x416397 / 0x41679c: player p's controls and movement. */
 static void player_move(unsigned p)
 {
-    static const rt_func select_fn[2] = {f_416d9b, f_41714c}, click_fn[2] = {f_44714e, f_44717c};
-    static const uint32_t ret_reader[2] = {0x416426u, 0x41682bu}, ret_click[2][2] = {{0x4165acu, 0x4165c8u},
-                                                                                       {0x4169b1u, 0x4169cdu}};
-    static const uint32_t ret_select[2] = {0x4165e4u, 0x4169e9u};
+    static const uint32_t ret_reader[2] = {0x416426u, 0x41682bu};
     if (!(rd32(G_PLAYER_MASK) & (1u << p))) return;
     const uint32_t c = CONTROLS(p);
 
@@ -150,21 +148,18 @@ static void player_move(unsigned p)
             if (rd16(c + CTRL_RIGHT) == 1 && sel != 0x2d0) {
                 sel = (uint16_t)(sel + 0x50);
                 slot = (uint16_t)(slot + 8);
-                core_call(click_fn[p], ret_click[p][0]);
+                sound(0x44714e, 0x280 * p);                /* a click, on the player's side */
             }
             if (rd16(c + CTRL_LEFT) == 1 && sel) {
                 sel = (uint16_t)(sel - 0x50);
                 slot = (uint16_t)(slot - 8);
-                core_call(click_fn[p], ret_click[p][1]);
+                sound(0x44714e, 0x280 * p);                /* a click, on the player's side */
             }
             pw_set(p, P1_WINDOW_CUR, sel);
             pw_set(p, P1_WINDOW_SLOT, slot);
         }
     }
-    if (rd16(c + CTRL_FIRE2) == 1) {                  /* the ship window, or assembling */
-        WR_REG(R_EBP, 2, before[0]);
-        core_call(select_fn[p], ret_select[p]);
-    }
+    if (rd16(c + CTRL_FIRE2) == 1) ship_window_select(p);
 
     /* The move: across (tilting, and pushing the view when that is on),
      * up and down. */
@@ -327,7 +322,7 @@ static bool ship_piece(uint16_t dir, uint16_t x, uint16_t y, uint32_t frames, ui
  * apart: where and what it was is kept, the main ship's record comes back
  * (Core_CopyRecord1/2), a sound, two pieces fly off, and the music changes
  * back if it was RAIDEN (type 9) and the other player is not. */
-static void ship_disassemble(unsigned p)
+void ship_disassemble(unsigned p)
 {
     static const rt_func copy_fn[2] = {f_4096ae, f_4096df};
     static const uint32_t ret_copy[2] = {0x414b40u, 0x414dd6u};

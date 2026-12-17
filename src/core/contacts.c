@@ -18,6 +18,7 @@
  * The entries leave the registers as they found them.
  */
 #include "core.h"
+#include "hud.h"
 #include "deaths.h"
 #include "effects.h"
 #include "pickups.h"
@@ -672,7 +673,7 @@ static void part_collect(unsigned p)
     /* 0x434961 / 0x434a73: the player's window */
     const uint32_t f = PLAYER_STRIDE * p;
     wr8(0x470089u + f, 2);
-    if (!rd8(0x470088u + f)) core_call(p ? f_416d6b : f_416d3b, p ? 0x434a88u : 0x434976u);
+    if (!rd8(0x470088u + f)) ship_window_open(p);
     wr32(0x4b0624, part);
     const uint16_t row = (uint16_t)((part / 3 + 1) * 0x50);
     uint16_t dir = 0xfff0;

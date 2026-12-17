@@ -91,43 +91,6 @@ static void clear_finished_b_r(regs32 *r)
 HELPER_NOARGS(41b026, clear_finished_b, clear_finished_b_r)
 
 /*
- * Core_FindEntryOrFree (0x415e97): the word at 0x4ba740 counts the used
- * entries of a table of 10 (48 bytes each, from 0x519a60; a zero first word =
- * free). With the table full, CF = 1 and ESI is left as it was. Otherwise the
- * used entries are searched for one whose dword at +0xe equals EDI: found,
- * CF = 1 and ESI is that entry. Not found: ESI = the first free entry and
- * CF = 0. CX = the entries left.
- */
-HAND_FN(415e97)
-{
-    uint16_t cx = rd16(0x4ba740u);
-    uint32_t esi = ESI;
-    cmp16(cx, 0xa);
-    if (flag(R_ZF)) goto found;                           /* before ESI is set */
-    esi = 0x519a30u;
-    test16(cx);
-    if (!flag(R_ZF)) {
-        for (;;) {
-            do { esi = add32(esi, 0x30); cmp16(rd16(esi), 0); } while (flag(R_ZF));
-            cmp32(rd32(esi + 0xe), EDI);
-            if (flag(R_ZF)) goto found;
-            cx = dec16(cx);
-            if (flag(R_ZF)) break;
-        }
-        esi = 0x519a30u;
-    }
-    do { esi = add32(esi, 0x30); cmp16(rd16(esi), 0); } while (!flag(R_ZF));
-    set_flag(R_CF, false);
-    goto done;
-found:
-    set_flag(R_CF, true);
-done:
-    WR_REG(R_ECX, 2, cx);
-    WR_REG(R_ESI, 4, esi);
-    x86_ret();
-}
-
-/*
  * Core_NextFrames (0x413849): 16 animation records of 8 bytes at the pointer in
  * 0x4bcb10 (dword = frame data, word = frame counter and count, word = frame
  * size): each steps its frame (wrapping to 0 at the count) and copies the

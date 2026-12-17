@@ -3,6 +3,7 @@
  * Written as translations of the original register use (see core.h).
  */
 #include "core.h"
+#include "hud.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -277,33 +278,17 @@ HAND_FN(4097d9)
     x86_ret();
 }
 
-/*
- * Core_MaskBlit (0x415a58): CX rows (the word at 0x4b0630) of 4 dword pairs (AND
- * mask, OR bits: the sprite masks at the pointer in 0x4b0632) are combined into
- * the screen at EAX + the row table entry (word index at 0x4b0624) + the arena
- * offset; pairs are 8 bytes apart, rows 0x370. EAX = the last dword read.
- * Flags: those of the DEC CX (CF of the last EDI addition).
- */
-HAND_FN(415a58)
+/* The masked blits (0x415a58, 0x41599f, 0x415b51): see hud.h. */
+void mask_rows(uint32_t to, uint32_t from, uint16_t rows, unsigned n, uint32_t step, uint32_t pitch, uint32_t from_pitch)
 {
-    uint32_t edi = rd16(0x4b0640u + 2 * rd32(0x4b0624u)) + EAX + rd32(G_ARENA_BASE);
-    uint32_t esi = rd32(0x4b0632u), eax = 0;
-    uint16_t cx = rd16(0x4b0630u);
     do {
-        for (unsigned i = 0; i < 4; i++) {
-            eax = rd32(esi); esi += 4;
-            wr32(edi, rd32(edi) & eax);
-            eax = rd32(esi); esi += 4;
-            wr32(edi, rd32(edi) | eax);
-            edi = add32(edi, i < 3 ? 8 : 0x358);
+        for (unsigned i = 0; i < n; i++) {
+            const uint32_t at = to + step * i;
+            wr32(at, (rd32(at) & rd32(from + 8 * i)) | rd32(from + 8 * i + 4));
         }
-        cx = dec16(cx);
-    } while (!flag(R_ZF));
-    WR_REG(R_EAX, 4, eax);
-    WR_REG(R_ECX, 2, cx);
-    WR_REG(R_ESI, 4, esi);
-    WR_REG(R_EDI, 4, edi);
-    x86_ret();
+        to += pitch;
+        from += from_pitch;
+    } while (--rows);
 }
 
 /*
@@ -335,34 +320,6 @@ HAND_FN(433acd)
         test8(mask);
     }
     WR_REG(R_EBP, 4, ebp); WR_REG(R_EDI, 4, edi); WR_REG(R_ECX, 4, ecx); WR_REG(R_EDX, 4, edx);
-    x86_ret();
-}
-
-/*
- * Core_MaskBlitRows (0x41599f): CX rows of 10 dword pairs (AND mask, OR bits;
- * the data at ESI) combined into the screen at EDI, the pairs 4 bytes apart;
- * after a row ESI skips 0x324 bytes and EDI 0x11c (counted from the last pair).
- * EAX = the last dword read. Flags: those of the DEC CX (CF of the EDI addition).
- */
-HAND_FN(41599f)
-{
-    uint32_t esi = ESI, edi = EDI, eax = 0;
-    uint16_t cx = (uint16_t)ECX;
-    do {
-        for (unsigned i = 0; i < 10; i++) {
-            eax = rd32(esi); esi += 4;
-            wr32(edi, rd32(edi) & eax);
-            eax = rd32(esi);
-            esi += i < 9 ? 4 : 0x324;
-            wr32(edi, rd32(edi) | eax);
-            edi = add32(edi, i < 9 ? 4 : 0x11c);
-        }
-        cx = dec16(cx);
-    } while (!flag(R_ZF));
-    WR_REG(R_EAX, 4, eax);
-    WR_REG(R_ECX, 2, cx);
-    WR_REG(R_ESI, 4, esi);
-    WR_REG(R_EDI, 4, edi);
     x86_ret();
 }
 

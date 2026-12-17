@@ -111,6 +111,9 @@ void sound_play_list(void);
 /* 0x4470f4: the shell's Sound_Stop for sound `id` (as the caller's store
  * at 0x556aec). */
 void sound_stop(uint32_t id);
+/* 0x44703d: the music's volume goes to `percent` (20.12) of the player's
+ * setting in `frames` frames. */
+void music_fade(uint32_t percent, uint32_t frames);
 
 /* The enemies' aim and bullets (init.c, stage.c). */
 /* Core_PlayerDistance (0x41b494): the target player for the point y, x (AX,

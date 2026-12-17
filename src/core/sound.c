@@ -106,6 +106,10 @@ static const sound_helper k_helpers[] = {
     {0x447608, 1, {0x2b}, 6, FROM_ARG, FROM_CONST, 0x3e8, 0, 0},
     {0x447670, 1, {0x0e}, 6, FROM_ARG, FROM_CONST, 0x3e8, 0, 0},
     {0x4476a3, 1, {0x15}, 0, FROM_NONE, FROM_NONE, 0, 0, 0},
+    {0x44712a, 1, {0x19}, 0, FROM_NONE, FROM_NONE, 0, 0, 0},
+    {0x44714e, 1, {0x1a}, 2, FROM_ARG, FROM_NONE, 0, 0, 0},
+    {0x4471aa, 1, {0x1b}, 0, FROM_NONE, FROM_NONE, 0, 0, 0},
+    {0x4476c7, 1, {0x16}, 0, FROM_NONE, FROM_NONE, 0, 0, 0},
     {0x4476eb, 1, {0x17}, 0, FROM_NONE, FROM_NONE, 0, 0, 0},
     {0x44770f, 1, {0x18}, 0, FROM_NONE, FROM_NONE, 0, 0, 0},
     {0x44779f, 1, {0x12}, 4, FROM_NONE, FROM_ARG, 0, 0, 0},
@@ -230,4 +234,15 @@ void sound_sequence(uint32_t pan, uint32_t volume, uint32_t list)
     wr32(e + 8, list);
     wr32(e + 0xc, 0);
     wr32(0x51891c, rd32(0x51891c) + 1);
+}
+
+/* 0x44703d: the music's volume goes to `percent` of the player's setting
+ * (both 20.12 here) in `frames` frames (0x446fe8 steps it). */
+void music_fade(uint32_t percent, uint32_t frames)
+{
+    const uint32_t to = (uint32_t)((int32_t)(percent * rd32(0x46ec0cu)) >> 12);
+    const uint32_t d = to - rd32(0x518910u);
+    if (!frames || (d == 0x80000000u && frames == 0xffffffffu)) rt_divide_error();
+    wr32(0x518914u, to);
+    wr32(0x518918u, (uint32_t)((int32_t)d / (int32_t)frames));
 }
