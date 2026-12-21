@@ -1,7 +1,6 @@
 /*
  * Filled discs and rings (stage C, docs/plan.md), in plain C: the explosion
- * and shield effects. The entries (HAND_STATE in replaced.h) read their
- * arguments from the registers and write none:
+ * and shield effects, called from plain C (render.h):
  *
  *   0x4428cb  a disc in two colours (an edge pixel at each end of a line)
  *   0x442b14  a disc blended with the screen through a colour table
@@ -291,6 +290,5 @@ static void ring(uint32_t select, uint32_t r, uint16_t inner, uint32_t y)
 }
 
 void render_disc(uint32_t r, uint32_t y) { disc(r, y); }
-HAND_FN(4428cb) { disc(EBX, EBP); x86_ret(); }
-HAND_FN(442b14) { blended_disc(EDI, EBX, EBP); x86_ret(); }
-HAND_FN(442c57) { ring(EDI, EBX, (uint16_t)ECX, EBP); x86_ret(); }
+void render_blended_disc(uint32_t select, uint32_t r, uint32_t y) { blended_disc(select, r, y); }
+void render_ring(uint32_t select, uint32_t r, uint16_t inner, uint32_t y) { ring(select, r, inner, y); }

@@ -1,9 +1,10 @@
 /*
- * The 3D renderer's faces (stage C, docs/plan.md), in plain C. Entries
- * (HAND_STATE in replaced.h): Render_DrawFaces (0x44360c), which culls, sorts,
- * shades and fills a model's faces, Render_BlendFaces (0x443859), which
- * blends a list of faces as they come, and Core_OffsetVectors (0x4435fc).
- * They read their arguments from the registers and write none.
+ * The 3D renderer's faces (stage C, docs/plan.md), in plain C:
+ * Render_DrawFaces (0x44360c, HAND_STATE in replaced.h: its arguments in the
+ * registers, none written), which culls, sorts, shades and fills a model's
+ * faces, and, called from plain C (render.h), Render_BlendFaces (0x443859),
+ * which blends a list of faces as they come, and Core_OffsetVectors
+ * (0x4435fc).
  *
  * The vertices have been rotated and projected before: per vertex, its
  * screen position at 0x4b7504 (x and y words, x 4) and its depth at 0x4b7cd4,
@@ -165,30 +166,26 @@ HAND_FN(44360c)
     x86_ret();
 }
 
-/* Render_BlendFaces (0x443859): ECX faces at ESI, in that order, each
+/* Render_BlendFaces (0x443859): n faces, in that order, each
  * blended through the first colour table, its colour (the table row) at +0x10. */
-HAND_FN(443859)
+void blend_faces(uint32_t faces, uint32_t n)
 {
-    uint32_t faces = ESI, left = ECX;
     do {
         wr32(G_COLOUR, rd32(faces + 0x10));
         polygon_blend(0, project(faces));
         faces += 0x14;
-    } while (--left);
-    x86_ret();
+    } while (--n);
 }
 
-/* Core_OffsetVectors (0x4435fc): ECX vectors of three dwords from ESI to EDI,
- * each with (EBP, EBX, EDX) added (a count of 0 runs 2^32 times, as in the
+/* Core_OffsetVectors (0x4435fc): n vectors of three dwords from `from` to
+ * `to`, each with (x, y, z) added (a count of 0 runs 2^32 times, as in the
  * original). */
-HAND_FN(4435fc)
+void offset_vectors(uint32_t from, uint32_t to, uint32_t n, uint32_t x, uint32_t y, uint32_t z)
 {
-    uint32_t src = ESI, dst = EDI, left = ECX;
-    const uint32_t add[3] = {EBP, EBX, EDX};
+    const uint32_t add[3] = {x, y, z};
     do {
-        for (int i = 0; i < 3; i++) wr32(dst + 4 * i, rd32(src + 4 * i) + add[i]);
-        src += 12;
-        dst += 12;
-    } while (--left);
-    x86_ret();
+        for (int i = 0; i < 3; i++) wr32(to + 4 * i, rd32(from + 4 * i) + add[i]);
+        from += 12;
+        to += 12;
+    } while (--n);
 }

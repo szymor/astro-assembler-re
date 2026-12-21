@@ -94,10 +94,10 @@ Three stages; the first two are done, the third is the way to plain C.
 
 ### Stage C tasks
 
-Where it stands (2026-12-17, default build): 231 functions hand-written (114
-game-state entries, 115 register-exact, 2 unchecked), 697 unreachable or
-superseded ones stubbed (`re/unreachable.tsv`), 187 generated functions still
-linked (~0.31 MB of compiled code).
+Where it stands (2026-12-21, default build): 240 functions hand-written (123
+game-state entries, 115 register-exact, 2 unchecked), 706 unreachable or
+superseded ones stubbed (`re/unreachable.tsv`), 164 generated functions still
+linked (~0.26 MB of compiled code).
 
 Order from here:
 
@@ -244,8 +244,9 @@ Order from here:
           with three inks; the background calls it directly
     - [x] The filled discs (`src/core/disc.c`): `0x4428cb` (two colours),
           `0x442b14` (blended) and the blended ring `0x442c57` with its span
-          `0x442e3d`; no recording draws the two discs, so the fuzz check
-          covers them
+          `0x442e3d`; no recording draws the two discs, so the effects' fuzz
+          check covers them (called from `effectsdraw.c`, no entries of
+          their own)
     - [x] The texture mapper (`src/core/texture.c`): `Render_TextureAffine`
           (`0x442ecc`), its centred entry `0x442e98` and its set-up `0x442fa8`;
           the angle conversion `0x442f91`, which other routines call too,
@@ -253,8 +254,8 @@ Order from here:
     - [x] 3D: `Render_DrawFaces` (`src/core/faces.c`: culling, the depth
           sort, shading, projection) with the polygon fillers `0x44392c` and
           `0x443d40` (`src/core/polygon.c`, one filler with two inks),
-          `Render_BlendFaces` (`0x443859`), `Core_OffsetVectors` (`0x4435fc`)
-          and the span shapes `0x44413a` (`src/core/shape.c`). The rotations,
+          `Render_BlendFaces` (`0x443859`), `Core_OffsetVectors` (`0x4435fc`;
+          both called from `effectsdraw.c` now) and the span shapes `0x44413a` (`src/core/shape.c`). The rotations,
           the other vector helpers and `Core_SortDescending` stay
           register-exact for now: their callers use the registers they
           return (EDX after `Math_RotateVertices`, EBP after the angle and
@@ -378,10 +379,11 @@ Order from here:
   - [ ] What else of a frame is still generated (steps called by `frame.c`):
     - [ ] The script's objects (`0x4227ee`: `0x422817`, `0x422aa5`,
           `0x422cb8`, `0x422fd0`), with the hazard `0x41bc3e`
-    - [ ] Explosions, effects and decorations drawn by layer (`0x41c790`,
-          `0x41c4b9`, `0x41bf08`, `0x41c9d9`, `0x41cbe0`, `0x41c7cd`,
-          `0x41c4f1`, `0x41bf44`, `0x41ca13`, `0x41cc20`, `0x41cddc`,
-          `0x41c672`, `0x41c150`, `0x41c29c`)
+    - [x] Explosions, effects and decorations drawn by layer
+          (`src/core/effectsdraw.c`: the 14 steps over nine tables, their
+          per-record routines stubbed; the discs, the ring, the blended faces
+          and the vector offsets are called from plain C, their entries
+          gone)
     - [ ] The players' shots moved and drawn (`0x418593`, with the bomb
           `0x4191e1`), and `0x423d46`
     - [ ] The enemies' bullets and the hazards (`0x41b37e`)

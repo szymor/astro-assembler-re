@@ -38,3 +38,15 @@ void texture_affine(uint32_t angle);
 /* Render_SpanShape (0x44413a): the shape whose arguments are at 0x4b3b80.. and
  * 0x46ff6c (shape.c). */
 void span_shape(void);
+
+/* Render_BlendedDisc (0x442b14) and Render_BlendedRing (0x442c57): Render_Disc's
+ * disc blended through the colour table at the dword 0x46ffd8 + select, and a
+ * ring of radius r with an inner radius (disc.c). */
+void render_blended_disc(uint32_t select, uint32_t r, uint32_t y);
+void render_ring(uint32_t select, uint32_t r, uint16_t inner, uint32_t y);
+
+/* Render_BlendFaces (0x443859): n faces at `faces`, in that order, blended
+ * through the first colour table; Core_OffsetVectors (0x4435fc): n vectors
+ * from `from` to `to` with (x, y, z) added (faces.c). n = 0 runs 2^32 times. */
+void blend_faces(uint32_t faces, uint32_t n);
+void offset_vectors(uint32_t from, uint32_t to, uint32_t n, uint32_t x, uint32_t y, uint32_t z);

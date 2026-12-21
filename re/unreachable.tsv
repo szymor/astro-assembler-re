@@ -736,3 +736,12 @@
 44717c	Sound_Play1a_P2	superseded by sound.c (its callers are plain C)
 4471aa	Sound_Play1b	superseded by sound.c (its callers are plain C)
 4476c7	Sound_Play16	superseded by sound.c (its callers are plain C)
+41bf80	Pieces_Step	superseded by effectsdraw.c
+41c180	Flashes_Step	superseded by effectsdraw.c
+41c2c4	Models_Step	superseded by effectsdraw.c
+41c529	Discs_Drift	superseded by effectsdraw.c
+41c55f	Discs_Step	superseded by effectsdraw.c
+41c80a	Debris_Step	superseded by effectsdraw.c
+41ca4d	Puffs_Step	superseded by effectsdraw.c
+41cb5a	Puffs_Show	superseded by effectsdraw.c
+41cc60	Rings_Step	superseded by effectsdraw.c

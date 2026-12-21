@@ -256,18 +256,7 @@ static void in_palette_fade(void)
     rand_bytes(SCRATCH + 0x400, 0x2d0);
     WR_REG(R_ECX, 2, (uint16_t)(2 + below(254)));               /* IDIV by -CX: not 0 or 1 */
 }
-/* The discs and the ring (disc.c): centre and radius anywhere around the
- * screen, so that lines are cut at every edge and drawing stops at the
- * bottom; a scale up to twice the radius (wider lines than the disc is high);
- * colour tables in scratch memory, with the index's upper bytes small. */
-static void disc_common(uint32_t r)
-{
-    WR_REG(R_EBX, 4, r);
-    WR_REG(R_EBP, 4, below(320) - 60);
-    wr32(0x46ff78, below(440) - 60);
-    wr32(0x46ff5c, chance(20) ? below(r / 2 + 1) : 1 + below(2 * r / 4 + 8));
-    rand_bytes(SCRATCH, 0x200);
-}
+/* A colour table in scratch memory (its offset in EDI), for the blended polygon. */
 static void disc_table(void)
 {
     const uint32_t select = 4 * below(4);
@@ -275,29 +264,6 @@ static void disc_table(void)
     wr32(0x46ffd8 + select, SCRATCH2);
     rand_bytes(SCRATCH2, 0x10100);
 }
-static uint32_t disc_radius(void) { return chance(10) ? 1 + below(3) : 1 + below(chance(20) ? 160 : 60); }
-static void in_disc(void)
-{
-    disc_common(disc_radius());
-    wr32(0x46ff74, rnd());
-    if (chance(30)) wr32(0x46ff70, 2 * below(60));    /* the last line width */
-}
-static void in_blended_disc(void)
-{
-    disc_common(disc_radius());
-    disc_table();
-    wr32(0x46ff74, below(0x100) << 8 | (rnd() & 0xff));
-}
-static void in_blended_ring(void)
-{
-    const uint32_t r = 1 + disc_radius();
-    disc_common(r);
-    disc_table();
-    WR_REG(R_ECX, 2, (uint16_t)(1 + below(r)));      /* inner radius, at most the outer one */
-    wr32(0x46ff64, 1 + below(r / 2 + 8));             /* the inner circle's scale */
-    wr32(0x4ab684, below(0x100) << 8 | (rnd() & 0xff));
-}
-
 /* The texture mapper (texture.c): an angle anywhere in the table, a quad
  * around and across the screen edges, zoom and offsets near their usual
  * values, textures up to 64 wide. The texel offset keeps the upper half of
@@ -370,16 +336,6 @@ static void in_blend_polygon(void)
     polygon_common();
     disc_table();
     wr32(0x46ff78, below(0x100) << 8 | (rnd() & 0xff));
-}
-static void in_offset_vectors(void)
-{
-    WR_REG(R_ESI, 4, SCRATCH);
-    WR_REG(R_EDI, 4, SCRATCH2 + 4 * below(4));
-    WR_REG(R_ECX, 4, 1 + below(40));
-    WR_REG(R_EBP, 4, edge32());
-    WR_REG(R_EBX, 4, edge32());
-    WR_REG(R_EDX, 4, edge32());
-    for (uint32_t i = 0; i < 40 * 12; i += 4) wr32(SCRATCH + i, edge32());
 }
 /* The players on the screen and the view within the playfield, as the
  * enemies' aim expects (Core_PlayerDistance's square root only handles the
@@ -2941,6 +2897,371 @@ static void in_markers(void)
     wr32(0x4b461c, 0); wr32(0x4b7544, rnd()); wr32(0x4b7d14, rnd());
     (void)arena;
 }
+/* ---- the effects drawn (effectsdraw.c) ---------------------------------------------- */
+
+/* One-pixel sprite k (arena offset) in scratch memory, colour 1 + k. */
+#define FX_SPRITES (SCRATCH + 0x8000)
+static uint32_t fx_sprite(uint32_t k)
+{
+    const uint32_t at = FX_SPRITES + 8 * k;
+    wr16(at, 0); wr16(at + 2, 1); wr8(at + 4, (uint8_t)(1 + k)); wr16(at + 5, 0xffff);
+    return at - rd32(G_ARENA_BASE);
+}
+/* The colour tables (noise), the layers' drift, the view, the frame. */
+static void fx_world(void)
+{
+    static bool noise;
+    if (!noise) rand_bytes(SCRATCH2, 0x14000);
+    noise = true;
+    for (uint32_t i = 0; i < 5; i++) wr32(0x46ffd4 + 4 * i, SCRATCH2 + 0x1000 * i);
+    for (uint32_t i = 0; i < 64000; i += 4) wr32(rd32(0x55c7f4) + i, rnd());
+    wr16(0x4b1f96, (uint16_t)below(4)); wr16(0x4b1f98, (uint16_t)below(8));
+    wr16(G_SCROLL_X, (uint16_t)below(0xa4));
+    wr32(G_GAME_TIME, rnd());
+}
+/* A layer (0-2), a colour table (below 8: none; else 8 + a table's offset). */
+static uint8_t fx_layer(void) { return (uint8_t)below(3); }
+static uint8_t fx_select(void) { return (uint8_t)(chance(50) ? below(8) : 8 + 4 * below(3)); }
+/* y in 1/30 pixels: on the screen, near the ends of the range, or beyond. */
+static uint16_t fx_y(uint32_t range)
+{
+    const int32_t far = (int32_t)range - 0x2ee0;
+    switch (below(5)) {
+    case 0: return (uint16_t)(-0x2ee0 + (int32_t)below(3) - 1);
+    case 1: return (uint16_t)(far + (int32_t)below(3) - 2);
+    case 2: return (uint16_t)(below(0x10000));
+    default: return (uint16_t)(below(0x1900));
+    }
+}
+static uint16_t fx_x(void) { return (uint16_t)(chance(10) ? rnd() : below(0x2c0) - 0x20); }
+/* A frame list of pictures, ending (-1) after 1 to 6, in scratch memory. */
+static uint32_t fx_frames(uint32_t k)
+{
+    const uint32_t list = SCRATCH + 0x9000 + 0x40 * k, n = 1 + below(6);
+    for (uint32_t i = 0; i < n; i++) wr32(list + 4 * i, fx_sprite(below(32)));
+    const uint32_t end = chance(80) ? 0xffffffffu : 0x80000000u + below(8);
+    for (uint32_t i = n; i < 16; i++) wr32(list + 4 * i, end);   /* also one step past it */
+    return list + 4 * below(n + 1);
+}
+/* n records of `stride` from `first`; live ones filled by `fill`, which
+ * returns whether the record counts for the second count. */
+static void fx_table(uint32_t first, uint32_t stride, uint32_t n, unsigned pct, bool dword, bool (*fill)(uint32_t e),
+                     uint32_t count1, uint32_t count2)
+{
+    uint16_t c1 = 0, c2 = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        const uint32_t e = first + stride * i;
+        rand_bytes(e, stride);
+        if (!chance(pct)) {
+            if (dword) wr32(e, 0); else wr16(e, 0);
+            continue;
+        }
+        if (fill(e)) c2++; else c1++;
+    }
+    if (count1) wr16(count1, c1);
+    if (count2) wr16(count2, c2);
+    else wr16(count1, (uint16_t)(c1 + c2));
+}
+static unsigned fx_pct(void) { return chance(20) ? 100 : chance(30) ? 5 : 40; }
+
+static bool fill_piece(uint32_t e)
+{
+    wr32(e, fx_frames(below(16)));
+    wr16(e + 4, (uint16_t)(chance(70) ? 0 : 1 + below(3)));
+    wr16(e + 6, fx_x());
+    wr16(e + 8, fx_y(0x5dc1));
+    wr16(e + 0xa, (uint16_t)(1 + below(0x20)));
+    wr16(e + 0x12, (uint16_t)(1 + below(0x20)));
+    wr8(e + 0xd, (uint8_t)(1 + below(4)));
+    wr8(e + 0xe, (uint8_t)(1 + below(6)));
+    wr8(e + 0xf, (uint8_t)below(7));
+    wr8(e + 0x10, fx_layer());
+    wr8(e + 0x11, fx_select());
+    return rd8(e + 0x10) == 2;
+}
+static void in_pieces(void)
+{
+    fx_world();
+    fx_table(0x520afc, 0x14, 200, fx_pct(), true, fill_piece, 0x4accce, 0x4accd0);
+}
+/* The place: alone, or on an object's words (divided, offset). */
+static void fx_place(uint32_t e, uint32_t k)
+{
+    if (chance(50)) {
+        wr32(e + 0xa, 0);
+        wr16(e + 6, fx_x());
+        wr16(e + 8, fx_y(0x5dc1));
+        return;
+    }
+    const uint32_t at = SCRATCH + 0xa000 + 8 * k;
+    wr32(e + 0xa, at); wr32(e + 0xe, at + 2);
+    static const uint16_t div[] = {1, 2, 0x10, 0x3c, 0xffff};
+    wr16(e + 6, div[below(5)]); wr16(e + 8, div[below(5)]);
+    wr16(at, (uint16_t)(chance(20) ? rnd() | 1 : below(0x600)));      /* not 0x8000: / -1 traps */
+    wr16(at + 2, (uint16_t)(chance(20) ? rnd() | 1 : below(0x400)));
+    wr16(e + 0x12, (uint16_t)(below(0x40) - 0x20));
+    wr16(e + 0x14, (uint16_t)(below(0x40) - 0x20));
+}
+static uint16_t fx_age(uint8_t per)
+{
+    static const uint16_t ages[] = {0xfffd, 0xfffe, 0xffff, 0, 1, 0x7fff, 0x8000};
+    return chance(30) ? ages[below(7)] : (uint16_t)below(per * 0xffu);
+}
+static bool fill_flash(uint32_t e)
+{
+    static uint32_t k;
+    wr32(e, fx_frames(below(16)));
+    wr8(e + 0x1a, (uint8_t)(chance(20) ? 0x80 + below(0x80) : 1 + below(4)));
+    wr16(e + 4, fx_age(rd8(e + 0x1a)));
+    if (rd16(e + 4) == 0x7fff || rd16(e + 4) == 0x8000) wr8(e + 0x1a, 0xff);
+    fx_place(e, k++ % 64);
+    wr16(e + 0x16, (uint16_t)(1 + below(0x20)));
+    wr16(e + 0x18, (uint16_t)(1 + below(0x20)));
+    wr16(e + 0x1c, (uint16_t)(chance(60) ? 0 : below(4)));
+    wr8(e + 0x1e, fx_layer());
+    wr8(e + 0x1f, fx_select());
+    return false;
+}
+static void in_flashes(void)
+{
+    fx_world();
+    fx_table(0x521a9c, 0x20, 100, fx_pct(), true, fill_flash, 0x4b04c8, 0);
+}
+/* A small model: 8 vertices, four models of four faces (four vertices each). */
+static void fx_models(void)
+{
+    const uint32_t v = SCRATCH + 0xb000, list = SCRATCH + 0xb100, models = SCRATCH + 0xb200;
+    for (uint32_t i = 0; i < 24; i++) wr32(v + 4 * i, (0x20 + below(0x60)) * (chance(50) ? 1u : 0xffffffffu));
+    wr32(list - 4, 4);
+    for (uint32_t i = 0; i < 4; i++) wr32(list + 4 * i, 4 * below(8));
+    for (uint32_t m = 0; m < 4; m++) {
+        const uint32_t faces = models + 0x100 + 0x80 * m;
+        wr32(models + 4 * m, faces);
+        for (uint32_t f = 0; f < 4; f++) {
+            wr32(faces + 0x14 * f + 4, list);
+            wr32(faces + 0x14 * f + 0x10, below(0x10) << 8);
+        }
+    }
+}
+static bool fill_model(uint32_t e)
+{
+    static uint32_t k;
+    wr32(e, 1 + below(0x40));                             /* 0 would be a free record */
+    wr16(e + 4, (uint16_t)(chance(20) ? 0xfffe + below(2) : below(0x40)));
+    if (chance(20)) wr32(e, rd16(e + 4) + 1);
+    fx_place(e, k++ % 64);
+    wr16(e + 0x16, fx_layer());
+    wr16(e + 0x18, (uint16_t)(1 + below(8)));
+    wr16(e + 0x1a, (uint16_t)(1 + below(4)));
+    wr16(e + 0x1c, (uint16_t)(4 * below(4)));               /* the last model */
+    wr32(e + 0x1e, SCRATCH + 0xb000);
+    wr32(e + 0x22, SCRATCH + 0xb200);
+    for (uint32_t i = 0; i < 3; i++) {
+        wr32(e + 0x26 + 4 * i, below(0x100) - 0x80);
+        wr32(e + 0x32 + 4 * i, below(0x20) - 0x10);
+        wr16(e + 0x3e + 4 * i, (uint16_t)(4 * below(0x2d0)));
+        wr16(e + 0x40 + 4 * i, (uint16_t)(4 * below(0x11) - 0x20));
+        wr16(e + 0x4c + 2 * i, (uint16_t)(4 * below(0x11) - 0x20));
+    }
+    wr16(e + 0x4a, (uint16_t)(1 + below(3)));
+    wr32(e + 0x52, chance(20) ? 0xfffffff0u + below(0x10) : below(0x14));
+    wr32(e + 0x56, below(5) - 2);
+    wr32(e + 0x5a, 0x3000000 + below(0x1000000));
+    return false;
+}
+static void in_models(void)
+{
+    fx_world();
+    sine_table();
+    fx_models();
+    wr32(0x46ffd8, SCRATCH2);
+    fx_table(0x52271c, 0x5e, 50, chance(30) ? 10 : 30, true, fill_model, 0x4abba8, 0);
+}
+/* A disc's size and radius per size: radius 1 to 60 now and as it grows. */
+static void fx_disc_size(uint32_t e, uint32_t size_at, uint32_t per_at)
+{
+    const uint32_t size = 0x100 + below(0x2000), r = 1 + below(chance(20) ? 100 : 30);
+    wr16(e + size_at, (uint16_t)size);
+    wr16(e + per_at, (uint16_t)((r << 16) / size + 1));
+}
+static uint32_t fx_colours(void)
+{
+    const uint32_t at = SCRATCH + 0xc000 + 0x40 * below(16);
+    for (uint32_t i = 0; i < 16; i++) wr32(at + 4 * i, below(0x10) << 8 | (rnd() & 0xff));
+    return at;
+}
+static bool fill_disc(uint32_t e)
+{
+    wr16(e, (uint16_t)(chance(20) ? 1 : 1 + below(0x40)));
+    wr16(e + 2, fx_x());
+    wr16(e + 4, fx_y(0x8ca0));
+    fx_disc_size(e, 6, 0xa);
+    wr16(e + 8, (uint16_t)below(0x40));
+    wr16(e + 0xc, (uint16_t)(chance(60) ? 0 : below(4)));
+    wr8(e + 0xe, (uint8_t)(1 + below(4)));
+    wr8(e + 0xf, (uint8_t)(1 + below(4)));
+    wr32(e + 0x10, fx_colours());
+    wr8(e + 0x14, fx_layer());
+    wr8(e + 0x15, fx_select());
+    return rd8(e + 0x14) == 2;
+}
+static void in_discs(void)
+{
+    fx_world();
+    fx_table(0x523978, 0x16, 12, fx_pct(), false, fill_disc, 0x4ab674, 0x4ab676);
+}
+static bool fill_glow(uint32_t e)
+{
+    static uint32_t k;
+    const uint32_t at = SCRATCH + 0xa000 + 8 * (k++ % 64);
+    wr16(e, (uint16_t)(chance(20) ? 1 : 1 + below(0x40)));
+    wr32(e + 2, at); wr32(e + 6, at + 2);
+    wr16(at, (uint16_t)below(0x600)); wr16(at + 2, (uint16_t)below(0x400));
+    static const uint16_t div[] = {1, 2, 0x10, 0x3c, 0xffff};
+    wr16(e + 0xa, div[below(5)]); wr16(e + 0xc, div[below(5)]);
+    wr16(e + 0xe, (uint16_t)(below(0x40) - 0x20)); wr16(e + 0x10, (uint16_t)(below(0x100) - 0x30));
+    fx_disc_size(e, 0x12, 0x16);
+    wr16(e + 0x14, (uint16_t)below(0x40));
+    wr16(e + 0x18, (uint16_t)(chance(60) ? 0 : below(4)));
+    wr8(e + 0x1a, (uint8_t)(1 + below(4)));
+    wr8(e + 0x1b, (uint8_t)(1 + below(4)));
+    wr32(e + 0x1c, fx_colours());
+    wr8(e + 0x20, fx_layer());
+    wr8(e + 0x21, fx_select());
+    return false;
+}
+static void in_glows(void)
+{
+    fx_world();
+    fx_table(0x523ba0, 0x22, 12, fx_pct(), false, fill_glow, 0x4ab450, 0);
+}
+static bool fill_debris(uint32_t e)
+{
+    wr16(e, (uint16_t)(chance(20) ? 1 : 1 + below(0x1e)));
+    wr16(e + 2, fx_x());
+    wr16(e + 4, fx_y(0x8ca0));
+    wr32(e + 6, 0x1000 + below(0xc000));
+    wr32(e + 0xa, below(0x10000));
+    wr32(e + 0xe, 0x300 + below(0x140));
+    wr32(e + 0x12, below(0x20000));
+    wr32(e + 0x16, below(0x2000));
+    wr32(e + 0x1a, 0x200 + below(0x200));
+    wr16(e + 0x1e, (uint16_t)(chance(60) ? 0 : below(4)));
+    wr16(e + 0x20, (uint16_t)(1 + below(3)));
+    wr16(e + 0x22, (uint16_t)(1 + below(8)));
+    wr32(e + 0x24, fx_colours());
+    wr16(e + 0x28, fx_layer());
+    wr16(e + 0x2a, (uint16_t)(chance(70) ? 0 : 1 + below(3)));
+    if (chance(25)) {
+        /* Sizes that stay put (x 0x400 then / 0x400, within 32 bits) and
+         * radii just short of rounding up: size x factor = 0x7fffc..0x7ffff
+         * in its low 20 bits, for the outer and (a step of 2^20 apart) the
+         * inner size; the factor odd, so the size is solved for. */
+        const uint32_t factor = 0x11 + 2 * below(0x19), want = 0x7fffc + below(4);
+        uint32_t inverse = factor;
+        for (int i = 0; i < 5; i++) inverse *= 2 - factor * inverse;
+        wr32(e + 0xa, 0); wr32(e + 0xe, 0x400); wr32(e + 0x16, 0); wr32(e + 0x1a, factor);
+        wr32(e + 6, 0x100000 + ((want * inverse) & 0xfffff));
+        wr32(e + 0x12, 0x100000u * rd16(e + 0x22));
+    }
+    return rd16(e + 0x28) == 2;
+}
+static void in_debris(void)
+{
+    fx_world();
+    fx_table(0x523ef4, 0x2c, 25, fx_pct(), false, fill_debris, 0x4ab678, 0x4ab67a);
+}
+/* Particles' places: word pairs around the centre, FRAME_STEP a frame. */
+static uint32_t fx_places(void)
+{
+    const uint32_t at = SCRATCH + 0x20000;
+    static bool done;
+    if (!done) for (uint32_t i = 0; i < 0x8000; i += 2) wr16(at + i, (uint16_t)(below(0x60) - 0x30));
+    done = true;
+    return at + 4 * below(0x100);
+}
+static bool fill_puff(uint32_t e)
+{
+    wr16(e, (uint16_t)(chance(20) ? 1 : 1 + below(0x40)));
+    wr16(e + 2, fx_x());
+    wr16(e + 4, fx_y(0x8ca0));
+    wr32(e + 6, fx_places());
+    wr16(e + 0xa, (uint16_t)(1 + below(0x30)));
+    wr8(e + 0xc, fx_layer());
+    wr8(e + 0xd, (uint8_t)(chance(70) ? 0 : 1 + below(3)));
+    wr8(e + 0xe, (uint8_t)below(3));
+    wr8(e + 0xf, (uint8_t)below(4));
+    for (uint32_t i = 0; i < 0x30; i++) wr8(e + 0x10 + i, (uint8_t)(chance(20) ? 0x2c | (rnd() & 0xc0) : rnd()));
+    return rd8(e + 0xc) == 2;
+}
+static void in_puffs(void)
+{
+    fx_world();
+    for (uint32_t k = 0; k < 64; k++) {                  /* a picture per kind and shade */
+        wr32(0x4acab4 + 4 * k, FX_SPRITES + 0x400 + 8 * k - rd32(G_ARENA_BASE));
+        for (uint32_t s = 0; s < 4; s++) {
+            const uint32_t at = FX_SPRITES + 0x400 + 8 * k + 0x35c * s;
+            wr16(at, 0); wr16(at + 2, 1); wr8(at + 4, (uint8_t)(k + 0x40 * s)); wr16(at + 5, 0xffff);
+        }
+    }
+    fx_table(0x524340, 0xd8, 30, fx_pct(), false, fill_puff, 0x4acab0, 0x4acab2);
+}
+static bool fill_ring(uint32_t e)
+{
+    wr16(e, (uint16_t)(chance(20) ? 1 : 1 + below(0x58)));
+    wr16(e + 2, fx_x());
+    wr16(e + 4, fx_y(0x8ca0));
+    wr32(e + 6, fx_places());
+    wr16(e + 0xa, (uint16_t)(1 + below(0x40)));
+    wr16(e + 0xc, fx_layer());
+    wr16(e + 0xe, (uint16_t)(chance(70) ? 0 : 1 + below(3)));
+    for (uint32_t i = 0; i < 0x40; i++) {
+        wr8(e + 0x10 + 2 * i, (uint8_t)(chance(20) ? 0x58 : below(0x58)));
+        wr8(e + 0x11 + 2 * i, (uint8_t)(4 * below(3)));
+    }
+    return rd16(e + 0xc) == 2;
+}
+static void in_rings(void)
+{
+    fx_world();
+    for (uint32_t t = 0; t < 3; t++) {
+        const uint32_t table = SCRATCH + 0xd000 + 0x200 * t;
+        wr32(0x4acb68 + 4 * t, table);
+        for (uint32_t c = 0; c < 0x58; c++) wr32(table + 4 * c, fx_sprite((t * 7 + c) % 32) - 0x1cd883);
+    }
+    fx_table(0x525c90, 0x1a0, 10, fx_pct(), false, fill_ring, 0x4acb64, 0x4acb66);
+}
+/* The texture, with 16 MB of readable memory either side: a texel offset
+ * outside the texture's rows carries into its upper half (as in the game,
+ * where the texture is in the arena). */
+#define FX_TEXTURE 0x02c00000u
+static bool fill_texture(uint32_t e)
+{
+    wr16(e, 1);
+    wr32(e + 2, (below(0x2c0) - 0x40) << 15 | (rnd() & 0x7fff));
+    wr32(e + 6, (below(0x140) - 0x40) << 16 | (rnd() & 0xffff));
+    wr32(e + 0xa, below(0x40000) - 0x20000);
+    wr32(e + 0xe, below(0x40000) - 0x20000);
+    static const uint16_t sizes[4][3] = {{0x2a, 0x23, 0x40}, {0x19, 0x15, 0x20}, {0x24, 0x1e, 0x40}, {0x1f, 0x1a, 0x40}};
+    const uint16_t *size = sizes[below(4)];                 /* the wreck pieces' */
+    for (uint32_t i = 0; i < 3; i++) wr16(e + 0x12 + 2 * i, size[i]);
+    wr16(e + 0x18, (uint16_t)(0x164 + 4 * below(0x2d0)));
+    wr16(e + 0x1a, (uint16_t)(4 * below(0x21) - 0x40));
+    wr16(e + 0x1c, (uint16_t)(chance(70) ? 0 : 1 + below(3)));
+    wr16(e + 0x1e, (uint16_t)below(2));
+    wr32(e + 0x20, FX_TEXTURE);
+    wr32(e + 0x24, chance(70) ? 0xff00 : 0xe000 + below(0x4000));
+    return false;
+}
+static void in_textures(void)
+{
+    fx_world();
+    sine_table();
+    static bool texture;
+    if (!texture) for (uint32_t i = 0; i < 0x10000; i++) wr8(FX_TEXTURE + i, chance(25) ? 0 : (uint8_t)rnd());
+    texture = true;
+    fx_table(0x526cd0, 0x28, 50, chance(30) ? 5 : 20, false, fill_texture, 0x4acccc, 0);
+}
 /* The boss of level 3 (boss3.c). */
 static void boss3_parts(void)
 {
@@ -3139,15 +3460,11 @@ static const target k_targets[] = {
     {"Core_FillRandomPairs", f_41cd6f, in_random_fill, 50},
     {"Core_FillRandomFlags", f_41cae3, in_random_fill, 50},
     {"Palette_StartFade", f_4135ba, in_palette_fade, 20},
-    {"Render_Disc", f_4428cb, in_disc, 25},
-    {"Render_BlendedDisc", f_442b14, in_blended_disc, 25},
-    {"Render_BlendedRing", f_442c57, in_blended_ring, 25},
     {"Render_TextureAffine", f_442ecc, in_texture, 25},
     {"Render_TextureCentred", f_442e98, in_texture_centred, 25},
     {"Math_AngleToTable", f_442f91, in_angle, 50},
     {"Render_FillPolygon", f_44392c, in_fill_polygon, 25},
     {"Render_BlendPolygon", f_443d40, in_blend_polygon, 25},
-    {"Core_OffsetVectors", f_4435fc, in_offset_vectors, 50},
     {"Enemy1_Step", f_424512, in_enemy1, 25},
     {"Enemy8_Step", f_4259eb, in_enemy8, 25},
     {"Enemy9_Step", f_42622b, in_enemy9, 25},
@@ -3164,6 +3481,20 @@ static const target k_targets[] = {
     {"Hud_Draw", f_414fe7, in_hud, 100},
     {"Bonus_Draw", f_415ed2, in_bonuses, 100},
     {"Capsule_Markers", f_415b76, in_markers, 100},
+    {"Pieces_Draw2", f_41bf08, in_pieces, 50},
+    {"Pieces_Draw01", f_41bf44, in_pieces, 50},
+    {"Flashes_Draw", f_41c150, in_flashes, 50},
+    {"Models_Draw", f_41c29c, in_models, 50},
+    {"Discs_Draw2", f_41c4b9, in_discs, 50},
+    {"Discs_Draw01", f_41c4f1, in_discs, 50},
+    {"Glows_Draw", f_41c672, in_glows, 50},
+    {"Debris_Draw2", f_41c790, in_debris, 50},
+    {"Debris_Draw01", f_41c7cd, in_debris, 50},
+    {"Puffs_Draw2", f_41c9d9, in_puffs, 50},
+    {"Puffs_Draw01", f_41ca13, in_puffs, 50},
+    {"Rings_Draw2", f_41cbe0, in_rings, 50},
+    {"Rings_Draw01", f_41cc20, in_rings, 50},
+    {"Textures_Draw", f_41cddc, in_textures, 50},
     {"FinalBoss_Step", f_43060a, in_final_boss, 100},
     {"Player_Move", f_4162a4, in_player_move, 50},
     {"Player_ShipState", f_414884, in_ship_state, 50},
