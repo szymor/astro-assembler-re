@@ -51,6 +51,7 @@ static inline uint32_t player_field(unsigned player, uint32_t p1_field) { return
 #define CTRL_FIRE2          0x14u       /* opens the ship window / assembles */
 #define P2_CONTROLS         0x55c998u
 #define G_KEY_HISTORY       0x55cab0u   /* 256 bytes: per key, the 2-bit history (previous, current) */
+#define G_KEY_STATE         0x55c9b0u   /* 256 bytes: the keys as the shell read them (bit 7 = down) */
 #define G_KEY_LAYOUTS       0x46f450u   /* four lists of six key codes, one per control layout */
 
 /* The player the enemies aim at (Core_PickNearerPlayer). */

@@ -201,4 +201,5 @@ extern unsigned long sound_play_count[256];  /* Sound_Play calls per sound id */
 void input_fill_keystate(void);                /* Input_PollKeyboard */
 void input_poll_joystick(int index, int slot); /* Input_PollJoystick */
 uint8_t input_dik_from_usb(int usb_scancode);  /* SDL2/SDL3 scancode -> DIK */
+extern const uint8_t *input_fuzz_keys;         /* the fuzz check's keys, OR'ed in (NULL: none) */
 const char *input_key_script(void);            /* ASTRO_KEYS_FILE contents or ASTRO_KEYS */

@@ -1538,6 +1538,17 @@ static void in_sound_helper(void)
     WR_REG(R_ECX, 4, sound_edge(0x3e8));
 }
 static void in_sound_stop(void) { wr32(0x556aec, below(0x40)); }
+/* Keys_Read: key states of every kind held down through the shell's
+ * keyboard read (bit 7, or any bits), histories of any byte (bit 7 carries
+ * into the next key). */
+static void in_keys(void)
+{
+    static uint8_t keys[256];
+    const unsigned pct = chance(20) ? 90 : 20;
+    for (int i = 0; i < 256; i++) keys[i] = chance(pct) ? (uint8_t)(chance(70) ? 0x80 : rnd()) : 0;
+    input_fuzz_keys = keys;
+    for (uint32_t i = 0; i < 0x100; i++) wr8(0x55cab0 + i, (uint8_t)(chance(20) ? rnd() : below(4)));
+}
 /* The frame's sound step: the hold-offs; up to ten sounds in sequence on
  * the game's lists and table (pan and volume at their edges), some on a
  * table in scratch memory with helpers of every kind (with hold-offs, and
@@ -4011,6 +4022,7 @@ static const target k_targets[] = {
     {"Sound_PlayFromList", f_44705b, in_sound_list, 50},
     {"Sound_StopPicked", f_4470f4, in_sound_stop, 10},
     {"Sound_Step", f_446ec8, in_sound_step, 200},
+    {"Keys_Read", f_40b7e4, in_keys, 50},
     {"Sound_Play03", f_4471ce, in_sound_helper, 10},
     {"Sound_Play2CAt", f_4471f8, in_sound_helper, 10},
     {"Sound_Play04", f_447222, in_sound_helper, 10},
@@ -4173,6 +4185,7 @@ int fuzz_run(const char *list)
         const unsigned long n = iter * t->weight / 100 ? iter * t->weight / 100 : 1;
         for (unsigned long k = 0; k < n; k++) {
             rand_regs();
+            input_fuzz_keys = NULL;                 /* (Keys_Read sets its own) */
             t->setup();
             call(t);
         }
