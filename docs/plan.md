@@ -94,10 +94,10 @@ Three stages; the first two are done, the third is the way to plain C.
 
 ### Stage C tasks
 
-Where it stands (2026-12-21, default build): 238 functions hand-written (123
-game-state entries, 113 register-exact, 2 unchecked), 736 unreachable or
-superseded ones stubbed (`re/unreachable.tsv`), 136 generated functions still
-linked (~0.18 MB of compiled code).
+Where it stands (2026-12-21, default build): 238 functions hand-written (124
+game-state entries, 112 register-exact, 2 unchecked), 740 unreachable or
+superseded ones stubbed (`re/unreachable.tsv`), 132 generated functions still
+linked (~0.17 MB of compiled code).
 
 Order from here:
 
@@ -141,7 +141,8 @@ Order from here:
         the remap helpers). The other 170 are reachable code the recordings
         miss: see Coverage. The plan's other candidates were not: the routine
         with the 16 bpp palette conversion (`0x413616`) runs every frame (only
-        its patched-encoding instructions are dead, and trap), and the DOS VGA
+        its patched-encoding instructions are dead, and trap; it is plain C
+        now, `palette.c`, and stops the same way), and the DOS VGA
         palette writes (`OUT`, `0x4137cf`..) are in command 14's handler,
         stubbed above
 - [x] **Shared register-level helpers**, as a library like the renderer:
@@ -395,8 +396,14 @@ Order from here:
           per-table routines stubbed; the point projection, the centred
           texture and both polygon fillers are called from plain C, their
           entries gone)
-    - [ ] Palette fades and flashes (`0x413562`), sounds in sequence and the
-          music's volume (`0x446ec8`), the keys (`0x40b7e4`)
+    - [x] Palette fades and flashes (`src/core/palette.c`, `0x413562`: the
+          fade, the timed cue, the flash scripts and the conversion
+          `0x413616`, stubbed; `Core_NextFrames` is called from plain C, its
+          entry gone). The 16 bpp conversion still stops the program, as the
+          generated code did: it runs on code the game patches for the
+          screen's pixel format, and the shell sets an 8-bit screen
+    - [ ] Sounds in sequence and the music's volume (`0x446ec8`), the keys
+          (`0x40b7e4`)
     - [ ] The wrappers `0x4267b8`, `0x426785`, `0x4244a8`, `0x42677a`,
           `0x413552`; `0x4256cc`, `0x4257a0` (enemies) and `0x433b65` (the
           contacts' pixel test), called from plain C

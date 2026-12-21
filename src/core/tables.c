@@ -95,32 +95,23 @@ HELPER_NOARGS(41b026, clear_finished_b, clear_finished_b_r)
  * 0x4bcb10 (dword = frame data, word = frame counter and count, word = frame
  * size): each steps its frame (wrapping to 0 at the count) and copies the
  * frame's pixels (size bytes) to the buffer from the pointer at 0x4be944 + 0x2d0.
+ * The frame's offset is the byte product sign-extended from 16 bits (MUL CL;
+ * CWDE). Its one caller is plain C (palette.c); its entry is gone.
  */
-HAND_FN(413849)
+void next_frames(void)
 {
     uint32_t edi = rd32(0x4be944u) + 0x2d0u, ebp = rd32(0x4bcb10u);
-    uint32_t esi = 0, eax = EAX, ecx = ECX;
-    uint16_t bx = 0x10;
-    do {
-        esi = rd32(ebp);
+    for (unsigned n = 0; n < 0x10; n++, ebp += 8) {
         const uint16_t w = rd16(ebp + 4);
-        uint8_t al = (uint8_t)w, ah = (uint8_t)(w >> 8);
-        ah++;
-        if (al == ah) ah = 0;
-        wr16(ebp + 4, (uint16_t)(al | ah << 8));
-        ecx = rd16(ebp + 6);
-        eax = (uint32_t)(int32_t)(int16_t)(uint16_t)(ah * (ecx & 0xff));
-        esi = add32(esi, eax);
-        copy_forward(edi, esi, ecx);
-        edi += ecx;
-        esi += ecx;
-        ecx = 0;
-        ebp = add32(ebp, 8);
-        bx = dec16(bx);
-    } while (!flag(R_ZF));
-    WR_REG(R_EAX, 4, eax); WR_REG(R_ECX, 4, ecx); WR_REG(R_EBX, 2, bx);
-    WR_REG(R_ESI, 4, esi); WR_REG(R_EDI, 4, edi); WR_REG(R_EBP, 4, ebp);
-    x86_ret();
+        const uint8_t count = (uint8_t)w;
+        uint8_t frame = (uint8_t)((w >> 8) + 1);
+        if (count == frame) frame = 0;
+        wr16(ebp + 4, (uint16_t)(count | frame << 8));
+        const uint16_t size = rd16(ebp + 6);
+        const uint32_t offset = (uint32_t)(int32_t)(int16_t)(uint16_t)(frame * (size & 0xff));
+        copy_forward(edi, rd32(ebp) + offset, size);
+        edi += size;
+    }
 }
 
 /*

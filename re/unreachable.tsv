@@ -775,3 +775,7 @@
 4191e1	MegaBomb_Step	superseded by playershots.c
 423d51	Armoured_Draw	superseded by playershots.c
 424252	KillObjects	superseded by sweep.c (its caller is plain C)
+413577	Palette_FadeStep	superseded by palette.c
+41381c	Palette_TimedCue	superseded by palette.c
+413616	Palette_Convert	superseded by palette.c (its 16 bpp path still stops: runtime-patched code)
+413849	Core_NextFrames	superseded by tables.c (its caller is plain C)

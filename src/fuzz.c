@@ -3387,6 +3387,73 @@ static void in_script_objects(void)
     so_objects2();
     so_objects3();
 }
+/* ---- the palette's step (palette.c) ---------------------------------------------------- */
+
+/* A palette in scratch memory (6-bit colours, sometimes any byte); the
+ * fade's values and steps; the 16 colour animations; the flash scripts
+ * (signed offsets, some large, ending at 0x7f) in the cue table, sometimes
+ * full; the screen's depth (8 bits, 24 or 32 with the channels anywhere; the
+ * 16-bit one stops both sides). */
+#define PAL_AT (SCRATCH + 0x50000)
+static void in_palette(void)
+{
+    const bool wide = chance(20);
+    for (uint32_t i = 0; i < 0x400; i++) wr8(PAL_AT + i, (uint8_t)(wide && chance(30) ? rnd() : below(0x40)));
+    for (uint32_t i = 0; i < 0x400; i++) wr8(PAL_AT + 0x400 + i, (uint8_t)below(0x40));
+    for (uint32_t i = 0; i < 0x300; i++) wr8(0x4bf48e + i, (uint8_t)below(0x40));
+    wr32(0x4be944, chance(30) ? 0x4bf48e : PAL_AT);
+    wr32(0x4be948, PAL_AT + 0x400);
+    static const uint16_t lefts[] = {0, 0, 1, 2};
+    wr16(0x4be94c, chance(70) ? lefts[below(4)] : (uint16_t)(1 + below(0x40)));
+    for (uint32_t i = 0; i < 0x2d0; i++) {
+        wr16(0x4be94e + 2 * i, (uint16_t)(chance(10) ? rnd() : below(0x4000)));
+        wr16(0x4be94e + 0x5a0 + 2 * i, (uint16_t)(chance(10) ? rnd() : below(0x100) - 0x80));
+    }
+    /* the animations: frames from a buffer in the middle of 64 KB (the offset is signed) */
+    const uint32_t anims = PAL_AT + 0x1000, frames = PAL_AT + 0x10000;
+    for (uint32_t i = 0; i < 0x20000; i += 4) wr32(frames - 0x8000 + i, rnd());
+    unsigned room = chance(20) ? 0x60 : 0x30;
+    for (uint32_t k = 0; k < 16; k++) {
+        const uint32_t r = anims + 8 * k;
+        const uint16_t size = (uint16_t)(room ? below(room < 9 ? room + 1 : 9) : 0);
+        room -= size;
+        wr32(r, frames + below(0x40));
+        const uint8_t count = (uint8_t)(chance(10) ? below(256) : 1 + below(8));
+        wr16(r + 4, (uint16_t)(count | (uint8_t)(chance(10) ? rnd() : below(count + 1u)) << 8));
+        wr16(r + 6, size);
+    }
+    wr32(0x4bcb10, anims);
+    /* the flash scripts and the cue table */
+    const uint32_t scripts = PAL_AT + 0x2000;
+    for (uint32_t k = 0; k < 26; k++) {
+        const uint32_t s = scripts + 0x40 * k;
+        const unsigned len = below(12);
+        const bool big = chance(20);
+        for (unsigned i = 0; i < 3 * len; i++) wr8(s + i, (uint8_t)(big ? (chance(50) ? 0x40 + below(0x3f) : 0xc1 - below(0x40)) : below(17) - 8));
+        for (unsigned i = 3 * len; i < 0x40; i++) wr8(s + i, 0x7f);
+    }
+    const unsigned pct = chance(20) ? 100 : chance(50) ? 30 : 0;
+    uint16_t live = 0;
+    for (uint32_t i = 0; i < 25; i++) {
+        const bool on = chance(pct);
+        wr32(0x519c40 + 8 * i, on ? scripts + 0x40 * below(25) + 3 * below(3) : 0);
+        wr32(0x519c44 + 8 * i, on ? (chance(60) ? 0 : below(3)) : rnd());
+        live += on;
+    }
+    wr16(0x4ba908, live);
+    wr32(0x4ba910, chance(50) ? 0 : 1 + below(4));
+    wr32(0x4ba90c, scripts + 0x40 * 25);
+    wr32(0x46ffa0, rnd());
+    /* the screen */
+    const unsigned mode = below(4);
+    wr32(0x55c374, mode == 0 ? 24 : mode == 1 ? 32 : 8);
+    wr32(0x55c39c, mode != 2);
+    static const uint8_t channels[][3] = {{0, 1, 2}, {2, 1, 0}, {1, 2, 3}, {3, 2, 1}, {0, 0, 0}};
+    const unsigned c = below(5);
+    wr32(0x55c390, channels[c][0]); wr32(0x55c394, channels[c][1]); wr32(0x55c398, channels[c][2]);
+    wr32(0x55c7f0, chance(50) ? 0 : rnd() & 0xff000000);
+}
+
 /* ---- the players' shots drawn, the mega bombs and the armoured objects (playershots.c) - */
 
 /* A halved coordinate (the screen's `span` pixels, x2): on the screen, or up
@@ -3952,6 +4019,7 @@ static const target k_targets[] = {
     {"EnemyShots_Step", f_41b37e, in_enemy_shots, 200},
     {"PlayerShots_Step", f_418593, in_player_shots, 200},
     {"Armoured_Step", f_423d46, in_armoured_step, 200},
+    {"Palette_Step", f_413562, in_palette, 200},
     {"FinalBoss_Step", f_43060a, in_final_boss, 100},
     {"Player_Move", f_4162a4, in_player_move, 50},
     {"Player_ShipState", f_414884, in_ship_state, 50},
