@@ -94,10 +94,10 @@ Three stages; the first two are done, the third is the way to plain C.
 
 ### Stage C tasks
 
-Where it stands (2026-12-21, default build): 240 functions hand-written (125
-game-state entries, 113 register-exact, 2 unchecked), 757 unreachable or
-superseded ones stubbed (`re/unreachable.tsv`), 113 generated functions still
-linked (~0.15 MB of compiled code).
+Where it stands (2026-12-21, default build): 246 functions hand-written (125
+game-state entries, 119 register-exact, 2 unchecked), 757 unreachable or
+superseded ones stubbed (`re/unreachable.tsv`), 107 generated functions still
+linked (~0.14 MB of compiled code).
 
 Order from here:
 
@@ -415,7 +415,30 @@ Order from here:
           (`contacts.c`, leaving the registers as the original does)
   - [ ] **Milestone: all gameplay in C** (menus and set-up still generated)
   - [ ] Commands outside gameplay: logos, title, menu and options, hall
-        of fame, ending
+        of fame, ending (all in the 640x480 true-colour menu mode; the
+        helpers are called by generated code, so register-exact until
+        their callers are C)
+    - [x] The drawing primitives (`src/core/menudraw.c`): the dirty
+          rectangles' presentation `0x446bfc`, the text `0x446cd7`, the
+          block copy `0x446d4e`, the additive glyph `0x446da9`, the first
+          key `0x446e32`, the hall of fame's lines `0x446e5a` (already
+          hand-written before: the dirty rectangle `0x446bc6`, the screen
+          copy `0x446c99`, the reset `0x445a93`, the run copy `0x44688f`,
+          the hall of fame's insertion `0x444a7c`)
+    - [ ] The effects and the layout: the slide-in `0x446608` and its
+          step `0x4466c3` (`0x446831`), the text layout
+          `0x4468c1` and its reveal `0x44695d`, the blinking prompt
+          `0x446b1d`
+    - [ ] The option lists' helpers `0x445ec1`..`0x44604c`, and
+          `0x4455e0`, `0x4457db`, `0x444e39`, `0x444d33`,
+          `0x444dc5`, `0x44535c`
+    - [ ] The screens' frame loops `0x445aca`, `0x445b4b`, `0x445bf1`,
+          `0x445c73`, `0x444b5f`, `0x44590c` (with `0x40b7d4`, `0x413552`)
+    - [ ] The option screens `0x444646`, `0x4444ae`..`0x4445ea`,
+          `0x445039`..`0x44567f`, `0x445691`..`0x445987`
+    - [ ] The commands: the menu `0x4443ae` (with `0x445a04`, `0x445a5f`,
+          `0x445e84`), the ending `0x446195`, the menu mode's set-up
+          `0x44607a`
   - [ ] Start-up and per-level set-up commands
 - [ ] **Coverage**: more recordings, since a check only covers what is played,
       and the comparison ends with the generated code. Done: the special

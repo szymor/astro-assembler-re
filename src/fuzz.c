@@ -174,6 +174,102 @@ static void in_copy_screen(void)
     wr32(0x55c800, width + (chance(50) ? 0 : 4 * below(64)));
     rand_bytes(SCRATCH, 64);                          /* the rest is whatever is there */
 }
+/* The menus' drawing (menudraw.c): the 640x480 back buffer (3 or 4 bytes a
+ * pixel, the channels in any order, rows sometimes padded) in scratch
+ * memory, the screen in the second area, the background picture and the
+ * font's pictures (four glyphs in two colours, 42 by 35, 3 bytes a pixel)
+ * after it; the glyph records some without a picture. */
+#define MENU_PICTURE (SCRATCH2 + 0x200000u)
+#define MENU_FONT    0x03000000u
+#define MENU_TEXT    0x03100000u
+static void menu_surface(void)
+{
+    const uint32_t bpp = 3 + below(2), pitch = 640 * bpp + (chance(30) ? 4 * below(16) : 0);
+    wr32(0x55b5d8, bpp);
+    wr32(0x55b5dc, pitch);
+    wr32(0x55b610, SCRATCH);
+    wr32(0x55c7fc, SCRATCH2);
+    wr32(0x55c800, pitch + (chance(50) ? 0 : 4 * below(16)));
+    wr32(0x50f2a4, MENU_PICTURE);
+    static const uint8_t perms[6][3] = {{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}};
+    const uint8_t *p = perms[below(6)];
+    for (int i = 0; i < 3; i++) wr32(0x55b5e4 + 4 * i, p[i] + (bpp == 4 && chance(30)));
+}
+static void menu_font(void)
+{
+    wr32(0x556ac4, MENU_FONT);
+    for (uint32_t i = 0; i < 8 * 0x1200; i++) wr8(MENU_FONT + i, chance(40) ? 0 : (uint8_t)rnd());
+    for (uint32_t c = 0; c < 0x60; c++) {
+        wr32(0x5107bc + 8 * c, chance(15) ? 0xffffffffu : 0x1200 * below(4));
+        wr32(0x5107c0 + 8 * c, below(50));
+    }
+    for (uint32_t k = 0; k < 8; k++) wr32(0x510998 + 4 * k, 0x4800 * below(2));
+}
+static void in_add_glyph(void)
+{
+    menu_surface();
+    menu_font();
+    WR_REG(R_EAX, 4, 1 + below(64));
+    WR_REG(R_ECX, 4, 1 + below(40));
+    WR_REG(R_EDX, 4, below(600));
+    WR_REG(R_EBX, 4, below(440));
+    WR_REG(R_ESI, 4, MENU_FONT + below(0x100));
+}
+static void in_copy_block(void)
+{
+    menu_surface();
+    for (uint32_t i = 0; i < 0x1000; i++) wr32(MENU_PICTURE + 4 * below(0x4b000), rnd());
+    const uint32_t x = below(640), y = below(480);
+    wr32(0x46ff5c, x); wr32(0x46ff64, y);
+    wr32(0x46ff60, chance(10) ? 0 : 1 + below(640 - x));
+    wr32(0x46ff68, 1 + below(480 - y));
+}
+static void in_draw_text(void)
+{
+    menu_surface();
+    menu_font();
+    uint32_t at = MENU_TEXT;
+    for (uint32_t n = below(4); n; n--) {
+        wr32(at, below(300)); wr32(at + 4, below(440)); at += 8;
+        for (uint32_t k = below(8); k; k--) wr8(at++, (uint8_t)(0x20 + below(0x60)));
+        wr8(at++, 0);
+    }
+    wr32(at, 0xffffffffu);
+    wr32(0x46ff6c, 4 * below(8));
+    WR_REG(R_ESI, 4, MENU_TEXT);
+}
+static void in_present(void)
+{
+    menu_surface();
+    wr32(0x55c804, chance(20));
+    const uint32_t n = chance(20) ? 0 : 1 + below(5);
+    for (uint32_t i = 1; i <= 8; i++) wr32(0x517c5c + 0x14 * i, 0);
+    for (uint32_t i = 0; i < n; i++) {
+        const uint32_t e = 0x517c5c + 0x14 * (1 + i), x0 = below(640), y0 = below(480);
+        wr32(e, 1 + below(3));
+        wr32(e + 4, x0); wr32(e + 8, x0 + (chance(10) ? 0 : below(640 - x0 + 1)));
+        wr32(e + 0xc, y0); wr32(e + 0x10, y0 + 1 + below(480 - y0));
+    }
+    wr32(0x517c6c, n);
+    for (uint32_t i = 0; i < 0x400; i++) wr32(SCRATCH + 4 * below(0x4b000), rnd());
+}
+static void in_first_key(void)
+{
+    const unsigned kind = below(4);                 /* none; one; several; only the last */
+    for (uint32_t i = 0; i < 256; i++) wr8(G_KEY_HISTORY + i, (uint8_t)(kind == 2 ? below(4) : 2 * below(2)));
+    if (kind == 1) wr8(G_KEY_HISTORY + (chance(50) ? 252 + below(4) : below(256)), 1);
+    if (kind == 3) wr8(G_KEY_HISTORY + 255, 1);
+}
+static void in_hof_lines(void)
+{
+    for (uint32_t i = 0; i < 8; i++) {
+        const uint32_t e = 0x46f498 + 8 * i;
+        for (int k = 0; k < 3; k++) wr8(e + k, (uint8_t)(0x41 + below(26)));
+        wr8(e + 3, (uint8_t)below(10));
+        wr32(e + 4, chance(20) ? edge32() : chance(50) ? below(100000) : below(10000000));
+    }
+    for (uint32_t c = 0; c < 0x60; c++) wr32(0x5107c0 + 8 * c, below(50));
+}
 static void in_set_record_fields(void) { wr32(0x4a95d0, below(5)); }
 static void in_bind_keys(void) { rand_bytes(G_KEY_LAYOUTS, 24); }
 /* 444a7c: a high-score table of 8 (name, score) pairs, scores descending. */
@@ -4117,6 +4213,12 @@ static const target k_targets[] = {
     {"Core_StepEntriesC", f_41abba, in_step_entries_c, 100},
     {"Core_StepDeadlines", f_41bd40, in_step_deadlines, 100},
     {"Core_CopyScreen", f_446c99, in_copy_screen, 5},
+    {"Menu_AddGlyph", f_446da9, in_add_glyph, 20},
+    {"Menu_CopyBlock", f_446d4e, in_copy_block, 10},
+    {"Menu_DrawText", f_446cd7, in_draw_text, 20},
+    {"Menu_Present", f_446bfc, in_present, 10},
+    {"Menu_FirstKey", f_446e32, in_first_key, 20},
+    {"Menu_HallOfFameLines", f_446e5a, in_hof_lines, 20},
     {"Core_SetRecordFields", f_430874, in_set_record_fields, 10},
     {"Input_KeyboardP1_Layout2", f_416ba8, in_bind_keys, 10},
     {"Input_KeyboardP1_Layout3", f_416baf, in_bind_keys, 10},
