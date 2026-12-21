@@ -1517,11 +1517,7 @@ static void e10_fan(uint32_t e, uint32_t dist)
         wr16(0x46ff3cu, rd16(e + 0x28));
         wr16(0x46ff48u, 0x2710);
         wr32(G_SHOT_EFFECT, 0);
-        WR_REG(R_EAX, 2, rd16(E10_GUN_Y));
-        WR_REG(R_ECX, 2, (uint16_t)(rd16(E10_GUN_X) - rd16(G_SCROLL_X)));
-        WR_REG(R_EBX, 2, (uint16_t)(a << 2));
-        WR_REG(R_EDX, 2, rd16(e + 0x4a));
-        core_call(f_41bc3e, 0x4266acu);
+        hazard_spawn((uint16_t)(rd16(E10_GUN_X) - rd16(G_SCROLL_X)), rd16(E10_GUN_Y), (uint16_t)(a << 2), rd16(e + 0x4a));
         angle = (uint16_t)(angle + step);
     } while (--n);
     cue_add(0x4bc1d1u, 0);

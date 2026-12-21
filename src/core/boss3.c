@@ -307,7 +307,7 @@ static void mines(void)
     sound(0x447cc3, 0x3e8);
     const bool second = rd16(0x498544u) & 1;
     const uint32_t e = limb(second ? 3 : 2), hand = e + LIMB_HAND;
-    hazard(&k_hazard, angle_index(degrees(rd32(TURNED) + rd32(e + LIMB_UPPER_ANGLE))), hand, hand + 4, second ? 0x42da77u : 0x42d98bu);
+    hazard(&k_hazard, angle_index(degrees(rd32(TURNED) + rd32(e + LIMB_UPPER_ANGLE))), hand, hand + 4);
     const gun_flash k = {0x4b0564, hand + 2, hand + 6, -0x4f, -0x42, 0x9f, 0x85, 1};
     flash(&k);
     add16_at(0x498544u, -1);

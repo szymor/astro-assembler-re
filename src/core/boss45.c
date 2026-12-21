@@ -498,11 +498,7 @@ static void b5_fire_hazards(void)
         wr16(0x46ff40, 0);
         wr16(0x46ff48, 0x1a4);
         wr32(G_SHOT_EFFECT, 0);
-        WR_REG(R_ECX, 4, rd32(B5_X) - 0xa);
-        WR_REG(R_EAX, 4, rd32(B5_Y) - 8);
-        WR_REG(R_EBX, 2, (uint16_t)(0x168 + 0x2d0 * i));
-        WR_REG(R_EDX, 2, 8);
-        core_call(f_41bc3e, 0x4305c7u);
+        hazard_spawn((uint16_t)(rd32(B5_X) - 0xa), (uint16_t)(rd32(B5_Y) - 8), (uint16_t)(0x168 + 0x2d0 * i), 8);
     }
     cue_add(0x4bc9e8, 0);
     sound(0x447cc3, 0x3e8);

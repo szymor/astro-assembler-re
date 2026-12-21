@@ -67,6 +67,10 @@ void sort_descending(uint32_t keys, uint32_t vals, uint32_t lo, uint32_t hi);
  * EBP). */
 void project_points(uint32_t points, uint16_t n, uint32_t obj);
 
+/* Math_VectorAngle (0x42aab2, math.c): the angle of the vector (x, y) (the
+ * original: ECX, EDX; the vector also goes to 0x46ffc8 / 0x46ffcc). */
+uint16_t vector_angle(uint32_t x, uint32_t y);
+
 /* Math_PlanMove3D (0x41faa8, only called from here now): the move from the
  * point at `from` to the one at `to` at the speed in 0x46ff6c: the velocity
  * at `vel`, and `to` where its whole frames end. */
@@ -129,6 +133,11 @@ void spawn_bullets(uint32_t dist, uint32_t type);
 /* 0x41b6e8: `n` bullets of `type` from the point Core_PlayerDistance left, the
  * first at `angle`, each `step` further; with the muzzle effect. */
 void spawn_fan(uint16_t angle, uint16_t step, uint16_t n, uint32_t type);
+/* 0x41bc3e: a hazard (a shape of the table at 0x51fd6e) at the point (x, y)
+ * (the original: CX, AX; nothing when y is outside 0..0x15e), moving at
+ * `angle` (BX), of `type` (DX), with the values the caller set at 0x46ff3c..
+ * 0x46ff48, and the muzzle effect 0x46ff84 names (0: none). */
+void hazard_spawn(uint16_t x, uint16_t y, uint16_t angle, uint16_t type);
 
 /* An angle wrapped once into [0, 0x2d0) (Core_WrapAngle16, 0x41b54b), and a
  * byte offset into the sine table into [0, 0xb40) (Core_WrapIndex, 0x41cf6b). */

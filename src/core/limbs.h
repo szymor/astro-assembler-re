@@ -188,6 +188,6 @@ bool gun_fires(const gun *g, uint32_t at_x, uint32_t at_y, uint32_t left, uint32
  * x and y. False when there is no free one. */
 typedef struct { uint32_t pictures, x, y; int8_t left, top; uint8_t w, h, layer; } gun_flash;
 bool flash(const gun_flash *k);
-/* 0x41bc3e: a hazard from the place at (x, y). */
+/* 0x41bc3e (hazard_spawn): a hazard from the place at (x, y). */
 typedef struct { uint16_t v46, v3c, v42, v40, v3e, dx; } hazard_kind;
-void hazard(const hazard_kind *k, uint32_t angle, uint32_t at_x, uint32_t at_y, uint32_t ret);
+void hazard(const hazard_kind *k, uint32_t angle, uint32_t at_x, uint32_t at_y);

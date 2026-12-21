@@ -56,11 +56,12 @@ void plan_move(uint32_t from, uint32_t to, uint32_t vel)
  * ratio, rounded to a byte) to index an arc-sine table in the arena
  * (0x1f4e73), and the signs pick the quadrant from the table at 0x4b0bbe. A
  * zero vector returns at once with EBX = 0. EAX's low word, ECX, EDX and ESI
- * keep the intermediate values.
+ * keep the intermediate values. One worker on a register set: vector_angle
+ * (helpers.h) runs it for plain C, the entry for the generated callers.
  */
-HAND_FN(42aab2)
+static void vector_angle_r(regs32 *r)
 {
-    const uint32_t x = ECX, y = EDX;
+    const uint32_t x = r->ecx, y = r->edx;
     wr32(0x46ffc8u, x);
     wr32(0x46ffccu, y);
     const uint32_t xx = x * x, yy = y * y;
@@ -70,8 +71,7 @@ HAND_FN(42aab2)
     uint32_t ebx = len;
     test32(ebx, 0xffffffffu);                                           /* OR EBX, [len] */
     if (flag(R_ZF)) {
-        WR_REG(R_EAX, 4, eax); WR_REG(R_EBX, 4, ebx); WR_REG(R_ECX, 4, xx); WR_REG(R_EDX, 4, yy);
-        x86_ret();
+        r->eax = eax; r->ebx = ebx; r->ecx = xx; r->edx = yy;
         return;
     }
     cmp32(xx, yy);
@@ -103,7 +103,25 @@ HAND_FN(42aab2)
     if (flag(R_SF)) bx = neg16(bx);
     bx = add16(bx, rd16(ecx));
     set_lo16(&ebx, bx);
-    WR_REG(R_EAX, 4, eax); WR_REG(R_EBX, 4, ebx); WR_REG(R_ECX, 4, ecx); WR_REG(R_EDX, 4, edx); WR_REG(R_ESI, 4, esi);
+    r->eax = eax; r->ebx = ebx; r->ecx = ecx; r->edx = edx; r->esi = esi;
+}
+
+uint16_t vector_angle(uint32_t x, uint32_t y)
+{
+    const regs32 before = regs_load();
+    regs32 r = before;
+    r.ecx = x;
+    r.edx = y;
+    vector_angle_r(&r);
+    diff_poison_regs(&before, &r);
+    return (uint16_t)r.ebx;
+}
+
+HAND_FN(42aab2)
+{
+    regs32 r = regs_load();
+    vector_angle_r(&r);
+    regs_store(&r);
     x86_ret();
 }
 

@@ -218,7 +218,7 @@ static void spawn_bullets_r(regs32 *r)
     spawn_angle_r(r);
 }
 
-/* 0x41b6e8 (its generated version serves the callers that are left). */
+/* 0x41b6e8 in plain C (its callers are plain C now; the generated version is stubbed). */
 void spawn_fan(uint16_t angle, uint16_t step, uint16_t n, uint32_t type)
 {
     const regs32 before = regs_load();
@@ -234,6 +234,55 @@ void spawn_fan(uint16_t angle, uint16_t step, uint16_t n, uint32_t type)
         wr16(G_SHOT_ANGLE, (uint16_t)(rd16(G_SHOT_ANGLE) - 1));
     } while (rd16(G_SHOT_ANGLE));
     diff_poison_regs(&before, &r);
+}
+
+/* 0x41bc3e in plain C (its generated version serves the one generated
+ * caller left, 0x4258ec): the muzzle effect first, if any, in a record of
+ * Core_FindFreeSlot100 placed as spawn_angle_r places it, then the hazard in
+ * the next free shape (0x1e bytes after 0x51fd6e; 0x4b16b6 counts them),
+ * its position as 17.15. The original changes EAX and ECX. */
+void hazard_spawn(uint16_t x16, uint16_t y16, uint16_t angle, uint16_t type)
+{
+    const uint32_t x = (uint32_t)(int32_t)(int16_t)x16, y = (uint32_t)(int32_t)(int16_t)y16;
+    if (y <= 0x15eu) {
+        const uint32_t effect = rd32(G_SHOT_EFFECT);
+        const uint32_t slot = effect ? free_slot100() : 0;
+        if (slot) {
+            wr32(slot, effect);
+            wr16(slot + 4, 0);
+            wr16(slot + 6, (uint16_t)(x - 0x20 + rd16(G_SCROLL_X)));
+            wr16(slot + 8, (uint16_t)((y - 0x1b) * 0x1e));
+            wr32(slot + 0xa, 0);
+            wr32(slot + 0xe, 0);
+            wr16(slot + 0x12, 0);
+            wr16(slot + 0x14, 0);
+            wr16(slot + 0x16, 0x20);
+            wr16(slot + 0x18, 0x1b);
+            wr16(slot + 0x1a, 1);
+            wr16(slot + 0x1c, 0);
+            wr8(slot + 0x1e, 2);
+            wr8(slot + 0x1f, 8);
+            wr16(0x4b04c8u, (uint16_t)(rd16(0x4b04c8u) + 1));
+        }
+        wr16(0x4b16b6u, (uint16_t)(rd16(0x4b16b6u) + 1));
+        uint32_t h = 0x51fd6eu;
+        do h += 0x1e; while (rd16(h));
+        wr32(h + 2, x << 15);
+        wr32(h + 6, y << 15);
+        wr16(h + 0xa, angle);
+        wr16(h + 0xc, rd16(0x46ff46u));
+        wr16(h + 0xe, rd16(0x46ff44u));
+        wr16(h + 0x10, rd16(0x46ff42u));
+        wr16(h + 0x12, rd16(0x46ff40u));
+        wr16(h + 0x14, rd16(0x46ff3eu));
+        wr16(h + 0x16, type);
+        wr16(h + 0x18, rd16(0x46ff3cu));
+        wr32(h + 0x1a, 0);
+        wr16(h, rd16(0x46ff48u));
+    }
+    DIFF_POISON(R_EAX, 4);
+    DIFF_POISON(R_ECX, 4);
+    DIFF_POISON_FLAGS();
 }
 
 void spawn_bullets(uint32_t dist, uint32_t type)

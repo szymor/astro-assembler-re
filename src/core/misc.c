@@ -74,24 +74,3 @@ HAND_FN(446c99)
     x86_ret();
 }
 
-/* 4233c9: AX, BX = the position (0x46ff50, 0x46ff52) moved by the table vector at index EDX (times the radius at EBP+0x48). */
-HAND_FN(4233c9)
-{
-    uint16_t ax = rd16(0x46ff50), bx = rd16(0x46ff52);
-    const uint32_t edx = (EDX << 2) + rd32(G_ARENA_BASE);
-    int32_t ecx = (int16_t)rd16(edx + 0x1f4f74), dx = (int16_t)rd16(edx + 0x1f4f76);
-    const uint32_t esi = rd16(EBP + 0x48);
-    ecx = (int32_t)((uint32_t)ecx * esi);
-    dx = (int32_t)((uint32_t)dx * esi);
-    ecx = (int32_t)((uint32_t)ecx * 0xd5u);
-    dx >>= 14;
-    ecx >>= 22;
-    bx = add16(bx, (uint16_t)dx);
-    ax = sub16(ax, (uint16_t)ecx);
-    WR_REG(R_EAX, 2, ax);
-    WR_REG(R_EBX, 2, bx);
-    WR_REG(R_ECX, 4, (uint32_t)ecx);
-    WR_REG(R_EDX, 4, (uint32_t)dx);
-    WR_REG(R_ESI, 4, esi);
-    x86_ret();
-}

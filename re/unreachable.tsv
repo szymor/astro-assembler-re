@@ -745,3 +745,13 @@
 41ca4d	Puffs_Step	superseded by effectsdraw.c
 41cb5a	Puffs_Show	superseded by effectsdraw.c
 41cc60	Rings_Step	superseded by effectsdraw.c
+422817	Carriers_Step	superseded by scriptobjs.c
+422aa5	Objects1_Step	superseded by scriptobjs.c
+422cb8	Objects2_Step	superseded by scriptobjs.c
+422fd0	Objects3_Step	superseded by scriptobjs.c
+41b53f	Core_AimAngle	superseded by stage.c (its callers are plain C)
+41b568	Enemy_SpawnAtAngle	superseded by stage.c (its callers are plain C)
+41b6e8	Enemy_SpawnFan	superseded by stage.c (its callers are plain C)
+4233c9	Core_VectorOffset	superseded by scriptobjs.c
+447733	Sound_Play0F	superseded by sound.c (its callers are plain C)
+447757	Sound_Play10	superseded by sound.c (its callers are plain C)

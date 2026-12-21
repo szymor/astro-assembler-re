@@ -370,8 +370,8 @@ static void volleys(void)
 /* 0x429f7c: open, a pair of hazards (0x41bc3e) at a time from its sides. */
 static void mines(void)
 {
-    static const struct { uint32_t angle, x, y, ret; } k_sides[2] = {
-        {0x3c0000, 0x497d14, 0x497d10, 0x42a0a0}, {0x780000, 0x497d1c, 0x497d18, 0x42a127},
+    static const struct { uint32_t angle, x, y; } k_sides[2] = {
+        {0x3c0000, 0x497d14, 0x497d10}, {0x780000, 0x497d1c, 0x497d18},
     };
     static const gun_flash k_flash[2] = {
         {0x4b0510, 0x497d16, 0x497d12, -0x63, -0x53, 0xc7, 0xa6, 2}, {0x4b0510, 0x497d1e, 0x497d1a, -0x63, -0x53, 0xc7, 0xa6, 2},
@@ -398,7 +398,7 @@ static void mines(void)
     const uint16_t speed = (uint16_t)((rd16(G_SHOT_MIN) + 1) << 5);
     const hazard_kind k = {0x18, 0xc, speed, 1, (uint16_t)(speed + 0x60), 4};
     for (int i = 0; i < 2; i++) {
-        hazard(&k, angle_index(facing(k_sides[i].angle)), k_sides[i].x, k_sides[i].y, k_sides[i].ret);
+        hazard(&k, angle_index(facing(k_sides[i].angle)), k_sides[i].x, k_sides[i].y);
     }
     cue_add(0x4bc7e9, 0);
     if (flash(&k_flash[0])) flash(&k_flash[1]);

@@ -309,7 +309,7 @@ bool flash(const gun_flash *k)
     return true;
 }
 
-void hazard(const hazard_kind *k, uint32_t angle, uint32_t at_x, uint32_t at_y, uint32_t ret)
+void hazard(const hazard_kind *k, uint32_t angle, uint32_t at_x, uint32_t at_y)
 {
     wr16(0x46ff46u, k->v46);
     wr16(0x46ff44u, 4);
@@ -319,9 +319,6 @@ void hazard(const hazard_kind *k, uint32_t angle, uint32_t at_x, uint32_t at_y, 
     wr16(0x46ff3eu, k->v3e);
     wr16(0x46ff48u, 0x2710);
     wr32(G_SHOT_EFFECT, 0);
-    WR_REG(R_EBX, 2, angle);
-    WR_REG(R_ECX, 4, (uint32_t)((int32_t)(rd32(at_x) + 0x4000) >> 15));
-    WR_REG(R_EAX, 4, (uint32_t)((int32_t)(rd32(at_y) + 0x4000) >> 15));
-    WR_REG(R_EDX, 2, k->dx);
-    core_call(f_41bc3e, ret);
+    hazard_spawn((uint16_t)((int32_t)(rd32(at_x) + 0x4000) >> 15), (uint16_t)((int32_t)(rd32(at_y) + 0x4000) >> 15),
+                 (uint16_t)angle, k->dx);
 }

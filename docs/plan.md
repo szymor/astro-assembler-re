@@ -94,10 +94,10 @@ Three stages; the first two are done, the third is the way to plain C.
 
 ### Stage C tasks
 
-Where it stands (2026-12-21, default build): 240 functions hand-written (123
-game-state entries, 115 register-exact, 2 unchecked), 706 unreachable or
-superseded ones stubbed (`re/unreachable.tsv`), 164 generated functions still
-linked (~0.26 MB of compiled code).
+Where it stands (2026-12-21, default build): 240 functions hand-written (124
+game-state entries, 114 register-exact, 2 unchecked), 716 unreachable or
+superseded ones stubbed (`re/unreachable.tsv`), 154 generated functions still
+linked (~0.22 MB of compiled code).
 
 Order from here:
 
@@ -358,7 +358,7 @@ Order from here:
     - [x] Levels 4 and 5 (`src/core/boss45.c`): the chain and the five-part
           model on their recorded courses, drawn before or after the others
           (`Boss4_Step` `0x42f457`, `Boss5_Step` `0x42fd83`, `Boss45_Draw`
-          `0x4267c3`), and their guns. `0x41bc3e` (a hazard) stays generated
+          `0x4267c3`), and their guns. `0x41bc3e` (a hazard) is plain C now
     - [x] The final boss (`finalboss.c`, `FinalBoss_Step` `0x43060a`): the
           outer part, the turrets and the dome (one routine set), the core
           and its six attacks; with them the script's objects 4 (`0x423e4e`)
@@ -377,8 +377,10 @@ Order from here:
         capsules' markers (`Capsule_Markers` `0x415b76`). The hall of fame is
         in the commands outside gameplay
   - [ ] What else of a frame is still generated (steps called by `frame.c`):
-    - [ ] The script's objects (`0x4227ee`: `0x422817`, `0x422aa5`,
-          `0x422cb8`, `0x422fd0`), with the hazard `0x41bc3e`
+    - [x] The script's objects (`src/core/scriptobjs.c`, `0x4227ee`: the
+          carriers and objects 1-3, their per-table routines stubbed), with
+          the hazard `0x41bc3e` (`hazard_spawn` in `stage.c`, for all the
+          plain-C callers; the generated one serves `0x4258ec`)
     - [x] Explosions, effects and decorations drawn by layer
           (`src/core/effectsdraw.c`: the 14 steps over nine tables, their
           per-record routines stubbed; the discs, the ring, the blended faces

@@ -3262,6 +3262,189 @@ static void in_textures(void)
     texture = true;
     fx_table(0x526cd0, 0x28, 50, chance(30) ? 5 : 20, false, fill_texture, 0x4acccc, 0);
 }
+/* ---- the script's objects (scriptobjs.c) ---------------------------------------------- */
+
+/* Up to four records of each table (the shots' records, with their death
+ * handlers), on the screen and near its edges; their lists, pictures and
+ * guns in scratch memory from SO_LISTS; free bullets and shapes for all they
+ * can fire (objects 3's ring: four hazards at most). */
+#define SO_LISTS (SCRATCH + 0x30000)
+static uint32_t so_pictures(uint32_t k, uint32_t n)
+{
+    const uint32_t list = SO_LISTS + 0x1000 * k;
+    for (uint32_t i = 0; i < n; i++) wr32(list + 4 * i, fx_sprite(below(32)));
+    return list;
+}
+static uint16_t so_count(void) { static const uint16_t k[] = {0, 1, 2, 0x7ffe, 0x7fff, 0xfffe, 0xffff}; return chance(20) ? k[below(7)] : (uint16_t)below(40); }
+static uint16_t so_step(void) { return (uint16_t)(chance(10) ? edge16() : below(9) - 4); }
+static uint16_t so_x(void) { return (uint16_t)(chance(10) ? edge16() : below(0x2c0) - 0x20); }
+static uint16_t so_y30(void) { return (uint16_t)(chance(10) ? 0x2edc + below(8) : chance(10) ? edge16() : below(0x1900)); }
+static void so_carriers(void)
+{
+    at_object1();
+    const uint32_t arena = rd32(G_ARENA_BASE);
+    uint16_t falling = 0;
+    wr8(0x4711ba, (uint8_t)(1 + below(8)));
+    wr8(0x4711bb, (uint8_t)(1 + below(8)));
+    wr16(0x4711bc, (uint16_t)below(40));
+    wr32(0x4711c0, FX_SPRITES - arena);
+    for (uint32_t i = 0; i < 11; i++) wr16(0x4711c4 + 2 * i, (uint16_t)(8 * below(32)));
+    for (uint32_t i = 0; i < 8; i++) wr16(0x4711da + 2 * i, (uint16_t)(8 * below(32)));
+    for (uint32_t i = 1; i <= 4; i++) {
+        const uint32_t e = 0x528f14 + 0x14 * i, list = SO_LISTS + 0x20000 + 0x40 * i;
+        falling += rd16(e) == 2;
+        wr16(e + 2, (uint16_t)(chance(10) ? (chance(50) ? -0x44 + below(8) : 0x31c + below(8)) : below(0x300)));
+        wr16(e + 4, (uint16_t)(chance(10) ? 0x3560 + below(0x20) : chance(5) ? below(0x10) - 8 : below(0x3000)));
+        wr16(e + 6, rd16(e) == 2 ? so_count() : so_step());
+        wr16(e + 8, rd16(e) == 2 ? (uint16_t)(2 * below(11)) : so_step());
+        wr16(e + 0xa, (uint16_t)(chance(30) ? 0 : 1 + below(3)));
+        for (uint32_t m = 0; m < 6; m++) {
+            wr16(list + 6 * m, so_step());
+            wr16(list + 6 * m + 2, so_step());
+            wr16(list + 6 * m + 4, (uint16_t)(chance(20) ? 0 : 1 + below(4)));
+        }
+        wr32(e + 0xc, list);
+        wr16(e + 0x10, (uint16_t)(2 * below(7)));
+        wr16(e + 0x12, (uint16_t)(below(12) - 2));
+    }
+    wr16(0x4711b8, falling);
+}
+/* The gun's and the pictures' fields objects 1-3 share (+12.. and +1e..). */
+static void so_gun(uint32_t e, uint32_t k, uint32_t pictures, bool ring)
+{
+    wr16(e + 0x12, (uint16_t)(below(12) - 2));
+    wr16(e + 0x14, (uint16_t)(1 + below(20)));
+    wr16(e + 0x16, (uint16_t)below(0x2d0));
+    wr16(e + 0x18, (uint16_t)(chance(50) ? below(0x40) : 32 * below(0x2d0)));
+    const uint8_t mode = (uint8_t)(ring && chance(40) ? 3 : below(ring ? 5 : 4));
+    wr16(e + 0x1a, (uint16_t)(mode == 0 ? below(4) : 1 + below(4)));
+    wr16(e + 0x1c, (uint16_t)(mode | (chance(20) ? 0x8000 : 0)));
+    wr32(e + 0x1e, so_pictures(k, pictures));
+    wr32(e + 0x22, so_pictures(k + 1, 8));
+    wr32(e + 0x26, 0);
+    wr16(e + 0x2a, (uint16_t)(1 + below(0x40)));
+    wr16(e + 0x2c, (uint16_t)(1 + below(0x40)));
+    wr16(e + 0x3e, (uint16_t)below(0x40));
+    wr16(e + 0x40, (uint16_t)below(0x40));
+    wr16(e + 0x42, (uint16_t)(4 * below(12)));
+}
+static void so_pairs(uint32_t e, uint32_t list)
+{
+    for (uint32_t m = 0; m < 8; m++) {
+        wr16(list + 4 * m, (uint16_t)chance(30));
+        wr16(list + 4 * m + 2, (uint16_t)(1 + below(4)));
+    }
+    wr32(e + 2, list);
+    wr16(e + 6, (uint16_t)chance(30));
+    wr16(e + 8, (uint16_t)(1 + below(3)));
+    wr16(e + 0xa, so_x());
+    wr16(e + 0xc, so_y30());
+    wr16(e + 0x10, so_count());
+}
+static void so_objects1(void)
+{
+    at_object2();
+    for (uint32_t i = 1; i <= 4; i++) {
+        const uint32_t e = 0x52a908 + 0x44 * i, list = SO_LISTS + 0x20400 + 0x80 * i;
+        const uint32_t n = below(6);
+        for (uint32_t m = 0; m < n; m++) {
+            wr16(list + 10 * m, (uint16_t)chance(30));
+            wr16(list + 10 * m + 2, (uint16_t)(4 * below(8)));
+            wr16(list + 10 * m + 4, (uint16_t)(1 + below(4)));
+            wr16(list + 10 * m + 6, so_step());
+            wr16(list + 10 * m + 8, so_step());
+        }
+        wr16(list + 10 * n, 0xffff);
+        wr32(e + 2, list);
+        wr16(e + 6, (uint16_t)chance(30));
+        wr16(e + 8, (uint16_t)(4 * below(8)));
+        wr16(e + 0xa, (uint16_t)(chance(30) ? 1 : 2 + below(3)));
+        wr16(e + 0xc, (uint16_t)(chance(10) ? edge16() : 30 * (below(9) - 4)));
+        wr16(e + 0xe, so_step());
+        wr16(e + 0x10, (uint16_t)(chance(10) ? edge16() : 30 * (below(0x2c0) - 0x20)));
+        wr16(e + 0x12, so_y30());
+        wr16(e + 0x14, (uint16_t)(below(15) - 2));
+        if (chance(15)) {                                        /* far from the players: the longest steps */
+            wr16(e + 0x10, (uint16_t)(30 * (0x260 + below(0x40))));
+            wr16(e + 0x12, (uint16_t)(30 * below(0x20)));
+            wr16(e + 0x34, 0);
+            wr16(e + 0x36, 0);
+        }
+        wr16(e + 0x16, (uint16_t)(1 + below(20)));
+        wr32(e + 0x18, so_pictures(2 + i, 8));
+        wr32(e + 0x1c, 0);
+        wr16(e + 0x20, (uint16_t)(1 + below(0x40)));
+        wr16(e + 0x22, (uint16_t)(1 + below(0x40)));
+        wr16(e + 0x34, (uint16_t)below(0x40));
+        wr16(e + 0x36, (uint16_t)below(0x40));
+        wr16(e + 0x38, (uint16_t)(4 * below(12)));
+        wr16(e + 0x3e, (uint16_t)(4 * below(8)));
+        wr16(e + 0x3c, (uint16_t)(4 * below(rd16(e + 0x3e) / 4 + 1u)));
+        wr16(e + 0x3a, (uint16_t)(4 * below(8)));
+        wr16(e + 0x40, (uint16_t)(1 + below(4)));
+        wr16(e + 0x42, so_count());
+    }
+}
+static void so_objects2(void)
+{
+    at_object3();
+    for (uint32_t i = 1; i <= 4; i++) {
+        const uint32_t e = 0x52aba2 + 0x52 * i;
+        so_pairs(e, SO_LISTS + 0x20800 + 0x40 * i);
+        so_gun(e, 8 + 2 * i, 8, false);
+        wr16(e + 0x44, (uint16_t)(4 * below(8)));
+        wr16(e + 0xe, (uint16_t)(4 * below(8)));
+        wr16(e + 0x46, (uint16_t)(4 * below(8)));
+        wr16(e + 0x48, (uint16_t)(4 * below(8)));
+        wr16(e + 0x4c, (uint16_t)(1 + below(4)));
+        wr16(e + 0x4e, (uint16_t)(1 + below(4)));
+        wr16(e + 0x50, (uint16_t)(chance(20) ? edge16() : below(16)));
+        wr16(e + 0x4a, (uint16_t)(4 * below(8)));                 /* a hit's first picture of the end */
+        if (chance(20)) wr16(e + 0x40, (uint16_t)(0x15d + below(3) - (int16_t)rd16(e + 0xc) / 0x1e));   /* the hazards' lowest */
+    }
+}
+static void so_objects3(void)
+{
+    at_object4();
+    for (uint32_t i = 1; i <= 4; i++) {
+        const uint32_t e = 0x52aed4 + 0x54 * i;
+        so_pairs(e, SO_LISTS + 0x20c00 + 0x40 * i);
+        so_gun(e, 0x10 + 2 * i, 0x48, true);
+        wr16(e + 0xe, (uint16_t)(4 * below(8)));
+        wr16(e + 0x44, (uint16_t)(4 * below(8)));                 /* a hit's first picture of the end */
+        wr16(e + 0x46, (uint16_t)(1 + below(4)));
+        wr16(e + 0x48, (uint16_t)below(0x40));
+        wr16(e + 0x4a, (uint16_t)(below(0x800) - 0x400));
+        wr16(e + 0x4c, (uint16_t)(chance(20) ? edge16() : below(16)));
+        wr16(e + 0x4e, (uint16_t)below(0x48));
+        static const int16_t ways[] = {-2, -1, 1, 2};
+        wr16(e + 0x50, (uint16_t)ways[below(4)]);
+        switch (below(3)) {                                      /* facing it, a step away, anywhere */
+        case 0: wr16(e + 0x52, rd16(e + 0x4e)); break;
+        case 1: wr16(e + 0x52, (uint16_t)((rd16(e + 0x4e) + 0x48 - (int16_t)rd16(e + 0x50)) % 0x48)); break;
+        default: wr16(e + 0x52, (uint16_t)below(0x48));
+        }
+        if (chance(20)) wr16(e + 0x40, (uint16_t)(0x140 + below(0x20) - (int16_t)rd16(e + 0xc) / 0x1e));
+    }
+}
+static void in_script_objects(void)
+{
+    boss_world();
+    for (uint32_t i = 0; i < 32; i++) fx_sprite(i);
+    wr16(0x4b3ba2, (uint16_t)chance(10));
+    wr16(0x4b1f98, (uint16_t)below(8));
+    uint16_t live = 0;
+    for (uint32_t i = 1; i <= 40; i++) {
+        const bool use = i < 8 && chance(30);
+        wr16(0x51fd6e + 0x1e * i, use);
+        live += use;
+    }
+    wr16(0x4b16b6, live);
+    so_carriers();
+    so_objects1();
+    so_objects2();
+    so_objects3();
+}
 /* The boss of level 3 (boss3.c). */
 static void boss3_parts(void)
 {
@@ -3495,6 +3678,7 @@ static const target k_targets[] = {
     {"Rings_Draw2", f_41cbe0, in_rings, 50},
     {"Rings_Draw01", f_41cc20, in_rings, 50},
     {"Textures_Draw", f_41cddc, in_textures, 50},
+    {"ScriptObjects_Step", f_4227ee, in_script_objects, 200},
     {"FinalBoss_Step", f_43060a, in_final_boss, 100},
     {"Player_Move", f_4162a4, in_player_move, 50},
     {"Player_ShipState", f_414884, in_ship_state, 50},
