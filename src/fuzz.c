@@ -1056,10 +1056,14 @@ static void in_contacts(void)
         const uint16_t px = rd16(P1_X), py = rd16(P1_Y);
         wr16(o + 2, (uint16_t)((uint16_t)(py - rd16(t + 0x18) + (chance(50) ? 0x3c + below(0xc) : below(0x48))) << 4));
         wr16(o + 4, (uint16_t)((uint16_t)(px + rd16(G_SCROLL_X) - rd16(t + 0x16) + below(0x40)) << 4));
-        for (uint32_t k = 0; k < 0x400; k += 4) wr32(arena + 0x10000 + k, chance(50) ? 0 : rnd());
+        const bool sparse = chance(50);          /* (sparse: rows of a bit against a dense ship, so the */
+        for (uint32_t k = 0; k < 0x400; k += 4)  /* shift, the side and the rows decide) */
+            wr32(arena + 0x10000 + k, chance(50) ? 0 : sparse ? 1u << below(32) : rnd());
         for (unsigned ty = 0; ty < 10; ty++)
             if (rd32(ty * 4 + 0x470014) < 0x300000)
-                for (uint32_t k = 0; k < 0x240; k += 4) wr32(arena + rd32(ty * 4 + 0x470014) + k, chance(50) ? 0 : rnd());
+                for (uint32_t k = 0; k < 0x240; k += 4)
+                    wr32(arena + rd32(ty * 4 + 0x470014) + k,
+                         sparse ? (chance(70) ? 0xffffffffu : rnd() | rnd() | rnd()) : chance(50) ? 0 : rnd());
     }
     /* sometimes a box edge exactly on a record's (both players at one place: one box) */
     if (chance(40)) {
@@ -2247,6 +2251,111 @@ static void in_boss45(void)
     boss_world();
     wr16(0x498904, 0); wr16(0x49e250, 0);
     if (chance(50)) at_boss4(); else at_boss5();
+}
+
+/* Class 6 (enemies.c): one turret ship on a short path in scratch memory,
+ * sweeping or aiming at the nearer player (its angle near the arc it may not
+ * point into), firing volleys of one to three guns as hazards or polygon
+ * objects, with room for them or none; its sprites and texture in scratch
+ * memory. */
+static void in_enemy6(void)
+{
+    boss_world();
+    const uint32_t e = 0x529600, arena = rd32(G_ARENA_BASE), path = SCRATCH + 0x400, sweep = SCRATCH + 0x600;
+    for (uint32_t i = 0; i < 0xbe; i += 2) wr16(e + i, edge16());
+    wr16(0x49512c, 1);
+    wr16(G_GAME_TIME, (uint16_t)rnd());
+    wr16(e, (uint16_t)(1 + below(400)));
+    wr16(e + 2, (uint16_t)(1 + below(100)));
+    const uint32_t n = 1 + below(4);                                /* the path: frames, hull, body, x, y */
+    for (uint32_t i = 0; i < n; i++) {
+        wr16(path + 10 * i, (uint16_t)below(4));
+        wr16(path + 10 * i + 2, (uint16_t)(8 * below(2)));
+        wr16(path + 10 * i + 4, (uint16_t)(8 * below(2)));
+        wr16(path + 10 * i + 6, (uint16_t)(below(300) - 20));
+        wr16(path + 10 * i + 8, (uint16_t)(below(200) - 20));
+    }
+    wr16(path + 10 * n, 0xffff);
+    wr32(e + 4, path + 10 * below(n + 1));
+    wr16(e + 8, (uint16_t)(chance(50) ? 0 : 1 + below(5)));
+    wr16(e + 0xae, (uint16_t)below(4));
+    wr16(e + 0xa, (uint16_t)(8 * below(2)));
+    wr16(e + 0xc, (uint16_t)(8 * below(2)));
+    wr16(e + 0xe, (uint16_t)(below(300) - 20));
+    wr16(e + 0x10, (uint16_t)(below(200) - 20));
+    wr16(e + 0xba, (uint16_t)(below(9) - 4));
+    wr16(e + 0xbc, (uint16_t)(below(9) - 4));
+    wr16(e + 0x12, (uint16_t)(chance(50) ? 0 : 2 * below(4)));
+    for (uint32_t i = 0; i < 8; i++) wr16(0x495138 + 2 * i, (uint16_t)(4 * below(2)));
+    static const int16_t near[] = {0x40c, 0x410, 0x414, 0x72c, 0x730, 0x734, 0, 0xb3c};
+    wr16(e + 0x14, (uint16_t)(chance(40) ? near[below(8)] + 4 * (int)below(17) - 0x20 : 4 * below(0x2d0)));
+    if ((int16_t)rd16(e + 0x14) < 0) wr16(e + 0x14, (uint16_t)(rd16(e + 0x14) + 0xb40));
+    wr16(e + 0x16, (uint16_t)below(4));
+    wr16(e + 0x18, (uint16_t)below(3)); wr16(e + 0x1a, (uint16_t)(1 + below(5)));
+    wr16(e + 0x1c, (uint16_t)below(3)); wr16(e + 0x1e, (uint16_t)(1 + below(10)));
+    wr16(e + 0x20, (uint16_t)below(3));
+    wr16(e + 0x22, (uint16_t)below(3)); wr16(e + 0x24, (uint16_t)(1 + below(4)));
+    wr16(e + 0x26, (uint16_t)below(3)); wr16(e + 0x28, (uint16_t)(1 + below(20)));
+    for (uint32_t i = 0; i < 0x40; i += 4) {                        /* the sweep: steps, volleys */
+        wr16(sweep + i, (uint16_t)(chance(20) ? 0xb40 - 4 * below(3) : 4 * (int)below(9) - 16));
+        wr16(sweep + i + 2, chance(40));
+    }
+    wr32(e + 0x2a, sweep);
+    wr16(e + 0xaa, (uint16_t)(4 * below(8)));
+    wr16(e + 0x2e, (uint16_t)(chance(50) ? 0 : 4 * below(8)));
+    wr16(e + 0x32, (uint16_t)(12 * below(3)));
+    wr16(e + 0x30, (uint16_t)(12 * below(3)));
+    wr16(e + 0xac, (uint16_t)below(3));
+    wr32(e + 0x52, SCRATCH + 0x500);                                /* body, hull: one-pixel sprites */
+    wr32(e + 0x56, enemy_sprites(SCRATCH + 0x500, 4));
+    wr32(e + 0x42, SCRATCH + 0x540);
+    wr32(e + 0x46, enemy_sprites(SCRATCH + 0x540, 4));
+    for (uint32_t o = 0x5a; o <= 0x60; o += 2) wr16(e + o, (uint16_t)(1 + below(40)));
+    for (uint32_t o = 0x4a; o <= 0x50; o += 2) wr16(e + o, (uint16_t)(1 + below(40)));
+    const uint32_t tex = 0x02c00000;          /* the turret: a texture, 16 MB readable either side (FX_TEXTURE) */
+    for (uint32_t i = 0; i < 0x40 * 0x40; i++) wr8(tex + i, chance(30) ? 0 : (uint8_t)rnd());
+    wr32(e + 0x34, SCRATCH + 0x580);
+    for (uint32_t i = 0; i < 16; i++) wr32(SCRATCH + 0x580 + 4 * i, 0x40 * below(8));
+    wr32(e + 0x38, tex - arena);
+    static const uint16_t sizes[5][3] = {{0x2a, 0x23, 0x40}, {0x19, 0x15, 0x20}, {0x24, 0x1e, 0x40}, {0x1f, 0x1a, 0x40},
+                                         {0x20, 0x20, 0x40}};      /* (the game's textures') */
+    const uint16_t *size = sizes[below(5)];
+    for (uint32_t i = 0; i < 3; i++) wr16(e + 0x3c + 2 * i, size[i]);
+    wr16(e + 0x72, chance(50));
+    wr16(e + 0x74, (uint16_t)below(4));
+    wr16(e + 0x76, (uint16_t)(1 + below(3)));
+    for (uint32_t g = e + 0x78; g < e + 0xa8; g += 0x10) {            /* the guns, their muzzles */
+        wr16(g, (uint16_t)(4 * (int)below(41) - 80));
+        wr32(g + 2, below(0x100));
+        wr32(g + 6, below(0x100));
+        wr32(g + 0xa, 4 * below(4));
+    }
+    for (uint32_t k = 0; k < 4; k++) {
+        const uint32_t m = SCRATCH + 0x700 + 0x10 * k;
+        wr32(0x4953c8 + 4 * k, m);
+        wr32(m, rnd());
+        for (uint32_t o = 4; o <= 0xa; o += 2) wr16(m + o, (uint16_t)below(20));
+    }
+    const bool full = chance(10);                                   /* the effects' room */
+    uint16_t used = 0;
+    for (uint32_t i = 0; i < 100; i++) {
+        const bool use = full || chance(30);
+        wr32(0x521a9c + 0x20 * i, use);
+        used += use;
+    }
+    wr16(0x4b04c8, used);
+    dirty_free(0x521a9c, 0x20, 100);
+    wr32(0x46ff84, chance(50) ? 0 : rnd());                         /* (a volley clears it) */
+    if (chance(15)) {                                               /* aimed, the turn on its wrap */
+        wr16(e + 0x2e, 0);
+        wr16(e + 0x26, (uint16_t)(1 + below(5)));
+        wr16(e + 8, (uint16_t)(1 + below(5)));
+        pick_nearer_player((uint16_t)(2 * rd16(e + 0x10)), (uint16_t)(2 * rd16(e + 0xe)));
+        const uint16_t cx = (uint16_t)(((uint16_t)(rd16(G_TARGET_X) + 0x20) << 5) - ((uint16_t)(2 * rd16(e + 0xe) + rd16(e + 0x3c)) << 5));
+        const uint16_t dy = (uint16_t)(((uint16_t)(2 * rd16(e + 0x10) + rd16(e + 0x3e)) << 5) - ((uint16_t)(rd16(G_TARGET_Y) + 0x24) << 5));
+        const uint16_t va = vector_angle((uint32_t)(int32_t)(int16_t)cx, (uint32_t)((int32_t)((uint32_t)(int32_t)(int16_t)dy * 0x13333u) >> 16));
+        wr16(e + 0x14, (uint16_t)wrap_index((uint32_t)(4 * (int32_t)va + 0x2d0 - 0x5a0 + 4 * (int32_t)below(3) - 4)));
+    }
 }
 
 /* The big enemies (bigenemy.c): none, one or two, on short paths in scratch
@@ -4060,6 +4169,7 @@ static const target k_targets[] = {
     {"Render_TextureAffine", f_442ecc, in_texture, 25},
     {"Math_AngleToTable", f_442f91, in_angle, 50},
     {"Enemy1_Step", f_424512, in_enemy1, 25},
+    {"Enemy6_Step", f_425403, in_enemy6, 50},
     {"Enemy8_Step", f_4259eb, in_enemy8, 25},
     {"Enemy9_Step", f_42622b, in_enemy9, 25},
     {"Class10_Step", f_4264e0, in_class10, 50},

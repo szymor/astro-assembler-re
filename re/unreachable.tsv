@@ -783,3 +783,16 @@
 446f29	Sound_CountDown	superseded by sound.c
 446f31	Sound_Sequences	superseded by sound.c
 446fe8	Music_VolumeStep	superseded by sound.c
+41bc3e	Hazard_Spawn	superseded by stage.c (its last generated caller, 0x4258ec, by enemies.c)
+4244a8	Enemy_StepAll_q	superseded by frame.c
+4256cc	Enemy6_Aim	superseded by enemies.c
+425731	Enemy6_TurnTo	superseded by enemies.c
+4257a0	Enemy6_Volley	superseded by enemies.c
+4257f4	Enemy6_Shot	superseded by enemies.c
+4258ec	Enemy6_ShotHazard	superseded by enemies.c
+42596f	Enemy6_ShotObject	superseded by enemies.c
+42677a	Enemies23_Step	superseded by frame.c
+426785	BigOnes_Step	superseded by frame.c
+4267b8	Bosses23_Wrecks	superseded by frame.c
+433b65	Contact_PixelTest	superseded by contacts.c
+44777b	Sound_Play11	superseded by sound.c (its last generated caller, 0x4258ec, by enemies.c)

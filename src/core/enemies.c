@@ -843,7 +843,7 @@ HAND_FN(425219)
  *   +42 dword hull frames, +46 sprites, +4a/+4c size, +4e/+50 offset
  *   +52 dword body frames (blended), +56 sprites, +5a/+5c size, +5e/+60 offset
  * The damage stage makes the parts blink (0x495134: 4 on blinking frames).
- * The turret's aim (0x4256cc) and its volley (0x4257a0) stay register-level. */
+ * The turret's aim (0x4256cc) and its volley (0x4257a0) follow. */
 #define E6_COUNT  0x49512cu
 #define E6_BEFORE 0x529542u
 #define E6_STRIDE 0xbeu
@@ -862,12 +862,113 @@ HAND_FN(425219)
 #define G_TEX_DATA   0x4b3be8u
 #define G_TEX_ZOOM   0x4b3becu
 
-/* A register-level helper of the record (EBP); returns the EBP it leaves. */
-static uint32_t e6_helper(rt_func fn, uint32_t e, uint32_t ret)
+/* 0x425731: the turn from the turret's angle (+14) toward the target point
+ * (x, y: Core_PickNearerPlayer's), from the turret's centre (the record's
+ * position doubled plus +3c, +3e), in 32nds, y scaled by 0x13333 (16.16),
+ * within -0x5a0..0x5a0 (each wrap tested once, signed). */
+static uint16_t e6_turn_to(uint32_t e, uint16_t x, uint16_t y)
 {
-    WR_REG(R_EBP, 4, e);
-    core_call(fn, ret);
-    return EBP;
+    const uint16_t cx = (uint16_t)(((uint16_t)(x + 0x20) << 5) - ((uint16_t)(2 * rd16(e + 0xe) + rd16(e + 0x3c)) << 5));
+    const uint16_t dy = (uint16_t)(((uint16_t)(2 * rd16(e + 0x10) + rd16(e + 0x3e)) << 5) - ((uint16_t)(y + 0x24) << 5));
+    const uint32_t vy = (uint32_t)((int32_t)((uint32_t)(int32_t)(int16_t)dy * 0x13333u) >> 16);
+    uint16_t turn = (uint16_t)((uint16_t)(vector_angle((uint32_t)(int32_t)(int16_t)cx, vy) << 2) + 0x2d0 - rd16(e + 0x14));
+    if ((int16_t)turn > 0x5a0) return (uint16_t)(turn - 0xb40);
+    if ((int16_t)turn < -0x5a0) turn = (uint16_t)(turn + 0xb40);
+    return turn;
+}
+
+/* 0x4256cc: the turret turns toward the nearer player, at most 0x20 a
+ * frame; the new angle is kept only outside 0x411..0x72f (it cannot point
+ * up). The sum's wrap tests the sign bit (JNS), its upper one is signed. */
+static void e6_aim(uint32_t e)
+{
+    pick_nearer_player((uint16_t)(2 * rd16(e + 0x10)), (uint16_t)(2 * rd16(e + 0xe)));
+    int16_t turn = (int16_t)e6_turn_to(e, rd16(G_TARGET_X), rd16(G_TARGET_Y));
+    if (turn > 0x20) turn = 0x20;
+    if (turn < -0x20) turn = -0x20;
+    uint16_t a = (uint16_t)(turn + rd16(e + 0x14));
+    if (a & 0x8000) a = (uint16_t)(a + 0xb40);
+    if ((int16_t)a >= 0xb40) a = (uint16_t)(a - 0xb40);
+    if ((int16_t)a >= 0x730 || (int16_t)a <= 0x410) wr16(e + 0x14, a);
+}
+
+/* Math_AngleToTable (0x442f91). */
+static uint32_t e6_table(uint32_t a)
+{
+    a = 0xca4 - a;
+    return (int32_t)a >= 0xb40 ? a - 0xb40 : a;
+}
+
+/* 0x4257f4: one shot of the volley, as the gun record g (+0 its angle off the
+ * turret's, +2 and +6 its distances, +a its kind) says: the muzzle effect in
+ * a record of Core_FindFreeSlot100 at the gun's end, then a hazard (no +72:
+ * 0x4258ec, its values from the record's +a8.., and a sound) or a polygon
+ * object (0x42596f: Core_StartObject28, and a sound), at the volley's angle
+ * (0x495130). Nothing at all without a free record. */
+static void e6_shot(uint32_t e, uint32_t g)
+{
+    const uint32_t arena = rd32(G_ARENA_BASE);
+    const uint32_t at = e6_table(wrap_index(rd16(E6_ANGLE) + (uint32_t)(int32_t)(int16_t)rd16(g))) + arena;
+    const uint32_t bx = (uint32_t)((int32_t)((uint32_t)(int32_t)(int16_t)rd16(at + 0x1f4f74u) * rd32(g + 2) + 0x8000) >> 16);
+    const uint32_t dx = (uint32_t)((int32_t)((uint32_t)(int32_t)(int16_t)rd16(at + 0x1f4f76u) * rd32(g + 6) + 0x8000) >> 16);
+    const uint32_t s = free_slot100();
+    if (!s) return;
+    wr16(s + 4, 0);
+    wr16(s + 6, 1);
+    wr16(s + 8, 1);
+    wr16(s + 0x1a, 1);
+    wr16(s + 0x1c, 0);
+    wr8(s + 0x1e, 0);
+    wr8(s + 0x1f, 8);
+    wr32(s + 0xa, e + 0xe);
+    wr32(s + 0xe, e + 0x10);
+    const uint32_t muzzle = rd32(rd32(g + 0xa) + 0x4953c8u);
+    wr32(s, rd32(muzzle));
+    const uint16_t ox = (uint16_t)((uint16_t)((int16_t)(uint16_t)(rd16(e + 0x3c) + 1) >> 1) + (uint16_t)dx);
+    wr16(s + 0x12, (uint16_t)(ox + rd16(muzzle + 4)));
+    const uint16_t oy = (uint16_t)((uint16_t)((int16_t)(uint16_t)(rd16(e + 0x3e) + 1) >> 1) + (uint16_t)bx);
+    wr16(s + 0x14, (uint16_t)(oy + rd16(muzzle + 6)));
+    wr16(s + 0x16, rd16(muzzle + 8));
+    wr16(s + 0x18, rd16(muzzle + 0xa));
+    wr16(0x4b04c8u, (uint16_t)(rd16(0x4b04c8u) + 1));
+    const uint16_t y = (uint16_t)(oy + rd16(e + 0x10)), x = (uint16_t)(ox + rd16(e + 0xe));
+    const uint16_t angle = rd16(0x495130u);
+    if (!rd16(e + 0x72)) {
+        wr16(0x46ff46u, rd16(e + 0xb0));
+        wr16(0x46ff44u, rd16(e + 0xb2));
+        wr16(0x46ff42u, rd16(e + 0xa8));
+        wr16(0x46ff40u, rd16(e + 0xb6));
+        wr16(0x46ff3eu, rd16(e + 0xb8));
+        wr16(0x46ff3cu, rd16(e + 0xb4));
+        wr16(0x46ff48u, 0x2710);
+        wr32(0x46ff84u, 0);
+        hazard_spawn((uint16_t)(2 * x), (uint16_t)(2 * y), angle, rd16(e + 0x74));
+        sound(0x44777bu, 0);
+    } else {
+        wr16(0x46ff44u, 0x800);
+        wr16(0x46ff42u, rd16(e + 0xa8));
+        start_object28((uint32_t)(int32_t)(int16_t)x << 14, (uint32_t)(int32_t)(int16_t)y << 14, 0, rd16(e + 0x74),
+                       wrap_index(angle + 0x2d0u));
+        sound(0x4472c6u, 0x398);
+    }
+}
+
+/* 0x4257a0: a volley: a sound cue, the recoil (+30 from +32, its counter +ac
+ * cleared), the volley's angle (0x495130) a quarter turn back from the
+ * turret's, and a shot from each of its +76 guns (records of 0x10 bytes from
+ * +78; 0 of them would be 65536). */
+static void e6_volley(uint32_t e)
+{
+    cue_add(0x4bc1e4u, 0);
+    wr16(e + 0x30, rd16(e + 0x32));
+    wr16(e + 0xac, 0);
+    wr16(0x495130u, (uint16_t)wrap_index(rd16(E6_ANGLE) + 0xfffffd30u));
+    uint32_t g = e + 0x78;
+    uint16_t n = rd16(e + 0x76);
+    do {
+        e6_shot(e, g);
+        g += 0x10;
+    } while (--n);
 }
 
 /* An angle step within 0..0xb40 (ADD; JGE tests the true sum). */
@@ -923,21 +1024,21 @@ static uint32_t e6_step(uint32_t e)
         const uint32_t at = rd16(e + 0x2e) + rd32(e + 0x2a);
         wr16(e + 0x2e, (uint16_t)(rd16(e + 0x2e) - 4));
         wr16(E6_ANGLE, e6_turn(rd16(e + 0x14), rd16(at)));
-        if (rd16(at + 2)) e = e6_helper(f_4257a0, e, 0x42554bu);
+        if (rd16(at + 2)) e6_volley(e);
     } else {                                          /* aimed, single shots and bursts */
-        e = e6_helper(f_4256cc, e, 0x425552u);
+        e6_aim(e);
         wr16(E6_ANGLE, rd16(e + 0x14));
         if (rd16(e + 0x20)) {
             if (!rd16(e + 0x22)) {
                 wr16(e + 0x22, rd16(e + 0x24));
                 wr16(e + 0x20, (uint16_t)(rd16(e + 0x20) - 1));
-                e = e6_helper(f_4257a0, e, 0x42557bu);
+                e6_volley(e);
             }
             wr16(e + 0x22, (uint16_t)(rd16(e + 0x22) - 1));
         } else {
             if (!rd16(e + 0x18)) {
                 wr16(e + 0x18, rd16(e + 0x1a));
-                e = e6_helper(f_4257a0, e, 0x425595u);
+                e6_volley(e);
             }
             wr16(e + 0x18, (uint16_t)(rd16(e + 0x18) - 1));
         }

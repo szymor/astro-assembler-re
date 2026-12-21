@@ -236,8 +236,7 @@ void spawn_fan(uint16_t angle, uint16_t step, uint16_t n, uint32_t type)
     diff_poison_regs(&before, &r);
 }
 
-/* 0x41bc3e in plain C (its generated version serves the one generated
- * caller left, 0x4258ec): the muzzle effect first, if any, in a record of
+/* 0x41bc3e in plain C: the muzzle effect first, if any, in a record of
  * Core_FindFreeSlot100 placed as spawn_angle_r places it, then the hazard in
  * the next free shape (0x1e bytes after 0x51fd6e; 0x4b16b6 counts them),
  * its position as 17.15. The original changes EAX and ECX. */

@@ -511,6 +511,60 @@ static bool shapes(void)
     return false;
 }
 
+/* 0x433b65: whether the object's mask (EBP, rows of a dword, `rows` doubled)
+ * at (x, y) touches the ship's (0x46ff5c, 0x7c bytes a row of the ship's
+ * box): the rows they share (a quarter of the difference, as the original
+ * counts them: 0 rows is 65536), the object's shifted by half the columns
+ * between them (the count taken mod 32, as SHL / SHR do). Returns the
+ * rows left when they touch, so a touch on the first of 0 rows reads as
+ * none; the registers as the original leaves them. */
+static uint16_t pixel_test(uint16_t y, uint16_t x, uint16_t rows, uint32_t ebp)
+{
+    uint32_t esi = rd32(0x46ff5cu), eax = EAX, ebx = (EBX & 0xffff0000u) | 0x7c;
+    uint16_t dx = rows, cx = x, ax = (uint16_t)(y - rd16(G_BOX_T));
+    bool done = false;
+    if (ax) {
+        ax = (uint16_t)(2 * (ax & 0xfffe));
+        eax = (uint32_t)(int32_t)(int16_t)ax;
+        if (ax & 0x8000) {
+            ebp -= eax;
+            dx = (uint16_t)(dx + ax);
+            done = !dx;
+        } else {
+            esi += eax;
+            ax = (uint16_t)(ax - 0x7c);
+            eax = (eax & 0xffff0000u) | ax;
+            if (!(ax & 0x8000)) {
+                dx = (uint16_t)(dx - ax);
+                done = !dx;
+            }
+        }
+    }
+    if (!done) {
+        dx >>= 2;
+        ebx = 4;
+        cx = (uint16_t)((int16_t)(uint16_t)(cx - rd16(G_BOX_L)) >> 1);
+        const bool left = cx & 0x8000;
+        if (left) cx = (uint16_t)-cx;
+        const unsigned n = cx & 31;
+        for (;;) {
+            const uint32_t m = rd32(esi), a = left ? rd32(ebp) << n : rd32(ebp) >> n;
+            eax = (a | m) ^ m;
+            if (eax) break;
+            ebp += 4;
+            esi += 4;
+            if (!--dx) break;
+        }
+    }
+    set32(R_EAX, eax);
+    set32(R_EBX, ebx);
+    set16(R_ECX, cx);
+    set16(R_EDX, dx);
+    set32(R_ESI, esi);
+    set32(R_EBP, ebp);
+    return dx;
+}
+
 /* Last, against the ship's own pixels (its mask by type and tilt at
  * 0x46ff5c, the box now the whole sprite): the objects at 0x51f498 that
  * strike while they last, by their mask (0x433b65). */
@@ -543,12 +597,9 @@ static bool pixel_objects(unsigned p)
         set16(R_EBX, (uint32_t)(r16(R_EAX) + rd16(t + 0x1c)));
         set16(R_EDX, (uint32_t)(r16(R_ECX) + rd16(t + 0x1a)));
         if (!overlaps()) continue;
-        set32(R_EBP, rd32(t + 0xd) + rd32(G_ARENA_BASE));
         const uint16_t strength = rd8(t + 0x11);
-        set16(R_EDX, 2u * rd16(t + 0x1c));
-        set16(R_EBX, 0x7c);
-        core_call(f_433b65, 0x433a91u);
-        const bool touched = r16(R_EDX) != 0;
+        const bool touched = pixel_test((uint16_t)r16(R_EAX), (uint16_t)r16(R_ECX), (uint16_t)(2u * rd16(t + 0x1c)),
+                                        rd32(t + 0xd) + rd32(G_ARENA_BASE)) != 0;
         set16(R_EDX, strength);
         if (!touched) continue;
         t = rd32(rd16(e + 0xa) + 0x4b1050u);

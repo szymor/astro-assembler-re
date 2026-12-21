@@ -39,17 +39,47 @@ static uint32_t inc32(uint32_t a)
 
 typedef struct { rt_func fn; uint32_t ret; } step;
 
+/* The wrappers the frame calls, as CALLs of the steps they list (each with
+ * its own return address) and the RET. */
+static void calls(const step *s, size_t n)
+{
+    for (size_t i = 0; i < n; i++) core_call(s[i].fn, s[i].ret);
+    x86_ret();
+}
+#define CALLS(name, ...)                                                    \
+    static void name(void)                                                  \
+    {                                                                       \
+        static const step k[] = {__VA_ARGS__};                              \
+        calls(k, sizeof k / sizeof k[0]);                                   \
+    }
+
+/* 0x4267b8: the wrecks of bosses 2 and 3. */
+CALLS(wrecks, {f_42753e, 0x4267bd}, {f_42bf36, 0x4267c2})
+/* 0x426785: the big enemies and bosses 2-5, then the shots against them. */
+CALLS(big_ones, {f_4267ce, 0x42678a}, {f_4274f3, 0x42678f}, {f_42bee4, 0x426794}, {f_42f457, 0x426799},
+      {f_42fd83, 0x42679e}, {f_4352c7, 0x4267a3}, {f_4355f7, 0x4267a8}, {f_4357e6, 0x4267ad},
+      {f_4359e7, 0x4267b2}, {f_435a42, 0x4267b7})
+/* 0x4244a8: the enemy classes, then the shots against them. */
+CALLS(enemy_classes, {f_424512, 0x4244ad}, {f_424ff8, 0x4244b2}, {f_425219, 0x4244b7}, {f_42622b, 0x4244bc},
+      {f_4264e0, 0x4244c1}, {f_425403, 0x4244c6}, {f_4259eb, 0x4244cb}, {f_425ec0, 0x4244d0},
+      {f_4247d5, 0x4244d5}, {f_424b55, 0x4244da}, {f_436399, 0x4244df}, {f_4350f4, 0x4244e4},
+      {f_435210, 0x4244e9}, {f_435268, 0x4244ee}, {f_435b7e, 0x4244f3}, {f_435bd6, 0x4244f8},
+      {f_4354e9, 0x4244fd}, {f_43559c, 0x424502}, {f_435544, 0x424507}, {f_43514c, 0x42450c},
+      {f_4351ae, 0x424511})
+/* 0x42677a: enemy classes 2 and 3's second step. */
+CALLS(classes23, {f_424828, 0x42677f}, {f_424bb7, 0x426784})
+
 /* The per-frame steps, in the original's order (each CALL's return address). */
 static const step k_steps[] = {
     {f_414884, 0x40ae48}, {f_4162a4, 0x40ae4d}, {f_41cf84, 0x40ae52}, {f_4227ee, 0x40ae57},
-    {f_4234a8, 0x40ae5c}, {f_43060a, 0x40ae61}, {f_41c790, 0x40ae66}, {f_4267b8, 0x40ae6b},
+    {f_4234a8, 0x40ae5c}, {f_43060a, 0x40ae61}, {f_41c790, 0x40ae66}, {wrecks, 0x40ae6b},
     {f_41c4b9, 0x40ae70}, {f_41bf08, 0x40ae75}, {f_423d46, 0x40ae7a}, {f_41c9d9, 0x40ae7f},
-    {f_41cbe0, 0x40ae84}, {f_415ed2, 0x40ae89}, {f_426785, 0x40ae8e}, {f_4244a8, 0x40ae93},
+    {f_41cbe0, 0x40ae84}, {f_415ed2, 0x40ae89}, {big_ones, 0x40ae8e}, {enemy_classes, 0x40ae93},
     {f_41c7cd, 0x40ae98}, {f_41c4f1, 0x40ae9d}, {f_41bf44, 0x40aea2}, {f_41ca13, 0x40aea7},
     {f_41cc20, 0x40aeac}, {f_41cddc, 0x40aeb1}, {f_4183ee, 0x40aeb6}, {f_418593, 0x40aebb},
     {f_41b37e, 0x40aec0}, {f_4174fd, 0x40aec5}, {f_41c672, 0x40aeca}, {f_413f32, 0x40aecf},
     {f_41897e, 0x40aed4}, {f_41c150, 0x40aed9}, {f_41c29c, 0x40aede}, {f_415b76, 0x40aee3},
-    {f_42677a, 0x40aee8}, {f_4267c3, 0x40aeed}, {f_414fe7, 0x40aef2}, {f_413562, 0x40aef7},
+    {classes23, 0x40aee8}, {f_4267c3, 0x40aeed}, {f_414fe7, 0x40aef2}, {f_413562, 0x40aef7},
     {f_446ec8, 0x40aefc},
 };
 
@@ -62,9 +92,14 @@ static void shell(uint32_t callback, uint32_t ret)
 
 /* The end of a frame, also run while paused: 0x413552, 0x40b7e4 and the
  * shell's frame presentation (0x4010ff). */
+static void palette_out(void)                       /* 0x413552 (the menus call it too) */
+{
+    shell(0x4011efu, 0x413561u);
+    x86_ret();
+}
 static void frame_end(void)
 {
-    core_call(f_413552, 0x40af01u);
+    core_call(palette_out, 0x40af01u);
     core_call(f_40b7e4, 0x40af06u);
     shell(0x4010ffu, 0x40af15u);
 }

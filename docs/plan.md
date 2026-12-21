@@ -95,9 +95,9 @@ Three stages; the first two are done, the third is the way to plain C.
 ### Stage C tasks
 
 Where it stands (2026-12-21, default build): 240 functions hand-written (125
-game-state entries, 113 register-exact, 2 unchecked), 744 unreachable or
-superseded ones stubbed (`re/unreachable.tsv`), 126 generated functions still
-linked (~0.17 MB of compiled code).
+game-state entries, 113 register-exact, 2 unchecked), 757 unreachable or
+superseded ones stubbed (`re/unreachable.tsv`), 113 generated functions still
+linked (~0.15 MB of compiled code).
 
 Order from here:
 
@@ -196,7 +196,7 @@ Order from here:
 - [x] **Frame loop in C**: the level's per-frame loop (`Core_RunLevel`,
       `src/core/frame.c`) rewritten, still calling the per-frame steps (37,
       then 0x413552, 0x40b7e4 and the shell's frame) as the original calls
-      them: quitting and pausing, the extra lives (13 thresholds at
+      them (the wrappers among them as their calls since): quitting and pausing, the extra lives (13 thresholds at
       0x4b2008), each player's game-over text, lives text, last life and
       respawn, the game over of both and the level's end, with the result at
       0x556ae8 (0 done, 1 game over, 2 quit). A translation that keeps the
@@ -295,8 +295,8 @@ Order from here:
           `0x4241f2`, the objects' `0x424252`). The shots, the contacts and
           the script's moving objects call them as C. The superseded
           routines are stubbed. The boxes of the small enemies' records
-          (`0x4342e0`..`0x4345a6`), the segment test and the pixel test
-          `0x433b65` stay register-level, as does what is left of the level 2
+          (`0x4342e0`..`0x4345a6`) and the segment test stay
+          register-level (the pixel test `0x433b65` is plain C since), as does what is left of the level 2
           boss's wreck (`0x42753e`)
     - [x] Class 10 (`0x4264e0`, table `0x52a760`; `enemies.c`): ships on a
           fixed course that fire bullets or fans of hazards
@@ -407,9 +407,12 @@ Order from here:
           routines stubbed)
     - [x] The keys (`src/core/keys.c`, `0x40b7e4`, register-exact: the
           menus call it too)
-    - [ ] The wrappers `0x4267b8`, `0x426785`, `0x4244a8`, `0x42677a`,
-          `0x413552`; `0x4256cc`, `0x4257a0` (enemies) and `0x433b65` (the
-          contacts' pixel test), called from plain C
+    - [x] The wrappers `0x4267b8`, `0x426785`, `0x4244a8`, `0x42677a`,
+          `0x413552` (`frame.c`: their calls with the original's return
+          addresses; `0x413552` stays generated for the menus); class 6's
+          aim and volley `0x4256cc`, `0x4257a0` (`enemies.c`, with a fuzz
+          row of its own now) and the contacts' pixel test `0x433b65`
+          (`contacts.c`, leaving the registers as the original does)
   - [ ] **Milestone: all gameplay in C** (menus and set-up still generated)
   - [ ] Commands outside gameplay: logos, title, menu and options, hall
         of fame, ending
