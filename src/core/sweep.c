@@ -388,15 +388,13 @@ HAND_FN(4241f2)
     x86_ret();
 }
 
-/* 0x424252: the pickups and the objects on the screen. */
-HAND_FN(424252)
+/* KillObjects (0x424252): the pickups and the objects on the screen. Its
+ * one caller is plain C (the mega bomb, playershots.c); its entry is gone. */
+void kill_objects(void)
 {
-    const entry_regs saved = entry_regs_save();
     each_pickup(kill_pickup);
     each_object1(kill_object1);
     each_object2(kill_object2);
     each_object3(kill_object3);
     each_object4(kill_object4);
-    entry_regs_restore(&saved);
-    x86_ret();
 }

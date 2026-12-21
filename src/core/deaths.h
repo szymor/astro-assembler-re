@@ -87,3 +87,6 @@ void show_bonus(uint16_t picture, uint32_t points, uint16_t x, uint16_t y);
 
 /* The frame's blasts that burst (0x436399) and "destroy everything"
  * (KillAll, 0x4241f2) are entries in sweep.c. */
+/* KillObjects (0x424252, sweep.c): the pickups and the objects on the screen
+ * killed (the mega bomb's). */
+void kill_objects(void);

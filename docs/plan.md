@@ -94,10 +94,10 @@ Three stages; the first two are done, the third is the way to plain C.
 
 ### Stage C tasks
 
-Where it stands (2026-12-21, default build): 237 functions hand-written (122
-game-state entries, 113 register-exact, 2 unchecked), 726 unreachable or
-superseded ones stubbed (`re/unreachable.tsv`), 147 generated functions still
-linked (~0.20 MB of compiled code).
+Where it stands (2026-12-21, default build): 238 functions hand-written (123
+game-state entries, 113 register-exact, 2 unchecked), 736 unreachable or
+superseded ones stubbed (`re/unreachable.tsv`), 136 generated functions still
+linked (~0.18 MB of compiled code).
 
 Order from here:
 
@@ -386,8 +386,10 @@ Order from here:
           per-record routines stubbed; the discs, the ring, the blended faces
           and the vector offsets are called from plain C, their entries
           gone)
-    - [ ] The players' shots moved and drawn (`0x418593`, with the bomb
-          `0x4191e1`), and `0x423d46`
+    - [x] The players' shots drawn (`src/core/playershots.c`, `0x418593`:
+          the ten lists, their seven routines stubbed, and the mega bomb
+          `0x4191e1`), and the armoured objects (`0x423d46`); `KillObjects`
+          is called from plain C, its entry gone
     - [x] The enemies' bullets and the hazards (`src/core/enemyshots.c`,
           `0x41b37e`: bullets, hazards, shapes and polygon objects, their
           per-table routines stubbed; the point projection, the centred

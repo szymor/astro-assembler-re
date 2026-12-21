@@ -765,3 +765,13 @@
 442e98	Render_TextureCentred	superseded by texture.c (its callers are plain C)
 44392c	Render_FillPolygon	superseded by polygon.c (its callers are plain C)
 443d40	Render_BlendPolygon	superseded by polygon.c (its callers are plain C)
+4185bc	Shots_DrawBombs	superseded by playershots.c
+418673	Shots_DrawShip1	superseded by playershots.c
+4186d4	Shots_DrawMissiles	superseded by playershots.c
+4187a3	Shots_DrawShip3	superseded by playershots.c
+4187fd	Shots_DrawShip5	superseded by playershots.c
+418861	Shots_DrawSatellites	superseded by playershots.c
+418926	Shots_DrawShip7	superseded by playershots.c
+4191e1	MegaBomb_Step	superseded by playershots.c
+423d51	Armoured_Draw	superseded by playershots.c
+424252	KillObjects	superseded by sweep.c (its caller is plain C)

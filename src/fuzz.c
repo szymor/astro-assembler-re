@@ -3387,6 +3387,186 @@ static void in_script_objects(void)
     so_objects2();
     so_objects3();
 }
+/* ---- the players' shots drawn, the mega bombs and the armoured objects (playershots.c) - */
+
+/* A halved coordinate (the screen's `span` pixels, x2): on the screen, or up
+ * to 0x40 pixels past either edge. */
+static uint16_t ps_half(uint32_t span) { return (uint16_t)(2 * (below(span + 0x80) - 0x40) + below(2)); }
+/* The same in 64ths. */
+static uint16_t ps_64ths(uint32_t span) { return (uint16_t)(((below(span + 0x40) - 0x20) << 6) | below(64)); }
+/* Up to twelve records of a list (the rest up to its limit free: the lists
+ * lie next to each other), in use by its first word or dword; `fill`
+ * writes a live one. */
+static void ps_list(uint32_t count, uint32_t base, uint32_t stride, uint32_t limit, void (*fill)(uint32_t e))
+{
+    const unsigned pct = chance(25) ? 0 : chance(20) ? 90 : 35;
+    uint16_t live = 0;
+    for (uint32_t i = 1; i <= limit; i++) {
+        const uint32_t e = base + stride * i;
+        rand_bytes(e, stride);
+        wr16(e, 0);
+        if (stride == 0xc || stride == 0x18) wr32(e, 0);
+        if (i > 12 || !chance(pct)) continue;
+        fill(e);
+        live++;
+    }
+    wr16(count, live);
+}
+static uint16_t ps_y(void) { return (uint16_t)(1 + below(0x1e0)); }    /* y first: not 0 */
+static void ps_second(uint32_t e)
+{
+    copy_forward(e + 6, rd32(0x4b0948 + 4 * below(5)), 0x18);
+    wr16(e, 1);
+    wr16(e + 2, ps_half(0x140));
+    wr16(e + 4, ps_64ths(0xc8));
+    wr32(e + 0x1e, 4 * below(rd32(e + 0x14) / 4 + 1));
+    wr32(e + 0x22, 4 * below(2));
+}
+static void ps_main(uint32_t e)
+{
+    wr16(e, ps_y());
+    wr16(e + 2, ps_half(0x140));
+    wr32(e + 4, 4 * below(6));
+    wr32(e + 8, 4 * below(2));
+}
+static void ps_ship1(uint32_t e)
+{
+    wr32(e, (1 + below(0x1d0)) << 16 | below(0x10000));
+    wr32(e + 4, (below(0x2c0) - 0x40) << 16 | below(0x10000));
+    wr16(e + 0x10, rd16(0x4b0a18 + 0x14 * below(6) + 0x10));
+    wr16(e + 0x12, (uint16_t)(2 * below(8)));
+    wr32(e + 0x14, 4 * below(2));
+}
+static void ps_missile(uint32_t e)
+{
+    static const uint16_t edges[] = {0, 0x2c5, 0x2c6, 0x2cf};
+    wr16(e, 1);
+    wr16(e + 2, ps_64ths(0x140));
+    wr16(e + 4, ps_64ths(0xc8));
+    wr16(e + 6, chance(30) ? edges[below(4)] : (uint16_t)below(0x2d0));
+}
+static void ps_ship2(uint32_t e) { wr16(e, ps_y()); wr16(e + 2, ps_half(0x140)); wr32(e + 4, 4 * below(40)); wr32(e + 8, 4 * below(2)); }
+static void ps_ship3(uint32_t e) { wr16(e, ps_y()); wr16(e + 2, ps_half(0x140)); wr32(e + 4, 4 * below(5)); wr32(e + 8, 4 * below(2)); }
+static void ps_ship5(uint32_t e)
+{
+    wr16(e, ps_y());
+    wr16(e + 2, ps_half(0x140));
+    wr16(e + 4, (uint16_t)(4 * below(3)));
+    wr16(e + 6, (uint16_t)(2 * below(2)));
+}
+static void ps_satellite(uint32_t e)
+{
+    wr16(e, (uint16_t)(chance(20) ? 0xbb8 : 1 + below(0x200)));
+    wr16(e + 0xc, ps_half(0x140));
+    wr16(e + 0xe, ps_half(0xc8));
+    wr32(e + 8, 2 * below(0x12));
+}
+static void ps_ship6(uint32_t e)
+{
+    copy_forward(e, 0x4b0cb0 + 0x20 * below(4), 0x20);
+    wr16(e + 2, ps_half(0x140));
+    wr16(e + 4, ps_half(0xc8));
+}
+static void ps_ship7(uint32_t e)
+{
+    static const uint16_t edges[] = {1, 0xa, 0xb, 0x82};
+    wr16(e, chance(30) ? edges[below(4)] : (uint16_t)(1 + below(0x82)));
+    wr16(e + 2, ps_half(0x140));
+    wr16(e + 4, ps_half(0xc8));
+    wr32(e + 6, 4 * below(14));
+}
+static void ps_mega(uint32_t e)
+{
+    static const uint32_t frames[] = {1, 7, 8, 0x33, 0x34};
+    wr32(e, chance(40) ? frames[below(5)] : chance(70) ? 1 + below(7) : 1 + below(0x34));
+    wr16(e + 4, ps_half(0x140));
+    wr16(e + 6, (uint16_t)below(0x600));
+    wr32(e + 8, 4 * below(2));
+}
+static void in_player_shots(void)
+{
+    const bool kills = chance(25);
+    if (kills) everything();
+    else targets_world();
+    fx_world();
+    wr16(0x4b1f9a, (uint16_t)below(0x40));
+    ps_list(0x4b093c, 0x51ddea, 0x26, 0x10, ps_second);
+    ps_list(0x4b08e4, 0x51db34, 0xc, 0x3c, ps_main);
+    ps_list(0x4b0a10, 0x51e058, 0x18, 0x24, ps_ship1);
+    ps_list(0x4b0bb0, 0x51e4b0, 0x10, 0x24, ps_missile);
+    ps_list(0x4b0aa0, 0x51e3c4, 0xc, 0x14, ps_ship2);
+    ps_list(0x4b0c60, 0x51e6f4, 0xc, 0x8c, ps_ship3);
+    ps_list(0x4b0c94, 0x51ed82, 0xe, 0x1e, ps_ship5);
+    ps_list(0x4b0d80, 0x51f0ca, 0x1a, 0x18, ps_satellite);
+    ps_list(0x4b0ca8, 0x51ef10, 0x24, 0xc, ps_ship6);
+    ps_list(0x4b0dc8, 0x51f346, 0xe, 6, ps_ship7);
+    /* the mega bombs (two at most), the puffs' table full or nearly, the cues */
+    uint16_t live = 0;
+    for (uint32_t i = 1; i <= 4; i++) {
+        const uint32_t e = 0x51f39c + 0xc * i;
+        rand_bytes(e, 0xc);
+        wr32(e, 0);
+        if (i > 2 || !chance(kills ? 70 : 40)) continue;
+        ps_mega(e);
+        if (!kills && rd32(e) >= 8) wr32(e, 1 + below(7));
+        live++;
+    }
+    wr16(0x4b0e98, live);
+    const unsigned full = chance(30) ? 97 : 30;
+    for (uint32_t i = 0; i < 50; i++) {
+        const uint32_t e = 0x522728 + 0x5e * i;
+        rand_bytes(e, 0x5e);
+        wr32(e, chance(full) ? 0x32 : 0);
+    }
+    wr16(0x4abba8, (uint16_t)below(50));
+    for (uint32_t i = 0; i < 25; i++) wr32(0x519c40 + 8 * i, chance(chance(30) ? 97 : 30) ? 0x4bb790 : 0);
+}
+/* The armoured objects alone (their shots' pass in the shots' world), drawn
+ * through scratch lists into the one-pixel sprites, some following a list of
+ * steps, some at the bottom. */
+static void ps_armoured(uint32_t e)
+{
+    static const uint16_t sizes[][2] = {{0x44, 0x41}, {0x3c, 0x3c}, {0x3b, 0x34}, {8, 8}};
+    const uint32_t lists = SCRATCH + 0x41000 + 0x100 * (uint32_t)((e - 0x52b224) / 0x4c);
+    for (uint32_t i = 0; i < 8; i++) wr16(lists + 2 * i, (uint16_t)(2 * below(8)));
+    for (uint32_t i = 0; i < 8; i++) wr16(lists + 0x20 + 2 * i, (uint16_t)(8 * below(32)));
+    for (uint32_t i = 0; i < 8; i++) {
+        wr16(lists + 0x40 + 6 * i, (uint16_t)(below(0x41) - 0x20));
+        wr16(lists + 0x42 + 6 * i, (uint16_t)(below(0x81) - 0x40));
+        wr16(lists + 0x44 + 6 * i, (uint16_t)(1 + below(4)));
+    }
+    const unsigned k = below(4);
+    wr16(e, (uint16_t)(chance(50) ? rd16(e) | 4 : rd16(e) & ~4u));
+    if (!rd16(e)) wr16(e, 1);
+    wr16(e + 0x16, sizes[k][0]);
+    wr16(e + 0x18, sizes[k][1]);
+    wr16(e + 2, (uint16_t)(((below(0x180) - 0x20) << 6) | below(64)));
+    const int32_t bottom = (0xc8 + sizes[k][1]) * 0x3c;
+    wr16(e + 4, (uint16_t)(chance(20) ? bottom - (int32_t)below(0x80) : (int32_t)below((uint32_t)bottom + 0x40 * 0x3c) - 0x40 * 0x3c));
+    wr16(e + 6, (uint16_t)(2 * below(8)));
+    wr32(e + 0xa, chance(30) ? 0 : lists);
+    if (!rd32(e + 0xa)) wr16(e + 6, 0);
+    wr32(e + 0xe, lists + 0x20);
+    wr32(e + 0x12, fx_sprite(0));
+    wr16(e + 0x44, (uint16_t)(chance(50) ? 0 : 1 + below(3)));
+    wr32(e + 0x40, rnd() & 0x003f003f);
+    wr32(e + 0x46, lists + 0x40 + 6 * below(4));
+    static const uint16_t selects[] = {0, 4, 8, 0xc, 0x10};
+    wr16(e + 0x4a, selects[below(5)]);
+}
+static void in_armoured_step(void)
+{
+    targets_world();
+    at_armoured();
+    fx_world();
+    wr16(0x4b1f9a, (uint16_t)below(0x40));
+    for (uint32_t k = 0; k < 32; k++) fx_sprite(k);
+    for (uint32_t i = 1; i <= 4; i++) {
+        const uint32_t e = 0x52b224 + 0x4c * i;
+        if (rd16(e)) ps_armoured(e);
+    }
+}
+
 /* ---- the enemies' bullets and hazards (enemyshots.c) ----------------------------------- */
 
 /* The game's types (the data image) copied to scratch memory with their
@@ -3770,6 +3950,8 @@ static const target k_targets[] = {
     {"Textures_Draw", f_41cddc, in_textures, 50},
     {"ScriptObjects_Step", f_4227ee, in_script_objects, 200},
     {"EnemyShots_Step", f_41b37e, in_enemy_shots, 200},
+    {"PlayerShots_Step", f_418593, in_player_shots, 200},
+    {"Armoured_Step", f_423d46, in_armoured_step, 200},
     {"FinalBoss_Step", f_43060a, in_final_boss, 100},
     {"Player_Move", f_4162a4, in_player_move, 50},
     {"Player_ShipState", f_414884, in_ship_state, 50},
@@ -3806,7 +3988,6 @@ static const target k_targets[] = {
     {"Shots_VsFinalBoss", f_435a81, in_shots_final, 50},
     {"Blasts_Burst", f_436399, in_blasts, 200},
     {"KillAll", f_4241f2, in_kill_all, 50},
-    {"KillObjects", f_424252, in_kill_all, 50},
     {"Ship0_Fire1", f_418471, in_fire, 10},
     {"Ship0_Fire2", f_4184df, in_fire, 10},
     {"Ship1_Fire1", f_41847c, in_fire, 10},
