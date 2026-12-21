@@ -779,3 +779,7 @@
 41381c	Palette_TimedCue	superseded by palette.c
 413616	Palette_Convert	superseded by palette.c (its 16 bpp path still stops: runtime-patched code)
 413849	Core_NextFrames	superseded by tables.c (its caller is plain C)
+446ed8	Sound_HoldOffs	superseded by sound.c
+446f29	Sound_CountDown	superseded by sound.c
+446f31	Sound_Sequences	superseded by sound.c
+446fe8	Music_VolumeStep	superseded by sound.c

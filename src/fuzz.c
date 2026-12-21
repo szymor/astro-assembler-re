@@ -1538,6 +1538,66 @@ static void in_sound_helper(void)
     WR_REG(R_ECX, 4, sound_edge(0x3e8));
 }
 static void in_sound_stop(void) { wr32(0x556aec, below(0x40)); }
+/* The frame's sound step: the hold-offs; up to ten sounds in sequence on
+ * the game's lists and table (pan and volume at their edges), some on a
+ * table in scratch memory with helpers of every kind (with hold-offs, and
+ * one still generated, called by its address), at their delays, pauses and
+ * ends, in odd and even frames; the music's volume at, near or a step from
+ * its target, either way. */
+static void in_sound_step(void)
+{
+    static const uint32_t lists[] = {0x5189c8, 0x518944, 0x518a10, 0x518a78, 0x518960};
+    static const uint32_t helpers[] = {0x447608, 0x4475c1, 0x447588, 0x447439, 0x4472f0, 0x447a0b, 0x4474dd, 0x447895};
+    wr16(0x46ffa6, (uint16_t)rnd());
+    for (uint32_t at = 0x5199e0; at <= 0x5199fc; at += 4) wr32(at, chance(60) ? 0 : 1 + below(3));
+    for (uint32_t i = 0; i < 3; i++) {
+        wr32(0x518920 + 0xc * i, sound_edge(0x3e8));
+        wr32(0x518924 + 0xc * i, sound_edge(0x280));
+    }
+    const uint32_t table = SCRATCH + 0x60000, steps = SCRATCH + 0x60100;
+    for (uint32_t i = 0; i < 8; i++) {
+        wr32(table + 0xc * i, sound_edge(0x3e8));
+        wr32(table + 0xc * i + 4, sound_edge(0x280));
+        wr32(table + 0xc * i + 8, helpers[i]);
+    }
+    for (uint32_t i = 0; i < 0x40; i++) wr32(steps + 4 * i, chance(10) ? 0xffffffffu : chance(40) ? 0 : 1 + below(8));
+    const unsigned pct = chance(20) ? 100 : chance(60) ? 40 : 0;
+    uint32_t live = 0;
+    for (uint32_t i = 1; i <= 10; i++) {
+        const uint32_t e = 0x52d018 + 0x10 * i;
+        if (!chance(pct)) { wr32(e, 0); wr32(e + 4, rnd()); continue; }
+        live++;
+        if (chance(70)) {
+            const uint32_t list = lists[below(5)];
+            unsigned len = 0;
+            while ((int32_t)rd32(list + 4 * len) >= 0 && len < 0x40) len++;
+            wr32(e, 1 + below(len + 1));
+            wr32(e + 4, 0x518920);
+            wr32(e + 8, list);
+        } else {
+            wr32(e, 1 + below(0x40));
+            wr32(e + 4, table);
+            wr32(e + 8, steps);
+        }
+        wr32(e + 0xc, chance(60) ? 0 : below(3));
+    }
+    wr32(0x51891c, live);
+    wr32(0x46ffa0, rnd());
+    const uint32_t now = rnd() & 0xfffff;
+    static const int32_t gaps[] = {0, 1, -1, 0x100, -0x100};
+    const int32_t step = chance(50) ? (int32_t)below(0x200) - 0x100 : gaps[below(5)];
+    int32_t d;
+    switch (below(4)) {
+    case 0: d = 0; break;
+    case 1: d = step; break;
+    case 2: d = -step; break;
+    default: d = (int32_t)below(0x2000) - 0x1000;
+    }
+    wr32(0x518910, now);
+    wr32(0x518914, now + (uint32_t)d);
+    wr32(0x518918, (uint32_t)step);
+    wr32(0x46ec0c, rnd() & 0xfffff);
+}
 /* Core_StepTimerPairs: eight (counter, flag) pairs, counters often small and
  * below 0x800 (DIV BL by 8: a larger counter's quotient overflows AL, which
  * traps in the original). */
@@ -3611,8 +3671,9 @@ static void ps_armoured(uint32_t e)
     const int32_t bottom = (0xc8 + sizes[k][1]) * 0x3c;
     wr16(e + 4, (uint16_t)(chance(20) ? bottom - (int32_t)below(0x80) : (int32_t)below((uint32_t)bottom + 0x40 * 0x3c) - 0x40 * 0x3c));
     wr16(e + 6, (uint16_t)(2 * below(8)));
+    wr16(e + 8, (uint16_t)(2 * below(8)));                          /* a hit's flash: +6 from it */
     wr32(e + 0xa, chance(30) ? 0 : lists);
-    if (!rd32(e + 0xa)) wr16(e + 6, 0);
+    if (!rd32(e + 0xa)) { wr16(e + 6, 0); wr16(e + 8, 0); }      /* (no list: no flash) */
     wr32(e + 0xe, lists + 0x20);
     wr32(e + 0x12, fx_sprite(0));
     wr16(e + 0x44, (uint16_t)(chance(50) ? 0 : 1 + below(3)));
@@ -3949,6 +4010,7 @@ static const target k_targets[] = {
     {"Enemy_SpawnBullets", f_41b563, in_spawn_bullets, 50},
     {"Sound_PlayFromList", f_44705b, in_sound_list, 50},
     {"Sound_StopPicked", f_4470f4, in_sound_stop, 10},
+    {"Sound_Step", f_446ec8, in_sound_step, 200},
     {"Sound_Play03", f_4471ce, in_sound_helper, 10},
     {"Sound_Play2CAt", f_4471f8, in_sound_helper, 10},
     {"Sound_Play04", f_447222, in_sound_helper, 10},

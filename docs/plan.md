@@ -94,9 +94,9 @@ Three stages; the first two are done, the third is the way to plain C.
 
 ### Stage C tasks
 
-Where it stands (2026-12-21, default build): 238 functions hand-written (124
-game-state entries, 112 register-exact, 2 unchecked), 740 unreachable or
-superseded ones stubbed (`re/unreachable.tsv`), 132 generated functions still
+Where it stands (2026-12-21, default build): 239 functions hand-written (125
+game-state entries, 112 register-exact, 2 unchecked), 744 unreachable or
+superseded ones stubbed (`re/unreachable.tsv`), 127 generated functions still
 linked (~0.17 MB of compiled code).
 
 Order from here:
@@ -402,8 +402,10 @@ Order from here:
           entry gone). The 16 bpp conversion still stops the program, as the
           generated code did: it runs on code the game patches for the
           screen's pixel format, and the shell sets an 8-bit screen
-    - [ ] Sounds in sequence and the music's volume (`0x446ec8`), the keys
-          (`0x40b7e4`)
+    - [x] Sounds in sequence and the music's volume (`src/core/sound.c`,
+          `0x446ec8`: the hold-offs, the sequences and the volume step, their
+          routines stubbed)
+    - [ ] The keys (`0x40b7e4`)
     - [ ] The wrappers `0x4267b8`, `0x426785`, `0x4244a8`, `0x42677a`,
           `0x413552`; `0x4256cc`, `0x4257a0` (enemies) and `0x433b65` (the
           contacts' pixel test), called from plain C

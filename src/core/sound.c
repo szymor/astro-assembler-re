@@ -5,7 +5,9 @@
  * stops a sound. The sound itself is the shell's (Sound_Play 0x40122b,
  * Sound_Stop 0x40119f, through Core_CallShell, which keeps every register and
  * flag). Only the helpers the plain-C code calls are here; the
- * rest of the family (0x447104..0x4478e9) is still generated.
+ * rest of the family (0x447104..0x4478e9) is still generated. At the end,
+ * the frame's sound step (0x446ec8): the hold-offs, the sounds in sequence
+ * and the music's volume.
  */
 #include "core.h"
 
@@ -140,11 +142,17 @@ static const sound_helper k_helpers[] = {
     {0x447ced, 1, {0x38}, 4, FROM_NONE, FROM_ARG, 0, 0, 0},
 };
 
-static const sound_helper *helper(uint32_t addr)
+static const sound_helper *find_helper(uint32_t addr)
 {
     for (size_t i = 0; i < sizeof k_helpers / sizeof k_helpers[0]; i++)
         if (k_helpers[i].addr == addr) return &k_helpers[i];
-    rt_fail("not a sound helper written in C", __FILE__, __LINE__);
+    return NULL;
+}
+static const sound_helper *helper(uint32_t addr)
+{
+    const sound_helper *h = find_helper(addr);
+    if (!h) rt_fail("not a sound helper written in C", __FILE__, __LINE__);
+    return h;
 }
 
 /* The helper's work (`pan` and `volume` stand for EAX and ECX); the hold-off's
@@ -247,4 +255,81 @@ void music_fade(uint32_t percent, uint32_t frames)
     if (!frames || (d == 0x80000000u && frames == 0xffffffffu)) rt_divide_error();
     wr32(0x518914u, to);
     wr32(0x518918u, (uint32_t)((int32_t)d / (int32_t)frames));
+}
+
+/* ---- the frame's sound step (0x446ec8) ---------------------------------------- */
+
+/* 0x446ed8: the helpers' eight hold-offs count down. */
+static void hold_offs(void)
+{
+    for (uint32_t at = SND_PLAYING; at <= 0x5199fcu; at += 4)
+        if (rd32(at)) wr32(at, rd32(at) - 1);
+}
+
+/* 0x446f31: the sounds in sequence (0x51891c of the ten entries of 0x10
+ * bytes from 0x52d028: the next step, from 1; a table of 12-byte entries:
+ * ECX, EAX and a helper; the list of steps; a delay). After its delay, in
+ * odd frames, an entry takes its next step: a negative one ends it, 0 is a
+ * pause, else the table's entry (from 1) calls its helper (through the
+ * pointer 0x46ffb0, as the original) with its ECX and EAX. Helpers written
+ * in C are called as such, any other by its address. */
+static void sequences(void)
+{
+    uint32_t n = rd32(0x51891cu);
+    if (!n) return;
+    uint32_t e = 0x52d018u;
+    do {
+        do e += 0x10; while (!rd32(e));
+        const uint32_t step = rd32(e);
+        if (rd32(e + 0xc)) {
+            wr32(e + 0xc, rd32(e + 0xc) - 1);
+        } else if (rd32(0x46ffa0u) & 1) {
+            wr32(e, step + 1);
+            const uint32_t k = rd32(rd32(e + 8) + 4 * (step - 1));
+            if (k & 0x80000000u) {
+                wr32(e, 0);
+                wr32(0x51891cu, rd32(0x51891cu) - 1);
+            } else if (k) {
+                const uint32_t entry = (k - 1) * 0xc + rd32(e + 4);
+                const uint32_t ecx = rd32(entry), eax = rd32(entry + 4), h = rd32(entry + 8);
+                wr32(0x46ffb0u, h);
+                const sound_helper *c = find_helper(h);
+                if (c) {
+                    helper_run(c, eax, ecx);
+                } else {
+                    WR_REG(R_ECX, 4, ecx); WR_REG(R_EAX, 4, eax); WR_REG(R_EBX, 4, h);
+                    WR_REG(R_ESI, 4, e); WR_REG(R_EDI, 4, entry);
+                    core_callind(h, 0x446f8cu);
+                }
+            }
+        }
+    } while (--n);
+}
+
+/* 0x446fe8: the music's volume (0x518910) a step (0x518918) nearer its
+ * target (0x518914), or at it when the step would pass it (signed
+ * compares); then the shell's Music_SetVolume (0x401235) with it in place of
+ * the player's setting (0x46ec0c), which is put back. */
+static void music_volume(void)
+{
+    const uint32_t to = rd32(0x518914u), step = rd32(0x518918u), now = rd32(0x518910u);
+    const int32_t d = (int32_t)(to - now);
+    if (!d) return;
+    if (d < 0 ? d < (int32_t)step : d > (int32_t)step) wr32(0x518910u, now + step);
+    else wr32(0x518910u, to);
+    const uint32_t setting = rd32(0x46ec0cu);
+    wr32(0x46ec0cu, rd32(0x518910u));
+    shell(0x401235u, 0x447036u);
+    wr32(0x46ec0cu, setting);
+}
+
+/* Sound_Step (0x446ec8). */
+HAND_FN(446ec8)
+{
+    const entry_regs saved = entry_regs_save();
+    hold_offs();
+    sequences();
+    music_volume();
+    entry_regs_restore(&saved);
+    x86_ret();
 }
