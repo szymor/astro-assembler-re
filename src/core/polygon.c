@@ -2,9 +2,9 @@
  * The polygon fillers (stage C, docs/plan.md), in plain C: a polygon of
  * screen points into the 320x200 frame buffer, flat (0x44392c) or blended
  * with the screen through a colour table (0x443d40). The two are the same
- * routine but for what a span puts on the screen. Entries (HAND_STATE in
- * replaced.h); they read the point count from ECX (and the table from EDI) and
- * write no registers.
+ * routine but for what a span puts on the screen. Called from plain C
+ * (render.h: enemyshots.c, faces.c); their entries are gone,
+ * the generated callers being superseded.
  *
  * The points are dwords at 0x46ff5c (x in the low word, y in the high one),
  * reached through a list of their byte offsets: the list for n points is at
@@ -235,19 +235,3 @@ void polygon_blend(uint32_t select, uint32_t count)
     polygon(&k, count);
 }
 
-/* 0x44392c: the polygon of CX points, filled with the colour at 0x46ff78. */
-HAND_FN(44392c)
-{
-    polygon_fill(ECX);
-    x86_ret();
-}
-
-/* 0x443d40: the polygon of CX points, every pixel blended through the colour
- * table at the dword 0x46ffd8 + EDI, row (0x46ff78 >> 8). The original
- * patches the table's address into two instructions of its own code
- * (0x443f22 and 0x444042), first thing. */
-HAND_FN(443d40)
-{
-    polygon_blend(EDI, ECX);
-    x86_ret();
-}

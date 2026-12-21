@@ -256,14 +256,6 @@ static void in_palette_fade(void)
     rand_bytes(SCRATCH + 0x400, 0x2d0);
     WR_REG(R_ECX, 2, (uint16_t)(2 + below(254)));               /* IDIV by -CX: not 0 or 1 */
 }
-/* A colour table in scratch memory (its offset in EDI), for the blended polygon. */
-static void disc_table(void)
-{
-    const uint32_t select = 4 * below(4);
-    WR_REG(R_EDI, 4, select);
-    wr32(0x46ffd8 + select, SCRATCH2);
-    rand_bytes(SCRATCH2, 0x10100);
-}
 /* The texture mapper (texture.c): an angle anywhere in the table, a quad
  * around and across the screen edges, zoom and offsets near their usual
  * values, textures up to 64 wide. The texel offset keeps the upper half of
@@ -296,46 +288,6 @@ static void in_texture(void)
     wr32(0x4b3bd0, (0x8000u >> tex_bits) * 0x4000 + below(span));
     wr32(0x4b3bbc, chance(50) ? 0 : below(0x10000) - 0x8000);
     wr32(0x4b3bc0, chance(50) ? 0 : below(0x10000) - 0x8000);
-}
-static void in_texture_centred(void)
-{
-    texture_common();
-    wr32(0x4b3bdc, below((2u << tex_bits) + 2));
-    wr32(0x4b3be0, (46341u >> tex_bits) + below(4));
-    for (uint32_t at = 0x4b3bbc; at < 0x4b3bd4; at += 4) wr32(at, rnd());   /* it sets these */
-}
-/* The polygon fillers (polygon.c): 3 to 20 points (the game's offset lists),
- * all on the screen or spread around and beyond it, sometimes on one row or
- * with level edges or points on a coarse grid (equal coordinates, repeated
- * points); for the blended one, a colour table in scratch memory
- * with the colour's upper bytes small. */
-static void polygon_common(void)
-{
-    const uint32_t n = 3 + below(chance(70) ? 4 : 18);
-    WR_REG(R_ECX, 4, n);
-    wr32(0x46ff5c, SCRATCH);
-    const bool inside = chance(40), level = chance(10), grid = chance(30);   /* grid: shared x and y */
-    const int32_t y0 = (int32_t)below(220) - 10;
-    for (uint32_t i = 0; i < n; i++) {
-        int32_t x, y;
-        if (inside) { x = (int32_t)below(321); y = (int32_t)below(201); }
-        else { x = (int32_t)below(600) - 140; y = (int32_t)below(400) - 100; }
-        if (grid) { x -= x % 40; y -= y % 40; }
-        if (level || chance(10)) y = y0;
-        wr16(SCRATCH + 4 * i, (uint16_t)x);
-        wr16(SCRATCH + 4 * i + 2, (uint16_t)y);
-    }
-}
-static void in_fill_polygon(void)
-{
-    polygon_common();
-    wr32(0x46ff78, rnd());
-}
-static void in_blend_polygon(void)
-{
-    polygon_common();
-    disc_table();
-    wr32(0x46ff78, below(0x100) << 8 | (rnd() & 0xff));
 }
 /* The players on the screen and the view within the playfield, as the
  * enemies' aim expects (Core_PlayerDistance's square root only handles the
@@ -1729,16 +1681,6 @@ static void in_sort(void)
     WR_REG(R_EAX, 4, SCRATCH2);
     WR_REG(R_EBX, 4, 4 * lo);
     WR_REG(R_ECX, 4, 4 * hi);
-}
-static void in_project(void)
-{
-    const uint16_t n = (uint16_t)(1 + below(8));
-    for (uint32_t i = 0; i < 2u * n; i++) wr16(SCRATCH + 2 * i, chance(20) ? edge16() : (uint16_t)(rnd() % 0x400 - 0x200));
-    rand_bytes(SCRATCH + 0x800, 0x1c);
-    wr8(SCRATCH + 0x800 + 0x1a, (uint8_t)below(2));
-    WR_REG(R_EDI, 4, SCRATCH);
-    WR_REG(R_ECX, 4, (edge32() & 0xffff0000u) | n);
-    WR_REG(R_EBP, 4, SCRATCH + 0x800);
 }
 
 /* ---- the run ---------------------------------------------------------------- */
@@ -3445,6 +3387,158 @@ static void in_script_objects(void)
     so_objects2();
     so_objects3();
 }
+/* ---- the enemies' bullets and hazards (enemyshots.c) ----------------------------------- */
+
+/* The game's types (the data image) copied to scratch memory with their
+ * pictures in scratch memory: sprites (fx_sprite) and, for the hazards, a
+ * noise texture of the game's pitch; the polygons' types are the game's own
+ * (they need no level data). Up to twelve records of each table, some at
+ * the end of their pictures, near the screen's edges or past them. */
+#define ES_TYPES   (SCRATCH + 0x40000)
+#define ES_TEXTURE (SCRATCH2 + 0x40000)
+static void es_types(void)
+{
+    const uint32_t arena = rd32(G_ARENA_BASE);
+    static bool texture;
+    if (!texture) for (uint32_t i = 0; i < 0x10000; i++) wr8(ES_TEXTURE + i, chance(25) ? 0 : (uint8_t)rnd());
+    texture = true;
+    const uint32_t sprites = ES_TYPES + 0x8000;                         /* picture lists */
+    for (uint32_t i = 0; i < 0x400; i++) wr16(sprites + 2 * i, (uint16_t)(8 * below(32)));
+    for (uint32_t i = 0; i < 0x200; i++) wr32(sprites + 0x800 + 4 * i, fx_sprite(below(32)));
+    for (uint32_t i = 0; i < 0x40; i++) wr16(sprites + 0x1000 + 2 * i, (uint16_t)(0x400 * below(0x3f)));
+    for (uint32_t k = 0; k < 12; k++) {                                  /* bullets */
+        const uint32_t r = ES_TYPES + 0x40 * k;
+        copy_forward(r, 0x4b1080 + 0x1e * k, 0x1e);
+        wr32(r + 5, sprites);
+        wr32(r + 9, FX_SPRITES - arena);
+        wr32(0x4b1050 + 4 * k, r);
+    }
+    static const uint32_t hazards[] = {0x4b163c, 0x4b167a};
+    for (uint32_t k = 0; k < 2; k++) {
+        const uint32_t r = ES_TYPES + 0x400 + 0x40 * k;
+        copy_forward(r, hazards[k], 0x20);
+        wr32(r + 5, sprites + 0x1000);
+        wr32(r + 9, ES_TEXTURE - arena);
+        wr32(0x4b1634 + 4 * k, r);
+    }
+    for (uint32_t k = 0; k < 5; k++) {                                   /* shapes */
+        const uint32_t r = ES_TYPES + 0x600 + 0x40 * k;
+        copy_forward(r, 0x4b16cc + 0x28 * k, 0x28);
+        wr32(r, sprites + 0x800);
+        wr32(r + 4, 0);
+        wr32(0x4b16b8 + 4 * k, r);
+    }
+    static const uint32_t polygons[] = {0x4b1b90, 0x4b1c8c, 0x4b1d40, 0x4b1df4, 0x4b1eac};
+    for (uint32_t k = 0; k < 5; k++) wr32(0x4b1b7c + 4 * k, polygons[k]);
+    for (uint32_t s = 0; s < 12; s += 4) wr32(0x46ffd8 + s, SCRATCH2 + 0x1000 * s);   /* colour tables */
+    static bool tables;
+    if (!tables) rand_bytes(SCRATCH2, 0xc100);
+    tables = true;
+}
+/* Live records among the first 12 of a table (the rest free), their count. */
+static uint16_t es_records(uint32_t first, uint32_t stride, uint32_t count, void (*fill)(uint32_t e))
+{
+    const unsigned pct = chance(20) ? 90 : 35;
+    uint16_t live = 0;
+    for (uint32_t i = 1; i <= 40; i++) {
+        const uint32_t e = first + stride * i;
+        rand_bytes(e, stride);
+        wr16(e, 0);
+        if (i > 12 || !chance(pct)) continue;
+        fill(e);
+        live++;
+    }
+    wr16(count, live);
+    return live;
+}
+/* A picture before the end of the type's list (loop point +1, end +3). */
+static uint16_t es_picture(uint32_t type)
+{
+    const uint16_t loop = rd16(type + 1), end = rd16(type + 3);
+    switch (below(4)) {
+    case 0: return (uint16_t)(end - 2);
+    case 1: return (uint16_t)(loop - 2);
+    default: return (uint16_t)(2 + 2 * below(end / 2u - 1));
+    }
+}
+static void es_bullet(uint32_t e)
+{
+    wr16(e + 0xa, (uint16_t)(4 * below(12)));
+    wr16(e, es_picture(rd32(rd16(e + 0xa) + 0x4b1050)));
+    wr16(e + 2, (uint16_t)(32 * (chance(10) ? below(0x20) - 0x18 + (chance(50) ? 0xd0 : 0) : below(0xd0)) + below(32)));
+    wr16(e + 4, (uint16_t)(16 * (chance(10) ? (chance(50) ? below(0x20) - 0x20 : 0x270 + below(0x40)) : below(0x2a0)) + below(16)));
+    wr16(e + 6, (uint16_t)(below(0x200) - 0x100));
+    wr16(e + 8, (uint16_t)(below(0x200) - 0x100));
+}
+static void es_hazard(uint32_t e)
+{
+    wr16(e + 0x16, (uint16_t)(4 * below(2)));
+    wr16(e, es_picture(rd32(rd16(e + 0x16) + 0x4b1634)));
+    wr32(e + 2, (chance(10) ? below(0x40) - 0x20 + (chance(50) ? 0x2a0 : 0) : below(0x2c0)) << 15 | below(0x8000));
+    wr32(e + 6, (chance(10) ? below(0x40) - 0x20 + (chance(50) ? 0xc8 : 0) : below(0xd0)) << 16 | below(0x10000));
+    wr16(e + 0xa, (uint16_t)(4 * below(0x2d0)));
+    wr16(e + 0xc, (uint16_t)(4 * (below(9) - 4)));
+    wr16(e + 0x14, (uint16_t)below(8));
+    wr16(e + 0xe, (uint16_t)(below(12) - 2));
+    const uint32_t list = ES_TYPES + 0xa000 + 0x40 * (uint32_t)((e - 0x51fb94) / 0x18);
+    for (uint32_t i = 0; i < 8; i++) {
+        wr16(list + 4 * i, (uint16_t)(below(40) - 4));
+        wr16(list + 4 * i + 2, (uint16_t)(below(9) - 4));
+    }
+    wr32(e + 0x10, list);
+}
+static void es_shape(uint32_t e)
+{
+    wr16(e + 0x16, (uint16_t)(4 * below(5)));
+    const uint32_t type = rd32(rd16(e + 0x16) + 0x4b16b8);
+    wr16(e, (uint16_t)(chance(40) ? 1 : 2 + below(chance(50) ? 3 : 0x40)));
+    wr32(e + 2, (chance(10) ? below(0x40) - 0x20 + (chance(50) ? 0x130 : 0) : below(0x140)) << 16 | below(0x10000));
+    wr32(e + 6, (chance(10) ? below(0x40) - 0x20 + (chance(50) ? 0xc0 : 0) : below(0xc8)) << 16 | below(0x10000));
+    wr16(e + 0xa, (uint16_t)(4 * below(0x2d0)));
+    wr16(e + 0xc, (uint16_t)(chance(30) ? 0 : chance(30) ? 0x400 + 4 * below(0x200) : 4 * below(0x10)));
+    wr16(e + 0xe, (uint16_t)(4 * below(3)));
+    wr16(e + 0x10, (uint16_t)below(0x200));
+    wr16(e + 0x12, (uint16_t)below(0x20));
+    wr16(e + 0x14, (uint16_t)below(0x200));
+    wr16(e + 0x18, (uint16_t)(1 + below(0x1e)));
+    const uint32_t last = rd32(type + 0x18), end = rd32(type + 0x22);
+    switch (below(4)) {
+    case 0: wr32(e + 0x1a, last); break;
+    case 1: wr32(e + 0x1a, end - 4 * below(2)); break;
+    default: wr32(e + 0x1a, 4 * below(end / 4));
+    }
+}
+static void es_polygon(uint32_t e)
+{
+    wr16(e, 1);
+    const uint32_t angle = 4 * below(0x2d0), arena = rd32(G_ARENA_BASE);
+    wr32(e + 2, (uint32_t)(below(0x2c0) << 13 | below(0x2000)));
+    wr32(e + 6, (uint32_t)((below(0x200) - 0x80) << 14 | below(0x4000)));
+    wr32(e + 0xe, (uint32_t)(int32_t)(int16_t)rd16(arena + 0x1f4f74 + angle));
+    wr32(e + 0xa, (uint32_t)(int32_t)(int16_t)rd16(arena + 0x1f4f76 + angle));
+    wr16(e + 0x12, (uint16_t)(chance(10) ? 0x178 + below(8) : below(0x180) - 0x40));
+    wr16(e + 0x14, (uint16_t)below(8));
+    static const uint16_t masks[] = {0, 0, 1, 3};
+    wr16(e + 0x16, masks[below(4)]);
+    wr16(e + 0x18, (uint16_t)(4 * below(5)));
+    wr8(e + 0x1a, (uint8_t)chance(50));
+    wr8(e + 0x1b, (uint8_t)(chance(50) ? below(8) : 8 + 4 * below(3)));
+}
+static void in_enemy_shots(void)
+{
+    boss_world();
+    fx_world();
+    wr32(G_PLAYER_MASK, 1 + below(3));                          /* (fx_world's colour tables run over it) */
+    for (unsigned p = 0; p < 2; p++) {                                   /* where the shapes aim */
+        wr16(player_field(p, 0x470128), (uint16_t)(below(0x2a0) - 0x10));
+        wr16(player_field(p, 0x47012a), (uint16_t)(below(0x1a0) - 0x10));
+    }
+    es_types();
+    es_records(0x51f498, 0xc, 0x4b1048, es_bullet);
+    es_records(0x51fb94, 0x18, 0x4b135a, es_hazard);
+    es_records(0x51fd6e, 0x1e, 0x4b16b6, es_shape);
+    es_records(0x520220, 0x1c, 0x4b1b28, es_polygon);
+}
 /* The boss of level 3 (boss3.c). */
 static void boss3_parts(void)
 {
@@ -3630,7 +3724,6 @@ static const target k_targets[] = {
     {"Core_NormaliseVectors", f_443554, in_normalise, 20},
     {"Core_StepAngles", f_44359c, in_step_angles, 20},
     {"Core_SortDescending", f_4438bc, in_sort, 20},
-    {"Core_ProjectPoints", f_41be2a, in_project, 20},
     {"Core_PickNearerPlayer", f_4422d6, in_pick_nearer, 50},
     {"Core_FindFreeSlot200", f_41c033, in_slot200, 50},
     {"Core_FindFreeSlot30", f_41cb30, in_slot30, 50},
@@ -3644,10 +3737,7 @@ static const target k_targets[] = {
     {"Core_FillRandomFlags", f_41cae3, in_random_fill, 50},
     {"Palette_StartFade", f_4135ba, in_palette_fade, 20},
     {"Render_TextureAffine", f_442ecc, in_texture, 25},
-    {"Render_TextureCentred", f_442e98, in_texture_centred, 25},
     {"Math_AngleToTable", f_442f91, in_angle, 50},
-    {"Render_FillPolygon", f_44392c, in_fill_polygon, 25},
-    {"Render_BlendPolygon", f_443d40, in_blend_polygon, 25},
     {"Enemy1_Step", f_424512, in_enemy1, 25},
     {"Enemy8_Step", f_4259eb, in_enemy8, 25},
     {"Enemy9_Step", f_42622b, in_enemy9, 25},
@@ -3679,6 +3769,7 @@ static const target k_targets[] = {
     {"Rings_Draw01", f_41cc20, in_rings, 50},
     {"Textures_Draw", f_41cddc, in_textures, 50},
     {"ScriptObjects_Step", f_4227ee, in_script_objects, 200},
+    {"EnemyShots_Step", f_41b37e, in_enemy_shots, 200},
     {"FinalBoss_Step", f_43060a, in_final_boss, 100},
     {"Player_Move", f_4162a4, in_player_move, 50},
     {"Player_ShipState", f_414884, in_ship_state, 50},

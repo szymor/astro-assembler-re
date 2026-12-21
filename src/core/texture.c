@@ -4,8 +4,8 @@
  *
  * Entries: Render_TextureAffine (0x442ecc, HAND_STATE), which draws with the
  * transform its caller left at 0x4b3bb4..; Render_TextureCentred (0x442e98,
- * HAND_STATE), which first centres the texture and then runs into
- * 0x442ecc; and Math_AngleToTable (0x442f91, register-exact), the conversion
+ * called from plain C, enemyshots.c, its entry gone), which first centres the
+ * texture and then runs into 0x442ecc; and Math_AngleToTable (0x442f91, register-exact), the conversion
  * of a game angle into a table offset, which other routines call too. The set-up
  * 0x442fa8 is internal here.
  *
@@ -220,12 +220,6 @@ void texture_centred(uint32_t angle)
     wr32(G_TEX_SUB_Y, 0);
     wr32(G_TEX_SUB_X, 0);
     texture_affine(angle);
-}
-
-HAND_FN(442e98)
-{
-    texture_centred(ESI);
-    x86_ret();
 }
 
 /* Math_AngleToTable (0x442f91), register-exact: ESI in and out; the flags

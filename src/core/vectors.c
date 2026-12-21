@@ -199,7 +199,8 @@ HAND_FN(41b676)
  * is not positive) and written as screen words to the table at
  * 0x4b1b2a (x halved, adjusted by the word at 0x4b1f9a when the byte at +0x1a
  * is set). ESI is preserved; EDI ends after the input. Flags: those of the DEC CX
- * (CF of the last ESI addition).
+ * (CF of the last ESI addition). Called from plain C (enemyshots.c); its entry
+ * is gone.
  */
 static void project_points_r(regs32 *r)
 {
@@ -256,14 +257,6 @@ void project_points(uint32_t points, uint16_t n, uint32_t obj)
     DIFF_POISON(R_EDX, 4);
     DIFF_POISON(R_EDI, 4);
     DIFF_POISON_FLAGS();
-}
-
-HAND_FN(41be2a)
-{
-    regs32 r = regs_load();
-    project_points_r(&r);
-    regs_store(&r);
-    x86_ret();
 }
 
 /*

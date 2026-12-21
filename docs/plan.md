@@ -94,10 +94,10 @@ Three stages; the first two are done, the third is the way to plain C.
 
 ### Stage C tasks
 
-Where it stands (2026-12-21, default build): 240 functions hand-written (124
-game-state entries, 114 register-exact, 2 unchecked), 716 unreachable or
-superseded ones stubbed (`re/unreachable.tsv`), 154 generated functions still
-linked (~0.22 MB of compiled code).
+Where it stands (2026-12-21, default build): 237 functions hand-written (122
+game-state entries, 113 register-exact, 2 unchecked), 726 unreachable or
+superseded ones stubbed (`re/unreachable.tsv`), 147 generated functions still
+linked (~0.20 MB of compiled code).
 
 Order from here:
 
@@ -388,7 +388,11 @@ Order from here:
           gone)
     - [ ] The players' shots moved and drawn (`0x418593`, with the bomb
           `0x4191e1`), and `0x423d46`
-    - [ ] The enemies' bullets and the hazards (`0x41b37e`)
+    - [x] The enemies' bullets and the hazards (`src/core/enemyshots.c`,
+          `0x41b37e`: bullets, hazards, shapes and polygon objects, their
+          per-table routines stubbed; the point projection, the centred
+          texture and both polygon fillers are called from plain C, their
+          entries gone)
     - [ ] Palette fades and flashes (`0x413562`), sounds in sequence and the
           music's volume (`0x446ec8`), the keys (`0x40b7e4`)
     - [ ] The wrappers `0x4267b8`, `0x426785`, `0x4244a8`, `0x42677a`,

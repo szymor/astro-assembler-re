@@ -755,3 +755,13 @@
 4233c9	Core_VectorOffset	superseded by scriptobjs.c
 447733	Sound_Play0F	superseded by sound.c (its callers are plain C)
 447757	Sound_Play10	superseded by sound.c (its callers are plain C)
+41b393	Bullets_Step	superseded by enemyshots.c
+41b78c	Hazards_Step	superseded by enemyshots.c
+41b9e6	Shapes_Step	superseded by enemyshots.c
+41bb8c	Shapes_Turn	superseded by enemyshots.c
+41bbe6	Shapes_AngleTo	superseded by enemyshots.c
+41bd7c	Polygons_Step	superseded by enemyshots.c
+41be2a	Core_ProjectPoints	superseded by vectors.c (its callers are plain C)
+442e98	Render_TextureCentred	superseded by texture.c (its callers are plain C)
+44392c	Render_FillPolygon	superseded by polygon.c (its callers are plain C)
+443d40	Render_BlendPolygon	superseded by polygon.c (its callers are plain C)
