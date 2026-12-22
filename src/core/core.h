@@ -425,6 +425,10 @@ static inline void core_call(rt_func fn, uint32_t ret)
  * as the original leaves it. True (CF) when it cost the main ship. */
 bool hit_player(void);
 
+/* 0x413552 in plain C (frame.c): the palette out through the shell
+ * (0x4011ef), called as a register-level function (core_call). */
+void palette_out(void);
+
 /* The same through a pointer (a handler table or a record's handler field):
  * the target may be a core function or a shell callback (rt_callind). */
 static inline void core_callind(uint32_t target, uint32_t ret)

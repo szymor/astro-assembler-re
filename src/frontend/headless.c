@@ -43,6 +43,7 @@ bool plat_init(const char *title)
 {
     const char *n = getenv("ASTRO_FRAMES"), *e = getenv("ASTRO_HASH_EVERY");
     if (n) g_limit = strtoul(n, NULL, 10);
+    else if (getenv("ASTRO_FUZZ")) g_limit = ~0ul;   /* (the menus' frame loops present frames: no limit) */
     else if (replay_end_frame()) g_limit = replay_end_frame() + (replay_ends_with_quit() ? 600 : 0);
     if (e) g_every = strtoul(e, NULL, 10);
     return true;

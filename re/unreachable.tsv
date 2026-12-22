@@ -799,3 +799,5 @@
 44688f	Core_CopyRun	superseded by menudraw.c
 446831	Menu_GlowRun	superseded by menudraw.c
 445edc	Menu_BoxRestoreYH	superseded by menudraw.c
+40b7d4	Menu_FrameWait	superseded by menus.c
+413552	Palette_Out	superseded by frame.c and menus.c

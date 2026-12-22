@@ -180,8 +180,8 @@ static void in_copy_screen(void)
  * font's pictures (four glyphs in two colours, 42 by 35, 3 bytes a pixel)
  * after it; the glyph records some without a picture. */
 #define MENU_PICTURE (SCRATCH2 + 0x200000u)
-#define MENU_FONT    0x03000000u
-#define MENU_TEXT    0x03100000u
+#define MENU_FONT    0x03200000u   /* (above the shell's primary surface, 0x03000000.., */
+#define MENU_TEXT    0x03300000u   /*  which the menus' frame loops present to) */
 #define MENU_GLYPHS  0x3bu         /* ' '..'Z': the records end at 0x510994 */
 static void menu_surface(void)
 {
@@ -447,6 +447,136 @@ static void in_slider(void)
     WR_REG(R_EAX, 4, chance(40) ? v[below(9)] : below(0x10000));
     WR_REG(R_EDX, 4, below(500));
     WR_REG(R_EBX, 4, below(470));
+}
+/* The menus' frame loops (menus.c): keys that change from frame to frame.
+ * Each frame one of the bound keys (the four layouts, pause and quit:
+ * 0x46f450..0x46f469; some more often: fire and quit, or as the input
+ * sets) or another key goes down
+ * with the chance the input sets, some held over; after 60 frames all of them go down and up every
+ * other frame, so every loop ends. */
+static uint8_t loop_keys[256];
+static unsigned loop_frame, loop_pct;
+static const uint8_t *loop_pref;                                 /* the bindings pressed more often */
+static unsigned loop_npref;
+static void loop_keys_next(void)
+{
+    loop_frame++;
+    if (loop_frame > 60) {
+        memset(loop_keys, 0, sizeof loop_keys);
+        if (loop_frame & 1)
+            for (uint32_t i = 0; i < 0x1a; i++) loop_keys[rd8(0x46f450 + i)] = 0x80;
+        return;
+    }
+    if (!chance(30)) memset(loop_keys, 0, sizeof loop_keys);
+    if (chance(loop_pct))
+        loop_keys[chance(30) ? rd8(0x46f450 + loop_pref[below(loop_npref)]) : chance(90) ? rd8(0x46f450 + below(0x1a)) : below(256)] = 0x80;
+}
+static void loop_world(unsigned pct)
+{
+    menu_surface();
+    menu_font();
+    dirty_room();
+    wr32(0x55c804, chance(20));
+    for (uint32_t i = 0; i < 0x400; i++) wr32(MENU_PICTURE + 4 * below(0x4b000), rnd());
+    for (uint32_t i = 0; i < 0x1a; i++) wr8(0x46f450 + i, (uint8_t)(chance(80) ? 1 + below(0x58) : rnd()));
+    for (uint32_t i = 0; i < 0x100; i++) wr8(G_KEY_HISTORY + i, (uint8_t)(chance(90) ? 0 : below(4)));
+    for (uint32_t p = 0; p < 2; p++) wr32(0x46f444 + 4 * p, 8 + 4 * below(4));
+    for (uint32_t i = 0; i < 0x30; i += 2) wr16(0x55c980 + i, (uint16_t)below(4));
+    memset(loop_keys, 0, sizeof loop_keys);
+    loop_frame = 0;
+    loop_pct = pct;
+    static const uint8_t ends[] = {4, 5, 0x19};                  /* (fire and quit) */
+    loop_pref = ends;
+    loop_npref = 3;
+    input_fuzz_keys = loop_keys;
+    input_fuzz_next = loop_keys_next;
+}
+/* The text revealed, sometimes with a picture sliding in. */
+static void in_reveal_loop(void)
+{
+    in_text_reveal();
+    loop_world(chance(50) ? 2 : 10);
+    wr32(0x5109d0, 1 + below(30));
+    wr32(0x50f2a8, chance(70) ? 0 : 1 + below(3));
+    if (rd32(0x50f2a8)) {
+        const uint32_t bpp = rd32(0x55b5d8);
+        wr32(0x50f2ac, MENU_PICTURE);
+        wr32(0x50f2b4, 1 + below(40));
+        wr32(0x50f2b0, 1 + below(64));
+        for (uint32_t i = 0; i < 0x600; i++) wr8(0x5101bc + i, (uint8_t)rnd());
+        for (uint32_t i = 0; i < 480; i++) {
+            wr32(0x50f2bc + 8 * i, bpp * (uint32_t)((int32_t)below(900) - 130));
+            wr32(0x50f2bc + 8 * i + 4, below(2));
+        }
+    }
+}
+static void in_prompt_loop(void)
+{
+    in_prompt_blink();
+    loop_world(chance(50) ? 2 : 10);
+    wr32(0x517c40, below(0x40));
+    wr32(0x517c44, rd32(0x517c40) + (chance(10) ? 0 : 1 + below(40)));
+}
+static void in_timed_loop(void)
+{
+    loop_world(chance(50) ? 2 : 10);
+    wr32(0x517c48, 1 + below(40));
+}
+static void in_option_loop(void)
+{
+    option_world();
+    loop_world(chance(30) ? 5 : 20);
+    wr32(0x515634, chance(70) ? 0 : 1 + below(20));
+    static const uint8_t moves[] = {8, 9, 8, 9, 8, 9, 4, 5, 0x19};   /* (up and down, then fire and quit) */
+    loop_pref = moves;
+    loop_npref = 9;
+    wr32(0x515648, 4 * below(8));
+    /* (a list scrolled as the menus leave it: the pick shown, often at
+     * the window's edges, a step from scrolling) */
+    const uint32_t first = rd32(0x515618), shown = rd32(0x51561c);
+    if (chance(80)) wr32(0x515630, first + (chance(60) ? shown * below(2) : below(shown + 1)));
+    if (chance(30)) {                                             /* a short list, part shown, the pick at its foot */
+        const uint32_t n = 3 + below(3), s = 1 + below(n - 2), f = below(n - s);
+        wr32(0x51562c, n - 1); wr32(0x51561c, s); wr32(0x515618, f); wr32(0x515630, f + s);
+    }
+    wr32(0x5188ec, 0); wr32(0x5188f0, 0);
+}
+static void in_name_loop(void)
+{
+    cursor_world();
+    loop_world(chance(30) ? 5 : 25);
+    for (uint32_t i = 0x518216; i < 0x51823e; i++) wr8(i, (uint8_t)(0x20 + below(MENU_GLYPHS)));
+    wr32(0x5181d8, 1 + below(3));
+    for (uint32_t p = 0; p < 2; p++) {
+        const uint32_t f = 0x14 * p;
+        wr32(0x5181e0 + f, 0x518216 + below(0x28));
+        wr32(0x5181e4 + f, MENU_TEXT + 0x8000 + 0x100 * p + below(8));
+        wr32(0x5181e8 + f, below(3));
+        wr32(0x5181ec + f, below(500)); wr32(0x5181f0 + f, below(440));
+    }
+    wr8(0x518211, 0); wr32(0x518212, 0xffffffffu);
+}
+static void in_key_loop(void)
+{
+    loop_world(chance(50) ? 5 : 20);
+    for (uint32_t i = 0; i < 0x100; i++) wr8(G_KEY_HISTORY + i, (uint8_t)(2 * below(2)));
+    const uint32_t ebx = below(4);
+    wr32(0x46ff84, ebx);
+    wr32(0x46f470 + 4 * ebx, below(4));
+    for (uint32_t k = 0; k < 4; k++) {
+        const uint32_t s = MENU_TEXT + 0x9000 + 0x20 * k;
+        wr32(0x517608 + 4 * k, s);
+        uint32_t at = s;
+        for (uint32_t n = below(12); n; n--) wr8(at++, (uint8_t)(0x20 + below(MENU_GLYPHS)));
+        wr8(at, 0);
+    }
+    const uint32_t rec = MENU_TEXT + 0x9100, box = MENU_TEXT + 0x9200, x = below(500), y = below(440);
+    wr32(0x515b78 + 4 * ebx, rec);
+    wr32(rec, below(500)); wr32(rec + 4, below(440));
+    wr32(0x515ad8 + 4 * ebx, box);
+    wr32(box, x); wr32(box + 4, 1 + below(640 - x - 1)); wr32(box + 8, y); wr32(box + 12, 1 + below(480 - y - 1));
+    wr32(0x50f2a0, rnd());
+    for (uint32_t k = 0; k < 4; k++) wr32(0x515750 + 4 * k, 4 * below(8));
 }
 static void in_set_record_fields(void) { wr32(0x4a95d0, below(5)); }
 static void in_bind_keys(void) { rand_bytes(G_KEY_LAYOUTS, 24); }
@@ -4416,6 +4546,12 @@ static const target k_targets[] = {
     {"Menu_CursorBlink", f_444d33, cursor_world, 10},
     {"Menu_CursorRedraw", f_444dc5, cursor_world, 10},
     {"Menu_SliderDraw", f_44535c, in_slider, 10},
+    {"Menu_RevealLoop", f_445aca, in_reveal_loop, 5},
+    {"Menu_PromptLoop", f_445b4b, in_prompt_loop, 5},
+    {"Menu_TimedLoop", f_445bf1, in_timed_loop, 5},
+    {"Menu_OptionLoop", f_445c73, in_option_loop, 30},
+    {"Menu_NameLoop", f_444b5f, in_name_loop, 5},
+    {"Menu_KeyLoop", f_44590c, in_key_loop, 5},
     {"Core_SetRecordFields", f_430874, in_set_record_fields, 10},
     {"Input_KeyboardP1_Layout2", f_416ba8, in_bind_keys, 10},
     {"Input_KeyboardP1_Layout3", f_416baf, in_bind_keys, 10},
@@ -4595,6 +4731,7 @@ int fuzz_run(const char *list)
         for (unsigned long k = 0; k < n; k++) {
             rand_regs();
             input_fuzz_keys = NULL;                 /* (Keys_Read sets its own) */
+            input_fuzz_next = NULL;
             t->setup();
             call(t);
         }

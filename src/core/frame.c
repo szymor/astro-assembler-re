@@ -92,7 +92,7 @@ static void shell(uint32_t callback, uint32_t ret)
 
 /* The end of a frame, also run while paused: 0x413552, 0x40b7e4 and the
  * shell's frame presentation (0x4010ff). */
-static void palette_out(void)                       /* 0x413552 (the menus call it too) */
+void palette_out(void)                              /* 0x413552 (the menus call it too) */
 {
     shell(0x4011efu, 0x413561u);
     x86_ret();

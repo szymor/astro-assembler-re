@@ -87,6 +87,8 @@ static void scripted_keys(uint8_t state[256])
 
 /* Keys the fuzz check holds down (src/fuzz.c); NULL otherwise. */
 const uint8_t *input_fuzz_keys;
+/* Called before each read when set: the fuzz check's keys frame by frame. */
+void (*input_fuzz_next)(void);
 
 /* Input_PollKeyboard (0x4071b0): 256-byte DirectInput key state. */
 void input_fill_keystate(void)
@@ -95,6 +97,7 @@ void input_fill_keystate(void)
     plat_keys(state);
     scripted_keys(state);
     replay_keys(state);
+    if (input_fuzz_next) input_fuzz_next();
     if (input_fuzz_keys) for (int i = 0; i < 256; i++) state[i] |= input_fuzz_keys[i];
 #ifdef RT_DIFF
     if (rt_diff_active) rt_diff_note_range(G_KEY_STATE, sizeof state);   /* the check records host writes */
