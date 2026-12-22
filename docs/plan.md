@@ -94,10 +94,10 @@ Three stages; the first two are done, the third is the way to plain C.
 
 ### Stage C tasks
 
-Where it stands (2026-12-21, default build): 250 functions hand-written (125
-game-state entries, 123 register-exact, 2 unchecked), 759 unreachable or
-superseded ones stubbed (`re/unreachable.tsv`), 101 generated functions still
-linked (~0.13 MB of compiled code).
+Where it stands (2026-12-21, default build): 264 functions hand-written (125
+game-state entries, 137 register-exact, 2 unchecked), 760 unreachable or
+superseded ones stubbed (`re/unreachable.tsv`), 86 generated functions still
+linked (~0.12 MB of compiled code).
 
 Order from here:
 
@@ -430,7 +430,8 @@ Order from here:
           `0x44688f` plain C now, stubbed), the text layout
           `0x4468c1` and its reveal `0x44695d`, the blinking prompt
           `0x446b1d`
-    - [ ] The option lists' helpers `0x445ec1`..`0x44604c`, and
+    - [x] The option lists' helpers `0x445ec1`..`0x44604c` (`menudraw.c`;
+          `0x445edc` plain C now, stubbed), and
           `0x4455e0`, `0x4457db`, `0x444e39`, `0x444d33`,
           `0x444dc5`, `0x44535c`
     - [ ] The screens' frame loops `0x445aca`, `0x445b4b`, `0x445bf1`,

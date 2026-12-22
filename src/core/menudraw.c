@@ -648,3 +648,305 @@ HAND_FN(446e5a)
     WR_REG(R_EBP, 4, ebp); WR_REG(R_ESI, 4, esi); WR_REG(R_EDI, 4, edi);
     x86_ret();
 }
+
+/* ---- the option lists ---------------------------------------------------------------
+ * A list of options: 0x515638 points to its lines of text (as 0x446cd7
+ * draws them), 0x51563c to their boxes (x, width, y, height), 0x51562c is
+ * the last option, 0x515630 the one picked, 0x51561c the last of those
+ * shown, 0x515618 the first shown, 0x515620 the lines' height; 0x515624 and
+ * 0x515628 the boxes' left and width when shown together. */
+#define OPT_TEXTS  0x515638u
+#define OPT_BOXES  0x51563cu
+#define OPT_LAST   0x51562cu
+#define OPT_PICKED 0x515630u
+#define OPT_SHOWN  0x51561cu
+#define OPT_FIRST  0x515618u
+#define OPT_HEIGHT 0x515620u
+#define OPT_LEFT   0x515624u
+#define OPT_WIDTH  0x515628u
+
+/* 0x445edc: the box whose y and height ESI points to (its x and width at
+ * 0x46ff5c, 0x46ff60) marked dirty and its background restored. */
+static void box_restore_yh(regs32 *r)
+{
+    r->eax = rd32(r->esi); r->esi += 4; wr32(0x46ff64u, r->eax);
+    r->eax = rd32(r->esi); r->esi += 4; wr32(0x46ff68u, r->eax);
+    r->eax = rd32(0x46ff5cu);
+    wr32(0x517ec8u, r->eax);
+    r->eax += rd32(0x46ff60u);
+    wr32(0x517eccu, r->eax);
+    r->eax = rd32(0x46ff64u);
+    wr32(0x517ed0u, r->eax);
+    r->eax += rd32(0x46ff68u);
+    wr32(0x517ed4u, r->eax);
+    dirty_add(r, 0x445f17u);
+    block_copy(r);
+}
+/* 0x445ed0: the same, the box's x and width from ESI too. */
+static void box_restore(regs32 *r)
+{
+    r->eax = rd32(r->esi); r->esi += 4; wr32(0x46ff5cu, r->eax);
+    r->eax = rd32(r->esi); r->esi += 4; wr32(0x46ff60u, r->eax);
+    box_restore_yh(r);
+}
+/* 0x445ec1: the picked option's box. */
+static void picked_box_restore(regs32 *r)
+{
+    r->edx = rd32(OPT_PICKED);
+    r->esi = rd32(rd32(OPT_BOXES) + 4 * r->edx);
+    box_restore(r);
+}
+REG_ENTRY(445ed0, box_restore)
+REG_ENTRY(445ec1, picked_box_restore)
+
+/* 0x445f1d: the picked option's text in the next colour of the cycle (the
+ * colours at 0x515640, the place in them at 0x515644 counting down by 4,
+ * from 0x51564c again). */
+static void picked_text_cycle(regs32 *r)
+{
+    r->ebp = rd32(0x515640u);
+    r->ebx = rd32(0x515644u);
+    r->eax = rd32(r->ebx + r->ebp);
+    wr32(0x46ff6cu, r->eax);
+    r->ebx = sub32(r->ebx, 4);
+    if (flag(R_SF)) r->ebx = rd32(0x51564cu);
+    wr32(0x515644u, r->ebx);
+    r->edx = rd32(OPT_PICKED);
+    r->esi = rd32(rd32(OPT_TEXTS) + 4 * r->edx);
+    text_draw(r);
+}
+REG_ENTRY(445f1d, picked_text_cycle)
+
+/* 0x445fea: every option's text and box moved down by EBX. */
+static void options_move(regs32 *r)
+{
+    r->esi = rd32(OPT_TEXTS);
+    r->edi = rd32(OPT_BOXES);
+    r->ecx = rd32(OPT_LAST) + 1;
+    do {
+        r->ebp = rd32(r->esi);
+        r->esi += 4;
+        wr32(r->ebp + 4, rd32(r->ebp + 4) + r->ebx);
+        r->ebp = rd32(r->edi);
+        r->edi += 4;
+        wr32(r->ebp + 8, add32(rd32(r->ebp + 8), r->ebx));
+        r->ecx = dec32(r->ecx);
+    } while (r->ecx);
+}
+REG_ENTRY(445fea, options_move)
+
+/* 0x445fd7: the options moved back to where they were before scrolling. */
+static void options_unscroll(regs32 *r)
+{
+    r->ebx = rd32(OPT_FIRST) * rd32(OPT_HEIGHT);
+    options_move(r);
+}
+REG_ENTRY(445fd7, options_unscroll)
+
+/* 0x445f57: the list scrolled so that the picked option is the last shown
+ * (or not at all), the texts shown listed at 0x515650 (0 after them), and
+ * the boxes' left and width when shown together (unsigned compares). */
+static void options_scroll(regs32 *r)
+{
+    r->ebx = sub32(rd32(OPT_PICKED), rd32(OPT_SHOWN));
+    if (flag(R_SF)) r->ebx = 0;
+    wr32(OPT_FIRST, r->ebx);
+    r->ebx = 0u - r->ebx * rd32(OPT_HEIGHT);
+    options_move(r);
+    r->esi = (rd32(OPT_FIRST) << 2) + rd32(OPT_TEXTS);
+    r->edi = 0x515650u;
+    copy_bytes(&r->edi, &r->esi, 4 * (rd32(OPT_SHOWN) + 1));
+    r->ecx = 0;
+    r->eax = 0;
+    wr32(r->edi, 0);
+    r->edi += 4;
+    r->esi = rd32(OPT_BOXES);
+    r->edx = 0;
+    r->ebx = 0x280;
+    r->ecx = rd32(OPT_LAST) + 1;
+    do {
+        r->edi = rd32(r->esi + 4 * r->edx);
+        r->ebp = rd32(r->edi);
+        if (r->ebx > r->ebp) r->ebx = r->ebp;
+        r->ebp += rd32(r->edi + 4);
+        if (r->eax < r->ebp) r->eax = r->ebp;
+        r->edx++;
+        r->ecx--;
+    } while (r->ecx);
+    r->eax = sub32(r->eax, r->ebx);
+    wr32(OPT_LEFT, r->ebx);
+    wr32(OPT_WIDTH, r->eax);
+}
+REG_ENTRY(445f57, options_scroll)
+
+/* 0x446011: the shown options' boxes restored, at the boxes' common left and
+ * width. */
+static void shown_boxes_restore(regs32 *r)
+{
+    r->edx = rd32(OPT_FIRST);
+    r->ecx = rd32(OPT_SHOWN) + 1;
+    do {
+        const uint32_t n = r->ecx, k = r->edx;
+        r->esi = rd32(rd32(OPT_BOXES) + 4 * r->edx);
+        r->eax = rd32(OPT_LEFT);
+        wr32(0x46ff5cu, r->eax);
+        r->eax = rd32(OPT_WIDTH);
+        wr32(0x46ff60u, r->eax);
+        r->esi += 8;
+        box_restore_yh(r);
+        r->edx = k + 1;
+        r->ecx = dec32(n);
+    } while (r->ecx);
+}
+REG_ENTRY(446011, shown_boxes_restore)
+
+/* 0x44604c: the shown options' texts drawn in colour 8. */
+static void shown_texts_draw(regs32 *r)
+{
+    r->edx = rd32(OPT_FIRST);
+    r->ecx = rd32(OPT_SHOWN) + 1;
+    wr32(0x46ff6cu, 8);
+    do {
+        const uint32_t n = r->ecx, k = r->edx;
+        r->esi = rd32(rd32(OPT_TEXTS) + 4 * r->edx);
+        text_draw(r);
+        r->edx = k + 1;
+        r->ecx = dec32(n);
+    } while (r->ecx);
+}
+REG_ENTRY(44604c, shown_texts_draw)
+
+/* 0x4455e0: 0x515858 from the code's table at 0x4455f4 by the setting at
+ * 0x46f440 (1 or 2). */
+HAND_FN(4455e0)
+{
+    const uint32_t eax = dec32(rd32(0x46f440u));
+    const uint32_t v = rd32(eax * 4 + 0x4455f4u);
+    wr32(0x515858u, v);
+    WR_REG(R_EAX, 4, v);
+    WR_REG(R_EDI, 4, 0x51585cu);
+    x86_ret();
+}
+
+/* 0x4457db: 0x51593c from the code's table at 0x4457ee by the offset at
+ * 0x51592c (no flags change). */
+HAND_FN(4457db)
+{
+    const uint32_t edx = rd32(0x51592cu), v = rd32(edx + 0x4457eeu);
+    wr32(0x51593cu, v);
+    WR_REG(R_EAX, 4, v);
+    WR_REG(R_EDX, 4, edx);
+    WR_REG(R_EDI, 4, 0x515940u);
+    x86_ret();
+}
+
+/* 0x444e39: a place in the name being typed (ESI) wrapped from one end to
+ * the other (0x518215 to 0x51823d, 0x51823e to 0x518216). */
+HAND_FN(444e39)
+{
+    uint32_t esi = ESI;
+    cmp32(esi, 0x518215u);
+    if (flag(R_ZF)) esi = 0x51823du;
+    cmp32(esi, 0x51823eu);
+    if (flag(R_ZF)) esi = 0x518216u;
+    WR_REG(R_ESI, 4, esi);
+    x86_ret();
+}
+
+/* The cursor's place (the text at 0x518208: x, y) marked dirty. */
+static void cursor_dirty(regs32 *r, uint32_t ret)
+{
+    r->esi = 0x518208u;
+    r->eax = rd32(r->esi);
+    r->ebx = rd32(r->esi + 4);
+    r->eax += 9;
+    wr32(0x517ec8u, r->eax);
+    r->eax += 0x1a;
+    wr32(0x517eccu, r->eax);
+    wr32(0x517ed0u, r->ebx);
+    r->ebx += 0x23;
+    wr32(0x517ed4u, r->ebx);
+    dirty_add(r, ret);
+}
+/* The cursor's background restored. */
+static void cursor_restore(regs32 *r)
+{
+    r->esi = 0x518208u;
+    r->eax = rd32(r->esi);
+    r->ebx = rd32(r->esi + 4);
+    r->eax += 9;
+    wr32(0x46ff5cu, r->eax);
+    wr32(0x46ff60u, 0x1a);
+    wr32(0x46ff64u, r->ebx);
+    wr32(0x46ff68u, 0x23);
+    block_copy(r);
+}
+
+/* 0x444d33: the cursor blinking every 8 frames (0x5181dc): drawn in colour
+ * 0xc, or its background restored; marked dirty. */
+static void cursor_blink(regs32 *r)
+{
+    test32(rd32(0x5181dcu), 7);
+    if (!flag(R_ZF)) return;
+    if (rd32(0x5181dcu) & 8) {
+        r->esi = 0x518208u;
+        wr32(0x46ff6cu, 0xc);
+        text_draw(r);
+    } else {
+        cursor_restore(r);
+    }
+    cursor_dirty(r, 0x444dc4u);
+}
+REG_ENTRY(444d33, cursor_blink)
+
+/* 0x444dc5: the cursor redrawn in colour 8 over its background. */
+static void cursor_redraw(regs32 *r)
+{
+    cursor_restore(r);
+    r->esi = 0x518208u;
+    wr32(0x46ff6cu, 8);
+    text_draw(r);
+    cursor_dirty(r, 0x444e38u);
+}
+REG_ENTRY(444dc5, cursor_redraw)
+
+/* 0x44535c: a slider at (EDX, EBX), 128 by 8: its background restored and
+ * marked dirty, then the part EAX gives ((EAX * 128 + 0x8000) >> 16 pixels)
+ * from the full bar's picture (0x5168c8), the rest from the empty one's
+ * (0x515cc8), each through 0x446da9. */
+static void slider_draw(regs32 *r)
+{
+    const regs32 saved = *r;
+    wr32(0x46ff5cu, r->edx);
+    wr32(0x46ff60u, 0x80);
+    wr32(0x46ff64u, r->ebx);
+    wr32(0x46ff68u, 8);
+    block_copy(r);
+    r->eax = rd32(0x46ff5cu);
+    wr32(0x517ec8u, r->eax);
+    r->eax += rd32(0x46ff60u);
+    wr32(0x517eccu, r->eax);
+    r->eax = rd32(0x46ff64u);
+    wr32(0x517ed0u, r->eax);
+    r->eax += rd32(0x46ff68u);
+    wr32(0x517ed4u, r->eax);
+    dirty_add(r, 0x4453b1u);
+    *r = saved;
+    r->eax = (r->eax * 0x80 + 0x8000) >> 16;
+    if (r->eax) {
+        const uint32_t edx = r->edx, ebx = r->ebx, eax = r->eax;
+        r->ecx = 8;
+        r->esi = 0x5168c8u;
+        glyph_add(r);
+        r->eax = eax; r->ebx = ebx; r->edx = edx;
+        r->edx += r->eax;
+    }
+    r->eax = 0u - (r->eax - 0x80);
+    test32(r->eax, r->eax);
+    if (r->eax) {
+        r->ecx = 8;
+        r->esi = 0x515cc8u;
+        glyph_add(r);
+    }
+}
+REG_ENTRY(44535c, slider_draw)

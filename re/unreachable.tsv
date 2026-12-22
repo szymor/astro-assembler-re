@@ -798,3 +798,4 @@
 44777b	Sound_Play11	superseded by sound.c (its last generated caller, 0x4258ec, by enemies.c)
 44688f	Core_CopyRun	superseded by menudraw.c
 446831	Menu_GlowRun	superseded by menudraw.c
+445edc	Menu_BoxRestoreYH	superseded by menudraw.c

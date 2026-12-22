@@ -361,6 +361,93 @@ static void in_prompt_blink(void)
     for (uint32_t i = 1; i <= 16; i++) wr32(0x517c5c + 0x14 * i, 0);
     wr32(0x517c6c, 0);
 }
+/* The option lists (menudraw.c): one to eight options, each a line of text
+ * (x, y, the characters, 0, -1) and a box (x, width, y, height) within the
+ * screen; the picked one, the first and the last shown as the menus keep
+ * them; the colour cycle; room in the dirty rectangles. */
+#define OPT_AT (MENU_TEXT + 0x4000u)
+static void dirty_room(void)
+{
+    for (uint32_t i = 1; i <= 30; i++) wr32(0x517c5c + 0x14 * i, 0);
+    wr32(0x517c6c, 0);
+}
+static void option_world(void)
+{
+    menu_surface();
+    menu_font();
+    dirty_room();
+    for (uint32_t i = 0; i < 0x400; i++) wr32(MENU_PICTURE + 4 * below(0x4b000), rnd());
+    const uint32_t n = 1 + below(8), texts = OPT_AT + 0x2000, boxes = OPT_AT + 0x2100;
+    uint32_t left = 0x280, right = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        const uint32_t t = OPT_AT + 0x40 * i, b = OPT_AT + 0x1000 + 16 * i;
+        wr32(t, below(400)); wr32(t + 4, 40 + 40 * i + below(4));
+        uint32_t at = t + 8;
+        for (uint32_t k = below(9); k; k--) wr8(at++, (uint8_t)(0x20 + below(MENU_GLYPHS)));
+        wr8(at++, 0);
+        wr32(at, 0xffffffffu);
+        const uint32_t x = below(500), w = 1 + below(640 - x - 1), y = 40 + 40 * i, h = 1 + below(40);
+        wr32(b, x); wr32(b + 4, w); wr32(b + 8, y); wr32(b + 12, h);
+        if (x < left) left = x;
+        if (x + w > right) right = x + w;
+        wr32(texts + 4 * i, t);
+        wr32(boxes + 4 * i, b);
+    }
+    wr32(0x515638, texts);
+    wr32(0x51563c, boxes);
+    wr32(0x51562c, n - 1);
+    const uint32_t shown = below(n);
+    wr32(0x51561c, shown);
+    wr32(0x515630, below(n));
+    wr32(0x515618, below(n - shown));
+    wr32(0x515620, chance(50) ? 40 : below(50));
+    if (chance(50)) { left = below(300); right = left + 1 + below(640 - left - 1); }   /* (the scroll sets them) */
+    wr32(0x515624, left);
+    wr32(0x515628, right - left);
+    wr32(0x515640, OPT_AT + 0x3000);
+    for (uint32_t k = 0; k < 8; k++) wr32(OPT_AT + 0x3000 + 4 * k, 4 * below(8));
+    wr32(0x515644, 4 * below(8));
+    wr32(0x51564c, 4 * below(8));
+}
+static void in_box_restore(void)
+{
+    option_world();
+    WR_REG(R_ESI, 4, rd32(rd32(0x51563c) + 4 * below(rd32(0x51562c) + 1)));
+}
+static void in_options_move(void)
+{
+    option_world();
+    WR_REG(R_EBX, 4, (uint32_t)((int32_t)below(400) - 200));
+}
+static void in_pick_by_players(void) { wr32(0x46f440, 1 + below(2)); }
+static void in_pick_by_offset(void) { wr32(0x51592c, 4 * below(6)); }
+static void in_name_wrap(void)
+{
+    static const uint32_t at[] = {0x518214, 0x518215, 0x518216, 0x51823d, 0x51823e, 0x51823f};
+    WR_REG(R_ESI, 4, chance(80) ? at[below(6)] : 0x518216 + below(0x28));
+}
+static void cursor_world(void)
+{
+    menu_surface();
+    menu_font();
+    dirty_room();
+    for (uint32_t i = 0; i < 0x400; i++) wr32(MENU_PICTURE + 4 * below(0x4b000), rnd());
+    wr32(0x518208, below(600)); wr32(0x51820c, below(440));
+    wr8(0x518210, (uint8_t)(0x20 + below(MENU_GLYPHS))); wr8(0x518211, 0);
+    wr32(0x518212, 0xffffffffu);
+    wr32(0x5181dc, chance(50) ? 8 * below(4) : rnd());
+}
+static void in_slider(void)
+{
+    menu_surface();
+    dirty_room();
+    for (uint32_t i = 0; i < 0x400; i++) wr32(MENU_PICTURE + 4 * below(0x4b000), rnd());
+    for (uint32_t i = 0; i < 0xc00; i++) { wr8(0x5168c8 + i, (uint8_t)rnd()); wr8(0x515cc8 + i, (uint8_t)rnd()); }
+    static const uint32_t v[] = {0, 1, 0xff, 0x100, 0x7fff, 0x8000, 0xfeff, 0xff00, 0xffff};
+    WR_REG(R_EAX, 4, chance(40) ? v[below(9)] : below(0x10000));
+    WR_REG(R_EDX, 4, below(500));
+    WR_REG(R_EBX, 4, below(470));
+}
 static void in_set_record_fields(void) { wr32(0x4a95d0, below(5)); }
 static void in_bind_keys(void) { rand_bytes(G_KEY_LAYOUTS, 24); }
 /* 444a7c: a high-score table of 8 (name, score) pairs, scores descending. */
@@ -4315,6 +4402,20 @@ static const target k_targets[] = {
     {"Menu_TextLayout", f_4468c1, in_text_layout, 20},
     {"Menu_TextReveal", f_44695d, in_text_reveal, 30},
     {"Menu_PromptBlink", f_446b1d, in_prompt_blink, 20},
+    {"Menu_BoxRestore", f_445ed0, in_box_restore, 10},
+    {"Menu_PickedBoxRestore", f_445ec1, option_world, 10},
+    {"Menu_PickedTextCycle", f_445f1d, option_world, 10},
+    {"Menu_OptionsMove", f_445fea, in_options_move, 10},
+    {"Menu_OptionsUnscroll", f_445fd7, option_world, 10},
+    {"Menu_OptionsScroll", f_445f57, option_world, 10},
+    {"Menu_ShownBoxesRestore", f_446011, option_world, 10},
+    {"Menu_ShownTextsDraw", f_44604c, option_world, 10},
+    {"Menu_PickByPlayers", f_4455e0, in_pick_by_players, 5},
+    {"Menu_PickByOffset", f_4457db, in_pick_by_offset, 5},
+    {"Menu_NameWrap", f_444e39, in_name_wrap, 5},
+    {"Menu_CursorBlink", f_444d33, cursor_world, 10},
+    {"Menu_CursorRedraw", f_444dc5, cursor_world, 10},
+    {"Menu_SliderDraw", f_44535c, in_slider, 10},
     {"Core_SetRecordFields", f_430874, in_set_record_fields, 10},
     {"Input_KeyboardP1_Layout2", f_416ba8, in_bind_keys, 10},
     {"Input_KeyboardP1_Layout3", f_416baf, in_bind_keys, 10},
