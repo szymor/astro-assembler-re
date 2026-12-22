@@ -134,7 +134,8 @@ static size_t diff_len, diff_cap;
  * once and records the target and the bytes the host wrote; the hand-written
  * side must make the same calls in the same order and gets the recorded
  * writes replayed instead of calling the host again. */
-static struct shell_rec { uint32_t target; size_t first, count; } *shell_log;
+static struct shell_rec { uint32_t target; size_t first, count; uint64_t probe; } *shell_log;
+uint64_t (*rt_diff_shell_probe)(uint32_t target, size_t index);
 static size_t shell_len, shell_cap, shell_pos;
 static struct shell_wr { uint32_t addr; uint8_t val; } *shell_wr;
 static size_t shell_wr_len, shell_wr_cap;
@@ -186,6 +187,7 @@ void rt_diff_shell(uint32_t target)
         shell_log = grow(shell_log, &shell_cap, shell_len + 1, sizeof *shell_log);
         struct shell_rec *r = &shell_log[shell_len++];
         r->target = target;
+        r->probe = rt_diff_shell_probe ? rt_diff_shell_probe(target, shell_len - 1) : 0;
         r->first = shell_wr_len;
         shell_recording = 1;
         host_shell_call(target);
@@ -201,6 +203,11 @@ void rt_diff_shell(uint32_t target)
         abort();
     }
     const struct shell_rec *r = &shell_log[shell_pos++];
+    if (rt_diff_shell_probe && rt_diff_shell_probe(target, shell_pos - 1) != r->probe) {
+        fprintf(stderr, "diff: %s: memory seen by shell callback %08x (call %zu) differs from the generated version's\n",
+                diff_cur_name, target, shell_pos - 1);
+        abort();
+    }
     for (size_t i = 0; i < r->count; i++) {
         rt_diff_note(shell_wr[r->first + i].addr, 1);
         mem[shell_wr[r->first + i].addr] = shell_wr[r->first + i].val;

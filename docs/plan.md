@@ -94,10 +94,10 @@ Three stages; the first two are done, the third is the way to plain C.
 
 ### Stage C tasks
 
-Where it stands (2026-12-21, default build): 270 functions hand-written (125
-game-state entries, 143 register-exact, 2 unchecked), 762 unreachable or
-superseded ones stubbed (`re/unreachable.tsv`), 78 generated functions still
-linked (~0.11 MB of compiled code).
+Where it stands (2026-12-22, default build): 271 functions hand-written (126
+game-state entries, 143 register-exact, 2 unchecked), 787 unreachable or
+superseded ones stubbed (`re/unreachable.tsv`), 52 generated functions still
+linked (~0.04 MB of compiled code).
 
 Order from here:
 
@@ -437,8 +437,11 @@ Order from here:
     - [x] The screens' frame loops `0x445aca`, `0x445b4b`, `0x445bf1`,
           `0x445c73`, `0x444b5f`, `0x44590c` (`menus.c`; `0x40b7d4`,
           `0x413552` plain C now, stubbed)
-    - [ ] The option screens `0x444646`, `0x4444ae`..`0x4445ea`,
-          `0x445039`..`0x44567f`, `0x445691`..`0x445987`
+    - [x] The option screens `0x444646`, `0x4444ae`..`0x4445ea`,
+          `0x445039`..`0x44567f`, `0x445691`..`0x445987` (`menus.c`,
+          together with the menu `0x4443ae` and its `0x445a5f`,
+          `0x445e84`, since the screens jump back into the menu's loop;
+          the menu is a game-state entry, the rest plain C now, stubbed)
     - [ ] The commands: the menu `0x4443ae` (with `0x445a04`, `0x445a5f`,
           `0x445e84`), the ending `0x446195`, the menu mode's set-up
           `0x44607a`

@@ -392,6 +392,47 @@ HAND_FN(444b5f)
     x86_ret();
 }
 
+/* 0x445987: ECX of the control-scheme screen's lines from EBX on: line EBX
+ * names the key whose code is the dword at EBP + 4 EBX (its name from the
+ * table at 0x517608, copied to 8 bytes into the line's text record at
+ * 0x515b78[EBX], -1 after it), its box restored (0x515ad8[EBX]) and the text
+ * drawn. EBX and ECX are left after the last line, as the original's loop
+ * leaves them. */
+static void key_lines(void)
+{
+    do {
+        x86_push(ECX);
+        x86_push(EBX);
+        x86_push(EBP);
+        WR_REG(R_EAX, 4, rd32(EBP + EBX * 4));
+        WR_REG(R_ESI, 4, rd32(EAX * 4 + 0x517608u));
+        WR_REG(R_EDI, 4, rd32(EBX * 4 + 0x515b78u));
+        x86_push(EDI);
+        WR_REG(R_EDI, 4, add32(EDI, 8));
+        uint8_t al;
+        do {                                                    /* LODSB, STOSB */
+            al = rd8(ESI);
+            WR_REG(R_EAX, 1, al);
+            WR_REG(R_ESI, 4, ESI + 1);
+            wr8(EDI, al);
+            WR_REG(R_EDI, 4, EDI + 1);
+            (void)logic32(al);
+            set_flag(R_SF, (al & 0x80) != 0);
+        } while (al);
+        wr32(EDI, 0xffffffffu);
+        WR_REG(R_ESI, 4, rd32(EBX * 4 + 0x515ad8u));
+        core_call(f_445ed0, 0x4459b8u);
+        WR_REG(R_ESI, 4, x86_pop());
+        core_call(f_446cd7, 0x4459beu);
+        WR_REG(R_EBP, 4, x86_pop());
+        WR_REG(R_EBX, 4, x86_pop());
+        WR_REG(R_ECX, 4, x86_pop());
+        WR_REG(R_EBX, 4, inc32(EBX));
+        WR_REG(R_ECX, 4, dec32(ECX));
+    } while (!flag(R_ZF));
+    x86_ret();
+}
+
 /* 0x44590c: a line of options (0x445987: player 1's, EBX = 0x46ff84, in the
  * colour of the frame's step in a cycle of four), until 0x446e32 finds a
  * key (EAX, not negative). */
@@ -408,12 +449,544 @@ HAND_FN(44590c)
         const uint32_t eax = logic32(rd32(0x50f2a0u) & 3);
         WR_REG(R_EAX, 4, rd32(eax * 4 + 0x515750u));
         wr32(0x46ff6cu, EAX);
-        core_call(f_445987, 0x445941u);
+        core_call(key_lines, 0x445941u);
         frame_out(0x445941u, 0x445969u);
         core_call(f_446e32, 0x44596eu);
         WR_REG(R_EDI, 4, x86_pop());
         WR_REG(R_EBP, 4, x86_pop());
         (void)logic32(EAX);
     } while (flag(R_SF));
+    x86_ret();
+}
+
+/* ---- the menu command (0x4443ae) ------------------------------------------ */
+
+/* The slide-in's start (0x446608) of the picture ESI = `picture`, from EDX =
+ * `edx`; `wide`: the attract screens' steps (0x23, 0x19, 27 frames), else
+ * the menus' (0x20, 0x20, 21 frames). `call`: the CALL's address. */
+static void slide(uint32_t picture, uint32_t edx, bool wide, uint32_t call)
+{
+    WR_REG(R_EAX, 4, 0);
+    WR_REG(R_EBX, 4, 0);
+    WR_REG(R_EDX, 4, edx);
+    WR_REG(R_ESI, 4, picture);
+    wr32(0x46ff5cu, 0x96ab8b5du);
+    wr32(0x50f2b0u, wide ? 0x23 : 0x20);
+    wr32(0x50f2b4u, wide ? 0x19 : 0x20);
+    wr32(0x50f2a8u, wide ? 0x1b : 0x15);
+    core_call(f_446608, call + 5);
+}
+/* The text whose records the list `list` points to (0x4468c1) in the font
+ * `font` (0x510998 or 0x5109b4), then revealed (0x445aca, the next CALL);
+ * EAX: 1 for the quit key. */
+static uint32_t page(uint32_t list, uint32_t font, uint32_t call)
+{
+    WR_REG(R_ESI, 4, list);
+    wr32(0x510994u, font);
+    core_call(f_4468c1, call + 5);
+    core_call(f_445aca, call + 10);
+    return EAX;
+}
+static uint32_t reveal(uint32_t call)
+{
+    core_call(f_445aca, call + 5);
+    return EAX;
+}
+/* The timed screen (0x445bf1) for `frames` frames; EAX: 0, or 1 / 2 for the
+ * quit key / fire. */
+static uint32_t timed(uint32_t frames, uint32_t call)
+{
+    wr32(0x517c48u, frames);
+    core_call(f_445bf1, call + 5);
+    return EAX;
+}
+/* The blinking prompt (0x445b4b) from `from` to `to`; EAX as timed's. */
+static uint32_t prompt(uint32_t from, uint32_t to, uint32_t call)
+{
+    wr32(0x517c40u, from);
+    wr32(0x517c44u, to);
+    core_call(f_445b4b, call + 5);
+    return EAX;
+}
+/* An option list's fields: the last option, the last shown, the picked one,
+ * the texts and boxes, the colour cycle's colours and places. */
+static void option_list(uint32_t last, uint32_t pick, uint32_t texts, uint32_t boxes)
+{
+    wr32(0x51562cu, last);
+    wr32(0x51561cu, last);
+    wr32(0x515630u, pick);
+    wr32(0x515634u, 0);
+    wr32(0x515638u, texts);
+    wr32(0x51563cu, boxes);
+    wr32(0x515640u, 0x515750u);
+    wr32(0x515644u, 0x14);
+    wr32(0x515648u, 0x14);
+    wr32(0x51564cu, 0xc);
+}
+/* The option list run (0x445c73): EAX the pick (negative to leave), BL / BH
+ * the controls when left or right ended it (EBX 0 otherwise). */
+static uint32_t options(uint32_t call)
+{
+    core_call(f_445c73, call + 5);
+    return EAX;
+}
+static bool left_right_pressed(void)      /* EBX not 0, but neither BL nor BH 1 */
+{
+    return EBX && RD_REG(0x0c, 1) != 1 && RD_REG(0x0d, 1) != 1;
+}
+/* A slider (0x44535c) at (0x140, `y`) showing the volume at `setting`. */
+static void slider(uint32_t y, uint32_t setting, uint32_t call)
+{
+    WR_REG(R_EDX, 4, 0x140);
+    WR_REG(R_EBX, 4, y);
+    WR_REG(R_EAX, 4, rd32(setting));
+    core_call(f_44535c, call + 5);
+}
+
+/* 0x445e84: the picked option flashes (a sound, the white colours, a count
+ * of 0x20) and the list runs out its count. */
+static void pick_flash(void)
+{
+    core_call(f_447d3b, 0x445e89u);
+    wr32(0x515640u, 0x515768u);
+    wr32(0x515644u, 0xc);
+    wr32(0x515648u, 0xc);
+    wr32(0x51564cu, 0xc);
+    wr32(0x515634u, 0x20);
+    core_call(f_445c73, 0x445ec0u);
+    x86_ret();
+}
+/* 0x445e84 with EAX kept on the stack around it, as the callers do. */
+static void pick_flash_keep(uint32_t call)
+{
+    x86_push(EAX);
+    core_call(pick_flash, call + 5);
+    WR_REG(R_EAX, 4, x86_pop());
+}
+
+/* 0x445a5f: the menu mode's start: the shell's 0x4011db eight times over
+ * the pages from 0x556ac4 to the back buffer (0x408ef2), the key
+ * histories cleared, the CD volume applied, the frame count cleared, then
+ * (falling into it) 0x445a93. */
+static void menu_start(void)
+{
+    WR_REG(R_EBX, 4, 8);
+    WR_REG(R_ESI, 4, rd32(0x556ac4u));
+    WR_REG(R_ECX, 4, rd32(0x55b610u));
+    wr32(0x46ffb0u, 0x4011dbu);
+    core_call(f_408ef2, 0x445a7fu);
+    core_call(f_40b81c, 0x445a84u);
+    core_call(f_409639, 0x445a89u);
+    wr32(0x50f2a0u, 0);
+    f_445a93();                                             /* falls into it */
+}
+/* 0x445a04: the back buffer cleared and slid in over the screen. */
+static void menu_leave_picture(void)
+{
+    WR_REG(R_EDI, 4, rd32(0x55b610u));
+    WR_REG(R_EAX, 4, 0);
+    WR_REG(R_ECX, 4, rd32(0x55b5e0u) >> 2);
+    while (ECX) {                                           /* REP STOSD */
+        wr32(EDI, 0);
+        WR_REG(R_EDI, 4, EDI + 4);
+        WR_REG(R_ECX, 4, ECX - 1);
+    }
+    slide(rd32(0x55b610u), 0, true, 0x445a54u);
+    reveal(0x445a59u);
+    x86_ret();
+}
+
+/* The attract screens: a picture slid in, its texts revealed, a prompt.
+ * EAX: 1 for the quit key, 2 for fire, as the screens' loops return. */
+static void attract_title(void)                             /* 0x4444ae */
+{
+    slide(rd32(0x55b5fcu), 0xc00000u, true, 0x4444ebu);
+    if (reveal(0x4444f0u) != 1) prompt(0x30, 0x21c, 0x44450eu);
+    x86_ret();
+}
+static void attract_story(void)                             /* 0x444514 */
+{
+    slide(rd32(0x55b600u), 0xc00000u, true, 0x444551u);
+    if (page(0x517ed8u, 0x5109b4u, 0x444565u) != 1) page(0x517ee0u, 0x510998u, 0x444583u);
+    x86_ret();
+}
+static void attract_one_page(uint32_t picture, uint32_t list, uint32_t call)
+{
+    slide(rd32(picture), 0xc00000u, true, call);
+    page(list, 0x5109b4u, call + 0x14);
+    x86_ret();
+}
+static void attract_third(void) { attract_one_page(0x55b60cu, 0x518190u, 0x4445cbu); }   /* 0x44458e */
+static void attract_fourth(void) { attract_one_page(0x55b608u, 0x5181b4u, 0x444627u); }  /* 0x4445ea */
+
+/* 0x444646: the credits, five pictures of pages; each page's two fonts
+ * alternate. Any quit key or fire ends them (EAX 1 or 2). */
+static void credits(void)
+{
+    static const struct { uint32_t slide, list[4], timed, frames; } k_pages[] = {
+        { 0x444720u, { 0x518250u, 0x518258u, 0x518260u, 0x518268u }, 0x4447b7u, 0x5a },
+        { 0x444801u, { 0x518274u, 0x51827cu }, 0x444854u, 0x5a },
+        { 0x44489eu, { 0x518288u, 0x518290u }, 0x4448edu, 0x5a },
+    };
+    slide(rd32(0x55b604u), 0xc00000u, true, 0x444683u);
+    if (page(0x518240u, 0x510998u, 0x444697u) == 1) goto out;
+    if (page(0x518248u, 0x5109b4u, 0x4446b9u) == 1) goto out;
+    if (timed(0x5a, 0x4446d6u)) goto out;
+    for (size_t p = 0; p < sizeof k_pages / sizeof k_pages[0]; p++) {
+        slide(rd32(0x55b604u), 0, false, k_pages[p].slide);
+        for (unsigned i = 0; i < 4 && k_pages[p].list[i]; i++)
+            if (page(k_pages[p].list[i], i & 1 ? 0x5109b4u : 0x510998u, k_pages[p].slide + 0x14 + 0x22 * i) == 1)
+                goto out;
+        if (timed(k_pages[p].frames, k_pages[p].timed)) goto out;
+    }
+    slide(rd32(0x55b604u), 0, false, 0x444933u);
+    if (reveal(0x444938u) != 1) timed(0x1e, 0x44494cu);
+out:
+    x86_ret();
+}
+
+/* 0x444aab / 0x444b05: the player's score (0x470050 / 0x4701a8) takes its
+ * place in the hall of fame (0x444a7c) if it qualifies: the name blank, the
+ * level the player reached (0x4c1d9c / 0x4c1da0) in its fourth byte, the name
+ * entry's fields set (the place for the line at 0x82 + 0x1e per place) and
+ * the player's bit set in 0x5181d8. */
+static void hall_of_fame_place(unsigned player)
+{
+    const uint32_t f = player * 0x14;
+    WR_REG(R_EAX, 4, rd32(player ? 0x4701a8u : 0x470050u));
+    core_call(f_444a7c, player ? 0x444b0fu : 0x444ab5u);
+    if (flag(R_CF)) {
+        wr32(EBP, 0x20202020u);
+        WR_REG(R_EBX, 1, rd8(player ? 0x4c1da0u : 0x4c1d9cu));
+        wr8(EBP + 3, (uint8_t)EBX);
+        wr32(EBP + 4, EAX);
+        wr32(0x5181e4u + f, EBP);
+        wr32(0x5181e0u + f, 0x518216u);
+        wr32(0x5181ecu + f, 0xbe);
+        WR_REG(R_EDX, 4, EDX * 0x1e + 0x82);
+        wr32(0x5181f0u + f, EDX);
+        wr32(0x5181e8u + f, 0);
+        wr32(0x5181d8u, rd32(0x5181d8u) | (player ? 2 : 1));
+    }
+    x86_ret();
+}
+static void hall_of_fame_place1(void) { hall_of_fame_place(0); }
+static void hall_of_fame_place2(void) { hall_of_fame_place(1); }
+
+/* 0x445691: a player's control scheme (0x515930: 1 or 2; the scheme's
+ * offset at 0x51592c): its name picked from the schemes the joysticks
+ * allow (0x55cbdc of them), and the custom scheme's six keys redefined. */
+static void control_scheme(void)
+{
+    core_call(f_4457db, 0x445696u);
+    slide(rd32(0x55b604u), 0xa00000u, false, 0x4456d3u);
+    WR_REG(R_EAX, 4, rd32(0x515930u) + 0x30);
+    WR_REG(R_EDI, 4, 0x51597fu);
+    wr8(0x51597fu, (uint8_t)EAX);
+    if (page(0x515934u, 0x5109b4u, 0x4456f6u) == 1) goto out;
+    if (page(0x51593cu, 0x510998u, 0x445718u) == 1) goto out;
+    WR_REG(R_EBX, 4, 0);
+    WR_REG(R_ECX, 4, 8);
+    WR_REG(R_EDX, 4, rd32(0x51592cu));
+    WR_REG(R_EBP, 4, rd32(EDX + 0x517550u));
+    wr32(0x46ff6cu, 0xc);
+    core_call(key_lines, 0x445750u);
+    option_list(1, 0, 0x51593cu, 0x515968u);
+    for (;;) {
+        for (;;) {                                          /* 0x4457b4 */
+            if ((int32_t)options(0x4457b4u) < 0) goto out;
+            if (left_right_pressed()) continue;
+            if (EAX == 1) {                                 /* 0x445975 */
+                if (EBX) continue;
+                core_call(pick_flash, 0x445982u);
+                goto out;
+            }
+            WR_REG(R_ECX, 4, rd32(0x515648u));              /* 0x445806 */
+            wr32(0x515644u, ECX);
+            if (EBX) break;
+            if (rd32(0x51592cu) != 0x14) continue;
+            core_call(f_447d5f, 0x44589du);                 /* the custom keys */
+            wr32(0x515634u, 5);
+            core_call(f_445c73, 0x4458acu);
+            WR_REG(R_EDI, 4, 0x46f470u);
+            WR_REG(R_EBP, 4, 0x46f462u);
+            wr32(0x46ff84u, 0);
+            do {
+                x86_push(EDI);
+                x86_push(EBP);
+                core_call(f_44590c, 0x4458c7u);
+                wr32(EDI, EAX);
+                wr8(EBP, (uint8_t)EAX);
+                WR_REG(R_EBX, 4, rd32(0x46ff84u));
+                WR_REG(R_ECX, 4, 1);
+                WR_REG(R_EBP, 4, 0x46f470u);
+                wr32(0x46ff6cu, 0xc);
+                core_call(key_lines, 0x4458ebu);
+                core_call(f_447d83, 0x4458f0u);
+                WR_REG(R_EBP, 4, x86_pop());
+                WR_REG(R_EDI, 4, x86_pop());
+                WR_REG(R_EBP, 4, EBP + 1);
+                WR_REG(R_EDI, 4, EDI + 4);
+                wr32(0x46ff84u, rd32(0x46ff84u) + 1);
+            } while (rd32(0x46ff84u) != 6);
+        }
+        core_call(f_447d5f, 0x44581bu);                     /* the next scheme the joysticks allow */
+        uint32_t eax = rd32(0x51592cu);
+        for (;;) {
+            if (RD_REG(0x0d, 1) == 1) {
+                eax -= 4;
+                if ((int32_t)eax < 0) eax = 0x14;
+            } else {
+                eax += 4;
+                if ((int32_t)eax >= 0x18) eax = 0;
+            }
+            const uint32_t sticks = rd32(0x55cbdcu);  /* schemes 0 and 4 are the joysticks' */
+            if (sticks >= 2 || eax >= 8) break;
+            if (sticks >= 1 && eax == 0) break;
+        }
+        WR_REG(R_EAX, 4, eax);
+        wr32(0x51592cu, eax);
+        core_call(f_4457db, 0x445861u);
+        WR_REG(R_EBX, 4, 0);
+        WR_REG(R_ECX, 4, 8);
+        WR_REG(R_EDX, 4, rd32(0x51592cu));
+        WR_REG(R_EBP, 4, rd32(EDX + 0x517550u));
+        wr32(0x46ff6cu, 0xc);
+        core_call(key_lines, 0x445886u);
+    }
+out:
+    x86_ret();
+}
+
+/* The volume sliders' step: BL less BH (the controls' low bits) times 0x200
+ * added to the setting, kept within 0..0xffff; false if they cancel. */
+static bool volume_step(uint32_t setting)
+{
+    WR_REG(R_EBX, 4, EBX & 0x101);
+    const int8_t d = (int8_t)(RD_REG(0x0c, 1) - RD_REG(0x0d, 1));
+    WR_REG(R_EBX, 1, (uint8_t)d);
+    if (!d) return false;
+    int32_t v = (int32_t)d * 0x200 + (int32_t)rd32(setting);
+    if (v < 0) v = 0;
+    if (v > 0xffff) v = 0xffff;
+    WR_REG(R_EBX, 4, (uint32_t)v);
+    wr32(setting, (uint32_t)v);
+    return true;
+}
+
+/*
+ * Core_Cmd09_Menu (0x4443ae): the menu mode. After a game whose score
+ * qualifies, the hall of fame takes the names; then the attract screens
+ * repeat (the title, the story, the prompt, ...) until the quit key leaves
+ * the game (0x556ae8 = 1) or fire brings the main menu: start (0x556ae8 =
+ * 0), or the options: display mode, volumes, difficulty, controls (each
+ * player's scheme, the number of players). Plain C over the register-level
+ * screens, each call made as the original makes it.
+ */
+HAND_FN(4443ae)
+{
+    const entry_regs regs = entry_regs_save();
+    uint32_t r, result;
+    core_call(menu_start, 0x4443b3u);
+    if (rd32(0x556aecu)) {                                  /* 0x444952: after a game */
+        wr32(0x5181d8u, 0);
+        if (rd32(0x46f440u) == 1) core_call(hall_of_fame_place1, 0x444988u);
+        else if (rd32(0x470050u) < rd32(0x4701a8u)) {
+            core_call(hall_of_fame_place2, 0x444983u);
+            core_call(hall_of_fame_place1, 0x444988u);
+        } else {
+            core_call(hall_of_fame_place1, 0x444977u);
+            core_call(hall_of_fame_place2, 0x44497cu);
+        }
+        core_call(f_446e5a, 0x44498du);
+        if (rd32(0x5181d8u)) {
+            wr16(0x556b2cu, 2);
+            shell(0x401145u, 0x4449b2u);
+            core_call(attract_story, 0x4449b7u);
+            if (EAX != 1 && EAX != 2) {
+                wr32(0x5181dcu, 0);
+                core_call(f_444b5f, 0x4449d0u);
+                core_call(f_446e5a, 0x4449d5u);
+                prompt(0x30, 0x1e0, 0x4449e9u);
+            }
+            wr16(0x556b2cu, 3);
+            shell(0x401145u, 0x444a06u);
+            if (EAX == 1) goto quit;
+            if (EAX == 2) goto main_menu;
+            goto attract;
+        }
+        wr16(0x556b2cu, 3);
+        shell(0x401145u, 0x444a35u);
+        core_call(attract_story, 0x444a3au);
+        if (EAX == 1) goto quit;
+        if (EAX == 2) goto main_menu;
+        r = prompt(0x30, 0x30c, 0x444a60u);
+        if (r == 1) goto quit;
+        if (r == 2) goto main_menu;
+        goto attract;
+    }
+    core_call(f_446e5a, 0x4443c5u);
+    wr16(0x556b2cu, 3);
+    shell(0x401145u, 0x4443ddu);
+attract:                                                    /* 0x4443dd */
+    for (;;) {
+        static const struct { rt_func fn; uint32_t ret; } k_screens[] = {
+            { attract_title, 0x4443e2u }, { attract_story, 0x4443f9u },
+        };
+        for (size_t i = 0; i < 2; i++) {
+            core_call(k_screens[i].fn, k_screens[i].ret);
+            if (EAX == 1) goto quit;
+            if (EAX == 2) goto main_menu;
+        }
+        r = prompt(0x30, 0x30c, 0x44441fu);
+        if (r == 1) goto quit;
+        if (r == 2) goto main_menu;
+        core_call(attract_third, 0x44443bu);
+        if (EAX == 1) goto quit;
+        if (EAX == 2) goto main_menu;
+        if (timed(0x1e0, 0x444457u)) goto main_menu;
+        core_call(attract_fourth, 0x444469u);
+        if (EAX == 1) goto quit;
+        if (EAX == 2) goto main_menu;
+        if (timed(0x168, 0x444485u)) goto main_menu;
+        core_call(credits, 0x444497u);
+        if (EAX == 1) goto quit;
+        if (EAX == 2) goto main_menu;
+    }
+
+main_menu:                                                  /* 0x444e54 */
+    slide(rd32(0x55b604u), 0xa00000u, false, 0x444e91u);
+    if (page(0x5156f4u, 0x510998u, 0x444ea5u) == 1) goto quit;
+    option_list(1, 0, 0x5156f4u, 0x515700u);
+    do {
+        if (options(0x444f1cu) == 0xffffffffu) goto quit;
+    } while (EBX);
+    pick_flash_keep(0x444f2fu);
+    if (EAX == 0) goto start;
+option_menu:                                                /* 0x444f3e */
+    slide(rd32(0x55b604u), 0xa00000u, false, 0x444f7bu);
+    if (page(0x515778u, 0x510998u, 0x444f8fu) == 1) goto main_menu;
+    option_list(4, 0, 0x515778u, 0x515790u);
+    do options(0x445006u); while (EBX);
+    if ((int32_t)EAX < 0) goto main_menu;
+    pick_flash_keep(0x445018u);
+    switch (EAX) {
+    case 0: goto controls;
+    case 1: goto display;
+    case 2: goto volumes;
+    case 3: goto difficulty;
+    case 4: goto main_menu;
+    default: rt_fail("menu: option outside the jump table", __FILE__, __LINE__);
+    }
+
+display:                                                    /* 0x445039 */
+    slide(rd32(0x55b604u), 0xa00000u, false, 0x445076u);
+    {
+        const uint32_t last = rd32(0x556b4cu) - 1;
+        WR_REG(R_EAX, 4, last);
+        WR_REG(R_EBX, 4, last > 9 ? 9 : last);
+        WR_REG(R_ECX, 4, rd32(0x46ec04u));
+        option_list(last, ECX, 0x55b620u, 0x55b6f0u);
+        wr32(0x51561cu, EBX);
+        wr32(0x515620u, 0x1e);
+        core_call(f_445f57, 0x4450f9u);
+    }
+    if (page(0x515650u, 0x510998u, 0x445108u) != 1) {
+        do options(0x445117u); while (EBX);
+        if ((int32_t)EAX >= 0) {
+            if (EAX != rd32(0x46ec04u)) {
+                wr32(0x46ec04u, EAX);
+                wr32(0x55c370u, 0);
+            }
+            core_call(pick_flash, 0x445140u);
+        }
+    }
+    core_call(f_445fd7, 0x445145u);
+    goto option_menu;
+
+volumes:                                                    /* 0x44514a */
+    slide(rd32(0x55b604u), 0xa00000u, false, 0x445187u);
+    if (page(0x515c48u, 0x510998u, 0x44519bu) == 1) goto option_menu;
+    slider(0xc3, 0x46ec08u, 0x4451bdu);
+    slider(0xeb, 0x46ec0cu, 0x4451d1u);
+    option_list(2, 0, 0x515c48u, 0x515c58u);
+    for (;;) {                                              /* 0x44523a */
+        if ((int32_t)options(0x44523au) < 0) goto option_menu;
+        if (EAX == 0) {                                     /* music */
+            if (!rd32(0x55c814u) || !rd32(0x55c818u)) continue;
+            if (RD_REG(0x0c, 1) == 2 || RD_REG(0x0d, 1) == 2) shell(0x4010c8u, 0x445285u);
+            if (!volume_step(0x46ec08u)) continue;
+            slider(0xc3, 0x46ec08u, 0x4452c7u);
+        } else if (EAX == 1) {                              /* CD */
+            if (!rd32(0x55c81cu) || !rd32(0x55c820u)) continue;
+            if (!volume_step(0x46ec0cu)) continue;
+            shell(0x401235u, 0x445331u);
+            slider(0xeb, 0x46ec0cu, 0x445340u);
+        } else if (EAX == 2) {                              /* back */
+            if (EBX) continue;
+            core_call(pick_flash, 0x445357u);
+            goto option_menu;
+        } else rt_fail("menu: volume option outside the jump table", __FILE__, __LINE__);
+    }
+
+difficulty:                                                 /* 0x4453f6 */
+    slide(rd32(0x55b604u), 0xa00000u, false, 0x445433u);
+    if (page(0x5174c8u, 0x510998u, 0x445447u) == 1) goto option_menu;
+    WR_REG(R_ECX, 4, rd32(0x556abcu));
+    option_list(2, ECX, 0x5174c8u, 0x5174d8u);
+    if ((int32_t)options(0x4454c0u) < 0) goto option_menu;
+    wr32(0x556abcu, EAX);
+    core_call(pick_flash, 0x4454d7u);
+    goto option_menu;
+
+controls:                                                   /* 0x4454e1 */
+    core_call(f_4455e0, 0x4454e6u);
+    slide(rd32(0x55b604u), 0xa00000u, false, 0x445523u);
+    if (page(0x515858u, 0x510998u, 0x445537u) == 1) goto option_menu;
+    option_list(3, 0, 0x515858u, 0x51586cu);
+    for (;;) {                                              /* 0x4455ae */
+        if ((int32_t)options(0x4455aeu) < 0) goto option_menu;
+        if (left_right_pressed()) continue;
+        switch (EAX) {
+        case 0:                                             /* 0x4455fc: one or two players */
+            wr32(0x515644u, rd32(0x515648u));
+            WR_REG(R_EAX, 4, rd32(0x515648u));
+            core_call(f_447d5f, 0x44560bu);
+            wr32(0x46f440u, rd32(0x46f440u) ^ 3);
+            core_call(f_4455e0, 0x445617u);
+            continue;
+        case 1:                                             /* 0x445619, 0x44564a: a player's scheme */
+        case 2: {
+            if (EBX) continue;
+            const uint32_t scheme = EAX == 1 ? G_SCHEME : G_SCHEME2, player = EAX;
+            core_call(pick_flash, player == 1 ? 0x445622u : 0x445657u);
+            WR_REG(R_EAX, 4, rd32(scheme));
+            wr32(0x51592cu, EAX);
+            wr32(0x515930u, player);
+            core_call(control_scheme, player == 1 ? 0x44563bu : 0x445670u);
+            WR_REG(R_EAX, 4, rd32(0x51592cu));
+            wr32(scheme, EAX);
+            goto controls;
+        }
+        case 3:                                             /* 0x44567f: back */
+            if (EBX) continue;
+            core_call(pick_flash, 0x44568cu);
+            goto option_menu;
+        default: rt_fail("menu: control option outside the jump table", __FILE__, __LINE__);
+        }
+    }
+
+start:                                                      /* 0x4459c6 */
+    core_call(menu_leave_picture, 0x4459cbu);
+    shell(0x401104u, 0x4459dau);
+    result = 0;
+    goto leave_menu;
+quit:                                                       /* 0x4459e5 */
+    core_call(menu_leave_picture, 0x4459eau);
+    shell(0x401104u, 0x4459f9u);
+    result = 1;
+leave_menu:
+    wr32(0x556ae8u, result);
+    entry_regs_restore(&regs);
     x86_ret();
 }

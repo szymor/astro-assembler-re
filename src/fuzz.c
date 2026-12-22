@@ -182,6 +182,7 @@ static void in_copy_screen(void)
 #define MENU_PICTURE (SCRATCH2 + 0x200000u)
 #define MENU_FONT    0x03200000u   /* (above the shell's primary surface, 0x03000000.., */
 #define MENU_TEXT    0x03300000u   /*  which the menus' frame loops present to) */
+#define MENU_PICTURES 0x03960000u  /* the menu command's five, 0x150000 apart (above the back buffer) */
 #define MENU_GLYPHS  0x3bu         /* ' '..'Z': the records end at 0x510994 */
 static void menu_surface(void)
 {
@@ -458,18 +459,45 @@ static uint8_t loop_keys[256];
 static unsigned loop_frame, loop_pct;
 static const uint8_t *loop_pref;                                 /* the bindings pressed more often */
 static unsigned loop_npref;
+static unsigned loop_until;                                      /* the frames before the keys that end it */
+static unsigned loop_idle;                                       /* the first frames with no key */
+static unsigned loop_pref_pct;                                   /* how often the key is one of loop_pref */
+static int loop_goal[4];                                         /* the menu's picks to make (-1: none), see in_menu */
+static bool loop_names;                                          /* names may be entered (0x556aec at the start) */
+static bool loop_quit;                                           /* those: quit alone (all while names are entered) */
 static void loop_keys_next(void)
 {
     loop_frame++;
-    if (loop_frame > 60) {
+    if (loop_frame > loop_until) {
         memset(loop_keys, 0, sizeof loop_keys);
-        if (loop_frame & 1)
-            for (uint32_t i = 0; i < 0x1a; i++) loop_keys[rd8(0x46f450 + i)] = 0x80;
+        if (loop_frame & 1) {
+            if (loop_quit && rd32(0x46ff84) < 6) loop_keys[0x60] = 0x80;   /* (custom keys being set: an unbound key, not quit) */
+            else if (loop_quit && !(rd32(0x5181d8) && loop_names)) loop_keys[rd8(0x46f450 + 0x19)] = 0x80;
+            else for (uint32_t i = 0; i < 0x1a; i++) loop_keys[rd8(0x46f450 + i)] = 0x80;
+        }
         return;
     }
-    if (!chance(30)) memset(loop_keys, 0, sizeof loop_keys);
-    if (chance(loop_pct))
-        loop_keys[chance(30) ? rd8(0x46f450 + loop_pref[below(loop_npref)]) : chance(90) ? rd8(0x46f450 + below(0x1a)) : below(256)] = 0x80;
+    if (loop_frame > loop_idle && loop_goal[0] >= 0) {
+        static const uint32_t lists[3] = {0x5156f4, 0x515778, 0x515858};   /* main, options, controls */
+        for (int l = 0; l < 3; l++) {
+            if (rd32(0x515638) != lists[l]) continue;
+            memset(loop_keys, 0, sizeof loop_keys);
+            const uint32_t pick = rd32(0x515630), want = (uint32_t)loop_goal[l];
+            if (loop_frame & 1) loop_keys[rd8(0x46f450 + (pick < want ? 9 : pick > want ? 8 : 4))] = 0x80;
+            return;
+        }
+        if (rd32(0x515638) == 0x51593c && chance(50)) {          /* a scheme: on to the custom keys (0x14), or back */
+            memset(loop_keys, 0, sizeof loop_keys);
+            const uint32_t pick = rd32(0x515630), want = (uint32_t)loop_goal[3];
+            if (loop_frame & 1)
+                loop_keys[rd8(0x46f450 + (pick != want ? 8 + want : want || rd32(0x51592c) == 0x14 ? 4 : 6 + below(2)))] = 0x80;
+            return;
+        }
+    }
+    if (!chance(30) || loop_frame <= loop_idle) memset(loop_keys, 0, sizeof loop_keys);
+    if (loop_frame > loop_idle && chance(loop_pct))
+        loop_keys[chance(loop_pref_pct) ? rd8(0x46f450 + loop_pref[below(loop_npref)])
+                  : chance(90) ? rd8(0x46f450 + below(loop_quit ? 0x19 : 0x1a)) : below(256)] = 0x80;
 }
 static void loop_world(unsigned pct)
 {
@@ -484,6 +512,11 @@ static void loop_world(unsigned pct)
     for (uint32_t i = 0; i < 0x30; i += 2) wr16(0x55c980 + i, (uint16_t)below(4));
     memset(loop_keys, 0, sizeof loop_keys);
     loop_frame = 0;
+    loop_until = 60;
+    loop_idle = 0;
+    loop_pref_pct = 30;
+    loop_goal[0] = -1;
+    loop_quit = false;
     loop_pct = pct;
     static const uint8_t ends[] = {4, 5, 0x19};                  /* (fire and quit) */
     loop_pref = ends;
@@ -577,6 +610,136 @@ static void in_key_loop(void)
     wr32(box, x); wr32(box + 4, 1 + below(640 - x - 1)); wr32(box + 8, y); wr32(box + 12, 1 + below(480 - y - 1));
     wr32(0x50f2a0, rnd());
     for (uint32_t k = 0; k < 4; k++) wr32(0x515750 + 4 * k, 4 * below(8));
+}
+/* The menu command (menus.c): the whole menu mode from the state after
+ * the start-up (the data and bss put back as it left them: other inputs
+ * leave states the game cannot), its screens from the data image, with the
+ * settings, the scores, the joysticks, the display modes, five pictures and
+ * what an earlier menu leaves random, the bindings distinct. The keys: as
+ * the loops' for up to 500 frames (up, down, left, right and fire more
+ * often); sometimes after up to 6 000 frames of none, for the attract
+ * screens and the credits; often with the main menu's, the options', the controls' and a
+ * scheme's picks made straight away (the controls and the schemes, the
+ * deepest, more often), to reach the screens behind them. Then the quit key
+ * every other frame until the command ends, since the option lists see fire
+ * before quit and fire would go on picking: every key instead while names
+ * are entered (fire comes through each player's scheme), and an unbound key
+ * while custom keys are set (quit among them would read as fire). */
+#define DATA_LO 0x46e000u                                        /* the data and bss the core keeps its state in */
+#define DATA_HI 0x560000u
+static uint8_t data_at_start[DATA_HI - DATA_LO];                 /* as the start-up left them (fuzz_run) */
+#ifdef RT_DIFF
+/* The frames the menu presents, compared (rt_diff_shell_probe): at every
+ * 8th shell callback that is the lock before a present (0x40116d), a hash of
+ * the back buffer and the screen, since the menu's exit clears and slides
+ * over both before the state is compared. */
+static uint64_t menu_frames(uint32_t target, size_t index)
+{
+    if (target != 0x40116du || index % 8) return 0;
+    uint64_t h = 0xcbf29ce484222325ull;
+    const uint32_t at[2] = {rd32(0x55b610), rd32(0x55c7fc)}, size[2] = {rd32(0x55b5e0), rd32(0x55c800) * 480};
+    for (int k = 0; k < 2; k++)
+        for (uint32_t i = 0; i + 8 <= size[k] && at[k] + i + 8 <= RT_MEM_SIZE; i += 8) {
+            uint64_t w;
+            memcpy(&w, &mem[at[k] + i], 8);
+            h = (h ^ w) * 0x100000001b3ull;
+        }
+    return h;
+}
+#endif
+static void in_menu(void)
+{
+#ifdef RT_DIFF
+    rt_diff_shell_probe = menu_frames;
+#endif
+    memcpy(&mem[DATA_LO], data_at_start, sizeof data_at_start);   /* (the other inputs leave states the game cannot) */
+    loop_world(chance(30) ? 10 : 30);
+    loop_until = 20 + below(500);
+    if (chance(15)) {                                             /* the attract screens left to run */
+        loop_idle = 600 + below(5400);
+        loop_until = loop_idle + below(300);
+    }
+    loop_quit = true;
+    static const uint8_t moves[] = {8, 9, 8, 9, 8, 9, 6, 7, 4, 5};   /* (quit only among the others: it ends the attract screens) */
+    loop_pref = moves;
+    loop_npref = 10;
+    loop_pref_pct = 60;
+    if (!loop_idle && chance(70)) {                               /* straight to one of the option screens */
+        loop_goal[0] = 1;
+        loop_goal[1] = chance(50) ? 0 : (int)(1 + below(3));     /* (the controls, the deepest, more often) */
+        loop_goal[2] = chance(70) ? (int)(1 + below(2)) : chance(50) ? 0 : 3;
+        loop_until = 300 + below(700);
+        loop_goal[3] = (int)below(2);                             /* (a scheme's: the custom keys or back) */
+    }
+    uint8_t used[256] = {0};
+    for (uint32_t i = 0; i < 0x1a; i++) {
+        uint8_t c;
+        do c = (uint8_t)(1 + below(0x58)); while (used[c]);
+        used[c] = 1;
+        wr8(0x46f450 + i, c);
+    }
+    const uint32_t size = rd32(0x55b5dc) * 480;
+    wr32(0x55b5e0, size);
+    for (uint32_t i = 0; i < 5; i++) {                            /* five pictures, each its own */
+        const uint32_t pic = MENU_PICTURES + 0x150000 * i;
+        wr32(0x55b5fc + 4 * i, pic);
+        for (uint32_t k = 0; k < 0x800; k++) wr32(pic + 4 * below(size / 4), rnd());
+    }
+    for (uint32_t k = 0; k < 8; k++) {                            /* the fonts' colours: pages 0..4 */
+        wr32(0x510998 + 4 * k, 0x1200 * below(5));
+        wr32(0x5109b4 + 4 * k, 0x1200 * below(5));
+    }
+    /* the display modes: up to 12, ten shown at a time */
+    const uint32_t n = chance(20) ? 1 : chance(30) ? 10 + below(3) : 1 + below(12);   /* (around the ten shown) */
+    wr32(0x556b4c, n);
+    for (uint32_t i = 0; i < n; i++) {
+        const uint32_t t = MENU_TEXT + 0xa000 + 0x40 * i, b = MENU_TEXT + 0xb000 + 16 * i;
+        wr32(t, 100 + below(300)); wr32(t + 4, 0x50 + 0x1e * i);
+        uint32_t at = t + 8;
+        for (uint32_t k = 1 + below(8); k; k--) wr8(at++, (uint8_t)(0x21 + below(MENU_GLYPHS - 1)));
+        wr8(at++, 0);
+        wr32(at, 0xffffffffu);
+        const uint32_t x = 50 + below(300);
+        wr32(b, x); wr32(b + 4, 1 + below(250)); wr32(b + 8, 0x50 + 0x1e * i); wr32(b + 12, 0x1e);
+        wr32(0x55b620 + 4 * i, t);
+        wr32(0x55b6f0 + 4 * i, b);
+    }
+    wr32(0x46ec04, below(n));
+    static const uint32_t vol[] = {0, 0x1ff, 0x200, 0x7fff, 0xfdff, 0xfe00, 0xfe01, 0xff00, 0xffff};
+    wr32(0x46ec08, chance(50) ? vol[below(9)] : below(0x10000));
+    wr32(0x46ec0c, chance(50) ? vol[below(9)] : below(0x10000));
+    for (uint32_t i = 0; i < 4; i++) wr32(0x55c814 + 4 * i, chance(80));
+    wr32(0x556abc, below(3));
+    wr32(0x46f440, 1 + below(2));
+    wr32(0x556aec, chance(40));
+    loop_names = rd32(0x556aec);
+    wr32(0x5181d8, chance(20) ? 1 + below(3) : 0);                /* (left by a name entry quit before) */
+    for (uint32_t p = 0; p < 2; p++) wr32(0x5181e8 + 0x14 * p, below(4));
+    wr32(0x50f2a0, rnd());                                        /* the frame count, as a game leaves it */
+    wr32(0x55c370, chance(50) ? rnd() : 0);
+    for (uint32_t p = 0; p < 2; p++)                              /* (a joystick enters no name here) */
+        wr32(0x46f444 + 4 * p, chance(80) || rd32(0x556aec) ? 8 + 4 * below(4) : 4 * below(2));
+    wr32(0x55cbdc, below(3));
+    for (uint32_t i = 0; i < 0x30; i += 2) wr16(0x55c980 + i, 0);   /* (no joystick refreshes them) */
+    wr32(0x46ff84, 6);                                            /* (no custom key being set) */
+    for (uint32_t i = 0; i < 0xc00; i++) { wr8(0x5168c8 + i, (uint8_t)rnd()); wr8(0x515cc8 + i, (uint8_t)rnd()); }   /* the sliders' bars */
+    for (uint32_t k = 0; k < 6; k++) {                            /* the custom keys: quit not among them */
+        uint8_t c;
+        do c = (uint8_t)(1 + below(0x58)); while (c == rd8(0x46f450 + 0x19));
+        wr32(0x46f470 + 4 * k, c);
+        wr8(0x46f462 + k, c);
+    }
+    /* after a game: the scores against the hall of fame's (best first) */
+    uint32_t score = 2000000 + below(1000000);
+    for (uint32_t i = 0; i < 8; i++) {
+        score -= below(300000);
+        wr32(0x46f498 + 8 * i + 4, score);
+    }
+    for (uint32_t p = 0; p < 2; p++) {
+        wr32(p ? 0x4701a8 : 0x470050, chance(20) ? rd32(0x46f498 + 8 * below(8) + 4) : below(2500000));
+        wr32(p ? 0x4c1da0 : 0x4c1d9c, 1 + below(9));             /* (the level the player reached) */
+    }
+    wr32(0x5188ec, 0); wr32(0x5188f0, 0);
 }
 static void in_set_record_fields(void) { wr32(0x4a95d0, below(5)); }
 static void in_bind_keys(void) { rand_bytes(G_KEY_LAYOUTS, 24); }
@@ -4552,6 +4715,7 @@ static const target k_targets[] = {
     {"Menu_OptionLoop", f_445c73, in_option_loop, 30},
     {"Menu_NameLoop", f_444b5f, in_name_loop, 5},
     {"Menu_KeyLoop", f_44590c, in_key_loop, 5},
+    {"Core_Cmd09_Menu", f_4443ae, in_menu, 1},
     {"Core_SetRecordFields", f_430874, in_set_record_fields, 10},
     {"Input_KeyboardP1_Layout2", f_416ba8, in_bind_keys, 10},
     {"Input_KeyboardP1_Layout3", f_416baf, in_bind_keys, 10},
@@ -4724,6 +4888,7 @@ int fuzz_run(const char *list)
     if (!rng) rng = 1;
     const unsigned long iter = it ? strtoul(it, NULL, 0) : 2000;
     unsigned done = 0;
+    memcpy(data_at_start, &mem[DATA_LO], sizeof data_at_start);
     for (size_t i = 0; i < sizeof k_targets / sizeof k_targets[0]; i++) {
         const target *t = &k_targets[i];
         if (!listed(list, t->name)) continue;
@@ -4731,6 +4896,9 @@ int fuzz_run(const char *list)
         for (unsigned long k = 0; k < n; k++) {
             rand_regs();
             input_fuzz_keys = NULL;                 /* (Keys_Read sets its own) */
+#ifdef RT_DIFF
+            rt_diff_shell_probe = NULL;             /* (the menu command's sets its own) */
+#endif
             input_fuzz_next = NULL;
             t->setup();
             call(t);

@@ -76,6 +76,13 @@ extern int rt_diff_active;
 void rt_diff_note(uint32_t a, int size);
 void rt_diff_note_range(uint32_t a, uint32_t n);
 void rt_diff_shell(uint32_t target);   /* shell callback inside a check (recorded / replayed) */
+/* Optional (tests): called before each shell callback inside a check on both
+ * sides, with the callback's place in the check's sequence; the hand-written
+ * side must give what the generated side gave, so memory that a later write
+ * erases is compared when the shell sees it (the fuzz check hashes the menus'
+ * frames this way). */
+#include <stddef.h>
+extern uint64_t (*rt_diff_shell_probe)(uint32_t target, size_t index);
 /* Plain C in place of a register-level call: the register bytes (or flags,
  * offsets 0x200..) the original call would have written get random values, so
  * a later reader of them fails the game-state check (core.h, DIFF_POISON). */
