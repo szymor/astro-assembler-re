@@ -796,3 +796,5 @@
 4267b8	Bosses23_Wrecks	superseded by frame.c
 433b65	Contact_PixelTest	superseded by contacts.c
 44777b	Sound_Play11	superseded by sound.c (its last generated caller, 0x4258ec, by enemies.c)
+44688f	Core_CopyRun	superseded by menudraw.c
+446831	Menu_GlowRun	superseded by menudraw.c

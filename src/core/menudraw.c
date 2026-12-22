@@ -148,6 +148,400 @@ REG_ENTRY(446da9, glyph_add)
 REG_ENTRY(446d4e, block_copy)
 REG_ENTRY(446cd7, text_draw)
 
+/* ---- the slide-in ------------------------------------------------------------------
+ * A new picture (0x50f2ac, as the back buffer) slides in line by line, each
+ * of the 480 lines from the left or the right (0x50f2bc: 8 bytes a line, the
+ * position and the direction), led by a glow (0x50f2b0 pixels wide, its
+ * ramps at 0x5101bc and 0x5104bc, 3 bytes a pixel) added to the picture. It
+ * runs while 0x50f2a8 counts down; then the picture is the background. */
+#define SLIDE_LEFT  0x50f2a8u  /* dword: frames left */
+#define SLIDE_PIC   0x50f2acu  /* dword: the picture */
+#define GLOW_W      0x50f2b0u  /* dword: the glow's width, pixels */
+#define SLIDE_STEP  0x50f2b4u  /* dword: pixels a frame */
+#define GLOW_TOP    0x50f2b8u  /* dword: the glow's brightest value, 16.16 */
+#define LINES       0x50f2bcu  /* the lines: position (bytes), 0 from the left / 1 from the right */
+#define LINE_AT     0x46ff9cu  /* dword: the line drawn */
+
+/* 0x44688f: a run of ECX bytes of the picture at the line's EAX copied to
+ * the screen (the screen's offset 0x46ff64 more). */
+static void run_copy(regs32 *r)
+{
+    r->esi = rd32(PITCH) * rd32(LINE_AT) + r->eax + rd32(SLIDE_PIC);
+    r->eax += rd32(0x46ff64u);
+    r->edi = rd32(SCREEN) + r->eax;
+    const uint32_t n = r->ecx;
+    copy_bytes(&r->edi, &r->esi, n);
+    test32(n, 3);
+    r->ebx = n;
+    r->ecx = 0;
+}
+
+/* 0x446831: the same run with the glow at ESI added (saturated) to it. */
+static void glow_run(regs32 *r)
+{
+    const uint32_t bpp = rd32(BPP);
+    uint32_t ebp = rd32(PITCH) * rd32(LINE_AT) + r->eax + rd32(SLIDE_PIC);
+    r->eax += rd32(0x46ff64u);
+    r->edi = rd32(SCREEN) + r->eax;
+    uint32_t eax = r->eax;
+    do {
+        eax = rd32(r->esi);
+        r->esi += 3;
+        unsigned s = (eax & 0xff) + rd8(ebp);
+        eax = (eax & 0xffffff00u) | (s > 0xff ? 0xff : s);
+        wr8(r->edi, (uint8_t)eax);
+        s = ((eax >> 8) & 0xff) + rd8(ebp + 1);
+        eax = (eax & 0xffff00ffu) | (s > 0xff ? 0xff : s) << 8;
+        wr8(r->edi + 1, (uint8_t)(eax >> 8));
+        eax = __builtin_bswap32(eax);
+        s = ((eax >> 8) & 0xff) + rd8(ebp + 2);
+        eax = (eax & 0xffff00ffu) | (s > 0xff ? 0xff : s) << 8;
+        wr8(r->edi + 2, (uint8_t)(eax >> 8));
+        ebp += bpp;
+        r->edi += bpp;
+        r->ecx = sub32(r->ecx, bpp);
+    } while (r->ecx);
+    r->eax = eax;
+}
+
+/* 0x446608: the slide-in's start: the picture ESI (also copied to the back
+ * buffer, 0x55b5e0 bytes), the lines' starts from EAX (16.16, EBX more each
+ * line) off the side 0x46ff5c's bits pick (set: from the right), and the
+ * glow's ramps up to EDX over its width. */
+static void slide_start(regs32 *r)
+{
+    wr32(SLIDE_PIC, r->esi);
+    r->edi = rd32(BACK);
+    copy_bytes(&r->edi, &r->esi, rd32(0x55b5e0u) & ~3u);
+    wr32(GLOW_TOP, r->edx);
+    r->edi = LINES;
+    const uint32_t bpp = rd32(BPP), sides = rd32(0x46ff5cu);
+    for (r->ecx = 0; r->ecx != 0x1e0; r->ecx++) {
+        r->edx = r->ecx & 0x1f;
+        const uint32_t at = (uint32_t)((int32_t)r->eax >> 16) * bpp;
+        if (sides >> r->edx & 1) {
+            r->edx = at + rd32(PITCH);
+            wr32(r->edi, r->edx);
+            wr32(r->edi + 4, 0);
+        } else {
+            r->edx = at;
+            wr32(r->edi, 0u - at);
+            wr32(r->edi + 4, 1);
+        }
+        r->eax += r->ebx;
+        r->edi += 8;
+    }
+    cmp32(r->ecx, 0x1e0);
+    r->ecx = rd32(GLOW_W);
+    r->esi = 0x5104bcu;
+    r->ebp = 0x5101b9u + 3 * r->ecx;
+    if (!r->ecx) rt_divide_error();
+    r->eax = rd32(GLOW_TOP) / r->ecx;
+    r->ebx = 0;
+    do {
+        r->edx = r->ebx >> 16;
+        for (int i = 0; i < 3; i++) {
+            wr8(r->esi + i, (uint8_t)r->edx);
+            wr8(r->ebp + i, (uint8_t)r->edx);
+        }
+        r->ebx += r->eax;
+        r->esi += 3;
+        r->ebp = sub32(r->ebp, 3);
+        r->ecx = dec32(r->ecx);
+    } while (r->ecx);
+}
+REG_ENTRY(446608, slide_start)
+
+/* 0x4466c3: a frame of the slide-in: each line moves on by 0x50f2b4 pixels,
+ * its glow and the picture behind it are drawn on the screen, clipped to
+ * the row; the last frame makes the picture the background. */
+static void slide_step(regs32 *r)
+{
+    cmp32(rd32(SLIDE_LEFT), 0);
+    if (flag(R_ZF)) return;
+    wr32(SLIDE_LEFT, rd32(SLIDE_LEFT) - 1);
+    if (!rd32(SLIDE_LEFT)) wr32(PICTURE, rd32(SLIDE_PIC));
+    const uint32_t bpp = rd32(BPP);
+    wr32(0x46ff5cu, bpp * rd32(SLIDE_STEP));
+    wr32(0x46ff60u, bpp * rd32(GLOW_W));
+    wr32(0x46ff64u, 0);
+    r->ebp = LINES;
+    wr32(LINE_AT, 0);
+    do {
+        r->eax = rd32(0x46ff5cu);
+        const uint32_t glow = rd32(0x46ff60u), step = rd32(0x46ff5cu);
+        if (!rd32(r->ebp + 4)) {                      /* from the right: the glow, then the picture after it */
+            wr32(r->ebp, rd32(r->ebp) - r->eax);
+            r->esi = 0x5101bcu;
+            r->ecx = glow;
+            r->eax = rd32(r->ebp);
+            if ((int32_t)r->eax < (int32_t)rd32(PITCH)) {
+                const int64_t end = (int64_t)(int32_t)r->eax + (int32_t)r->ecx;
+                r->ebx = r->eax + r->ecx;
+                if (end > 0) {
+                    if ((int32_t)r->eax < 0) { r->esi -= r->eax; r->ecx += r->eax; r->eax = 0; }
+                    const int64_t over = (int64_t)(int32_t)r->ebx - (int32_t)rd32(PITCH);
+                    r->ebx -= rd32(PITCH);
+                    if (over > 0) r->ecx -= r->ebx;
+                    glow_run(r);
+                }
+            }
+            r->ecx = step;
+            r->eax = rd32(r->ebp) + glow;
+            if ((int32_t)r->eax < (int32_t)rd32(PITCH)) {
+                const int64_t end = (int64_t)(int32_t)r->eax + (int32_t)r->ecx;
+                r->ebx = r->eax + r->ecx;
+                if (end > 0) {
+                    if ((int32_t)r->eax < 0) { r->ecx += r->eax; r->eax = 0; }
+                    const int64_t over = (int64_t)(int32_t)r->ebx - (int32_t)rd32(PITCH);
+                    r->ebx -= rd32(PITCH);
+                    if (over > 0) r->ecx -= r->ebx;
+                    run_copy(r);
+                }
+            }
+        } else {                                      /* from the left: the glow behind its edge, the picture before it */
+            wr32(r->ebp, rd32(r->ebp) + r->eax);
+            r->esi = 0x5104bcu;
+            r->ecx = glow;
+            r->ebx = rd32(r->ebp);
+            r->eax = r->ebx - r->ecx;
+            if ((int32_t)r->eax < (int32_t)rd32(PITCH) && (int32_t)r->ebx > 0) {
+                if ((int32_t)r->eax < 0) { r->esi -= r->eax; r->ecx += r->eax; r->eax = 0; }
+                const int64_t over = (int64_t)(int32_t)r->ebx - (int32_t)rd32(PITCH);
+                r->ebx -= rd32(PITCH);
+                if (over > 0) r->ecx -= r->ebx;
+                glow_run(r);
+            }
+            r->ecx = step;
+            r->ebx = rd32(r->ebp) - glow;
+            r->eax = r->ebx - r->ecx;
+            if ((int32_t)r->eax < (int32_t)rd32(PITCH) && (int32_t)r->ebx > 0) {
+                if ((int32_t)r->eax < 0) { r->ecx += r->eax; r->eax = 0; }
+                const int64_t over = (int64_t)(int32_t)r->ebx - (int32_t)rd32(PITCH);
+                r->ebx -= rd32(PITCH);
+                if (over > 0) r->ecx -= r->ebx;
+                run_copy(r);
+            }
+        }
+        r->ebp += 8;
+        r->eax = rd32(SCR_PITCH);
+        wr32(0x46ff64u, rd32(0x46ff64u) + r->eax);
+        wr32(LINE_AT, rd32(LINE_AT) + 1);
+        cmp32(rd32(LINE_AT), 0x1e0);
+    } while (!flag(R_ZF));
+}
+REG_ENTRY(4466c3, slide_step)
+
+/* ---- the text layout and its reveal ------------------------------------------------
+ * The lines at 0x5109d8 (0x1e8 bytes each: the characters, a delay, then 16
+ * bytes a character: its state, x, y and glyph record), 0x5109d4 of them;
+ * 0x5109d0 counts the frames the reveal has left. A character's state
+ * counts down by 4 from 0x1c (0x1c: not yet; 0: shown), one character
+ * reaching 0x18 at a time. */
+#define TEXT_LINES 0x5109d8u
+#define TEXT_N     0x5109d4u
+#define TEXT_LEFT  0x5109d0u
+
+/* 0x4468c1: the lines of text whose records the list at ESI points to
+ * (x, y, the characters, 0; the list ends with 0) laid out, each line's
+ * delay the characters before it, and the frames that takes, 5 more. */
+static void text_layout(regs32 *r)
+{
+    r->edi = TEXT_LINES;
+    wr32(TEXT_N, 0);
+    wr32(TEXT_LEFT, 0);
+    for (;;) {
+        r->eax = rd32(r->esi);
+        r->esi += 4;
+        if (!r->eax) break;
+        const uint32_t list = r->esi, line = r->edi;
+        r->esi = r->eax;
+        r->eax = rd32(TEXT_LEFT);
+        r->edi += 4;
+        wr32(r->edi, r->eax);
+        r->edi += 4;
+        wr32(0x46ff5cu, 0);
+        r->ebx = rd32(r->esi);
+        r->ecx = rd32(r->esi + 4);
+        r->esi += 8;
+        for (;;) {
+            r->eax = rd8(r->esi++);
+            if (!r->eax) break;
+            r->eax = (r->eax - 0x20) * 8 + GLYPHS;
+            wr32(r->edi, 0x1c);
+            wr32(r->edi + 4, r->ebx);
+            wr32(r->edi + 8, r->ecx);
+            wr32(r->edi + 12, r->eax);
+            r->edi += 16;
+            r->ebx += rd32(r->eax + 4);
+            wr32(0x46ff5cu, rd32(0x46ff5cu) + 1);
+        }
+        r->edi = line;
+        r->esi = list;
+        r->eax = rd32(0x46ff5cu);
+        wr32(TEXT_LEFT, rd32(TEXT_LEFT) + r->eax);
+        wr32(r->edi, r->eax);
+        r->edi += 0x1e8;
+        wr32(TEXT_N, rd32(TEXT_N) + 1);
+    }
+    wr32(r->edi, 0);
+    wr32(TEXT_LEFT, add32(rd32(TEXT_LEFT), 5));
+}
+REG_ENTRY(4468c1, text_layout)
+
+/* Core_AddEntry5 (0x446bc6, lists.c): the rectangle 0x517ec8.. as dirty. */
+static void dirty_add(regs32 *r, uint32_t ret)
+{
+    regs_store(r);
+    core_call(f_446bc6, ret);
+    *r = regs_load();
+}
+
+/* 0x44695d: a frame of the reveal (none while the slide-in runs): in each
+ * line past its delay, the background restored under its characters on the
+ * way (from the first with a state 8..0x18 to the one at 0x18), their states
+ * stepped, the characters on the way added to the back buffer and marked
+ * dirty (the rectangle from the leftmost to the rightmost one's x). */
+static void text_reveal(regs32 *r)
+{
+    cmp32(rd32(SLIDE_LEFT), 0);
+    if (!flag(R_ZF)) return;
+    cmp32(rd32(TEXT_LEFT), 0);
+    if (flag(R_ZF)) return;
+    wr32(TEXT_LEFT, rd32(TEXT_LEFT) - 1);
+    r->ecx = rd32(TEXT_N);
+    test32(r->ecx, r->ecx);
+    if (!r->ecx) return;
+    r->esi = TEXT_LINES;
+    do {
+        cmp32(rd32(r->esi), 0);
+        if (flag(R_ZF)) goto next;
+        if (rd32(r->esi + 4)) {
+            wr32(r->esi + 4, rd32(r->esi + 4) - 1);
+            goto next;
+        }
+        {
+            const uint32_t n = r->ecx, line = r->esi;
+            r->ecx = rd32(line);
+            r->esi = line - 8;
+            wr32(0x517ec8u, 0x280);
+            wr32(0x517eccu, 0xffffffffu);
+            wr32(0x517ed0u, 0x1e0);
+            wr32(0x517ed4u, 0xffffffffu);
+            for (;;) {                                /* the background under the characters on the way */
+                if ((int32_t)--r->ecx < 0) goto states;
+                r->esi += 0x10;
+                r->eax = rd32(r->esi);
+                if (r->eax < 8 || r->eax > 0x18) continue;
+                break;
+            }
+            r->ebx = rd32(r->esi + 4);
+            if (r->eax == 8) r->ebx += 9;
+            wr32(0x46ff5cu, r->ebx);
+            if (r->eax != 0x18) {
+                for (;;) {
+                    if ((int32_t)--r->ecx < 0) break;
+                    r->esi += 0x10;
+                    r->eax = rd32(r->esi);
+                    if (r->eax == 0x18) break;
+                }
+            }
+            r->ebx = rd32(r->esi + 4) + 0x2a - rd32(0x46ff5cu);
+            wr32(0x46ff60u, r->ebx);
+            r->eax = rd32(r->esi + 8);
+            wr32(0x46ff64u, r->eax);
+            wr32(0x46ff68u, 0x23);
+            r->eax = rd32(0x46ff5cu);
+            wr32(0x517ec8u, r->eax);
+            r->eax += rd32(0x46ff60u);
+            wr32(0x517eccu, r->eax);
+            r->eax = rd32(0x46ff64u);
+            wr32(0x517ed0u, r->eax);
+            r->eax += rd32(0x46ff68u);
+            wr32(0x517ed4u, r->eax);
+            block_copy(r);
+        states:
+            r->esi = line;
+            r->ecx = rd32(r->esi);
+            r->esi -= 8;
+            for (;;) {                                /* the states stepped, up to the one reaching 0x18 */
+                if ((int32_t)--r->ecx < 0) break;
+                r->esi += 0x10;
+                if (!rd32(r->esi)) continue;
+                wr32(r->esi, rd32(r->esi) - 4);
+                if (rd32(r->esi) == 0x18) break;
+            }
+            r->esi = line;
+            r->ecx = rd32(r->esi);
+            r->esi += 8;
+            do {                                      /* the characters on the way drawn */
+                const uint32_t left = r->ecx;
+                r->eax = rd32(r->esi);
+                if (r->eax && r->eax != 0x1c) {
+                    r->ebp = rd32(r->esi + 0xc);
+                    r->ecx = rd32(r->ebp);
+                    if (!(r->ecx & 0x80000000u)) {
+                        r->eax += rd32(0x510994u);
+                        r->ecx += rd32(r->eax) + rd32(FONT);
+                        const uint32_t at = r->esi;
+                        r->edx = rd32(at + 4);
+                        r->ebx = rd32(at + 8);
+                        if ((int32_t)r->edx < (int32_t)rd32(0x517ec8u)) wr32(0x517ec8u, r->edx);
+                        if ((int32_t)r->edx > (int32_t)rd32(0x517eccu)) wr32(0x517eccu, r->edx);
+                        wr32(0x517ed0u, r->ebx);
+                        wr32(0x517ed4u, r->ebx + 0x23);
+                        r->esi = r->ecx;
+                        r->eax = 0x2a;
+                        r->ecx = 0x23;
+                        glyph_add(r);
+                        r->esi = at;
+                    }
+                }
+                r->esi += 0x10;
+                r->ecx = left - 1;
+            } while (r->ecx);
+            if (rd32(0x517ed0u) != 0x1e0) dirty_add(r, 0x446b0du);
+            r->esi = line;
+            r->ecx = n;
+        }
+    next:
+        r->esi = add32(r->esi, 0x1e8);
+        r->ecx = dec32(r->ecx);
+    } while (r->ecx);
+}
+REG_ENTRY(44695d, text_reveal)
+
+/* 0x446b1d: the prompt (the text at 0x517c4c in colour 0xc) blinking every
+ * 64 frames while 0x517c40 runs and no slide-in does: drawn, or its place
+ * restored from the background; marked dirty either way. */
+static void prompt_blink(regs32 *r)
+{
+    cmp32(rd32(0x517c40u), 0);
+    if (flag(R_ZF)) return;
+    cmp32(rd32(SLIDE_LEFT), 0);
+    if (!flag(R_ZF)) return;
+    wr32(0x517c40u, rd32(0x517c40u) + 1);
+    test32(rd32(0x517c40u), 0x3f);
+    if (!flag(R_ZF)) return;
+    if (rd32(0x517c40u) & 0x40) {
+        r->esi = 0x517c4cu;
+        wr32(0x46ff6cu, 0xc);
+        text_draw(r);
+    } else {
+        wr32(0x46ff5cu, 0x8b);
+        wr32(0x46ff60u, 0x17c);
+        wr32(0x46ff64u, 0x190);
+        wr32(0x46ff68u, 0x23);
+        block_copy(r);
+    }
+    wr32(0x517ec8u, 0x8b);
+    wr32(0x517eccu, 0x207);
+    wr32(0x517ed0u, 0x190);
+    wr32(0x517ed4u, 0x1b3);
+    dirty_add(r, 0x446bc5u);
+}
+REG_ENTRY(446b1d, prompt_blink)
+
 /* 0x446bfc: a frame counted (0x50f2a0), the whole back buffer to the screen
  * if 0x446c99 is asked to, then each dirty rectangle (freed) copied to the
  * screen, and none left. */

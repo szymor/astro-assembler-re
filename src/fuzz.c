@@ -182,9 +182,10 @@ static void in_copy_screen(void)
 #define MENU_PICTURE (SCRATCH2 + 0x200000u)
 #define MENU_FONT    0x03000000u
 #define MENU_TEXT    0x03100000u
+#define MENU_GLYPHS  0x3bu         /* ' '..'Z': the records end at 0x510994 */
 static void menu_surface(void)
 {
-    const uint32_t bpp = 3 + below(2), pitch = 640 * bpp + (chance(30) ? 4 * below(16) : 0);
+    const uint32_t bpp = 3 + below(2), pitch = 640 * bpp + (chance(30) ? 4 * bpp * below(16) : 0);   /* (rows of whole pixels) */
     wr32(0x55b5d8, bpp);
     wr32(0x55b5dc, pitch);
     wr32(0x55b610, SCRATCH);
@@ -199,7 +200,7 @@ static void menu_font(void)
 {
     wr32(0x556ac4, MENU_FONT);
     for (uint32_t i = 0; i < 8 * 0x1200; i++) wr8(MENU_FONT + i, chance(40) ? 0 : (uint8_t)rnd());
-    for (uint32_t c = 0; c < 0x60; c++) {
+    for (uint32_t c = 0; c < MENU_GLYPHS; c++) {
         wr32(0x5107bc + 8 * c, chance(15) ? 0xffffffffu : 0x1200 * below(4));
         wr32(0x5107c0 + 8 * c, below(50));
     }
@@ -231,7 +232,7 @@ static void in_draw_text(void)
     uint32_t at = MENU_TEXT;
     for (uint32_t n = below(4); n; n--) {
         wr32(at, below(300)); wr32(at + 4, below(440)); at += 8;
-        for (uint32_t k = below(8); k; k--) wr8(at++, (uint8_t)(0x20 + below(0x60)));
+        for (uint32_t k = below(8); k; k--) wr8(at++, (uint8_t)(0x20 + below(MENU_GLYPHS)));
         wr8(at++, 0);
     }
     wr32(at, 0xffffffffu);
@@ -268,7 +269,97 @@ static void in_hof_lines(void)
         wr8(e + 3, (uint8_t)below(10));
         wr32(e + 4, chance(20) ? edge32() : chance(50) ? below(100000) : below(10000000));
     }
-    for (uint32_t c = 0; c < 0x60; c++) wr32(0x5107c0 + 8 * c, below(50));
+    for (uint32_t c = 0; c < MENU_GLYPHS; c++) wr32(0x5107c0 + 8 * c, below(50));
+}
+/* The slide-in (menudraw.c): a picture the size of the back buffer or a
+ * part of it, lines starting anywhere across and off the row, from either
+ * side; glows up to 64 pixels wide. */
+static void in_slide_start(void)
+{
+    menu_surface();
+    WR_REG(R_ESI, 4, MENU_PICTURE);
+    wr32(0x55b5e0, chance(20) ? rd32(0x55b5dc) * 480 : 4 * below(0x4000));
+    const uint32_t size = rd32(0x55b5e0);                         /* the picture differs from the buffer */
+    for (uint32_t i = 0; i < 0x100; i++) wr32(MENU_PICTURE + 4 * below(size / 4 + 1), rnd());
+    for (uint32_t i = 0; i < 16; i++) wr8(MENU_PICTURE + size - 16 + i, (uint8_t)rnd());
+    WR_REG(R_EAX, 4, (uint32_t)((int32_t)below(900) - 130) << 16 | (rnd() & 0xffff));
+    WR_REG(R_EBX, 4, (uint32_t)((int32_t)below(0x40000) - 0x20000));
+    WR_REG(R_EDX, 4, chance(20) ? edge32() : below(0x1000000));
+    wr32(0x46ff5c, rnd());
+    wr32(0x50f2b0, 1 + below(64));
+}
+static void in_slide_step(void)
+{
+    menu_surface();
+    const uint32_t bpp = rd32(0x55b5d8);
+    wr32(0x50f2a8, chance(10) ? 0 : 1 + below(3));
+    wr32(0x50f2ac, MENU_PICTURE);
+    wr32(0x50f2a4, rnd());                                        /* (the last frame makes it the picture) */
+    wr32(0x50f2b4, 1 + below(40));
+    wr32(0x50f2b0, 1 + below(64));
+    for (uint32_t i = 0; i < 0x600; i++) wr8(0x5101bc + i, (uint8_t)rnd());
+    for (uint32_t i = 0; i < 480; i++) {
+        wr32(0x50f2bc + 8 * i, bpp * (uint32_t)((int32_t)below(900) - 130));
+        wr32(0x50f2bc + 8 * i + 4, below(2));
+    }
+    for (uint32_t i = 0; i < 0x400; i++) wr32(MENU_PICTURE + 4 * below(0x4b000), rnd());
+}
+/* The text layout and its reveal: up to five lines of up to 20 characters;
+ * lines part-way through (each character's state 0..0x1c by 4, not rising
+ * along the line, some lines waiting), the colours' offsets for each state. */
+static void in_text_layout(void)
+{
+    menu_font();
+    uint32_t list = MENU_TEXT, at = MENU_TEXT + 0x100;
+    for (uint32_t n = below(6); n; n--) {
+        wr32(list, at); list += 4;
+        wr32(at, below(400)); wr32(at + 4, below(440)); at += 8;
+        for (uint32_t k = below(21); k; k--) wr8(at++, (uint8_t)(0x21 + below(MENU_GLYPHS - 1)));
+        wr8(at++, 0);
+    }
+    wr32(list, 0);
+    WR_REG(R_ESI, 4, MENU_TEXT);
+}
+static void in_text_reveal(void)
+{
+    menu_surface();
+    menu_font();
+    for (uint32_t i = 0; i < 0x400; i++) wr32(MENU_PICTURE + 4 * below(0x4b000), rnd());
+    wr32(0x510994, MENU_TEXT + 0xf000);
+    for (uint32_t k = 0; k < 8; k++) wr32(MENU_TEXT + 0xf000 + 4 * k, 0x4800 * below(2));
+    wr32(0x50f2a8, chance(10));
+    wr32(0x5109d0, chance(10) ? 0 : 1 + below(50));
+    const uint32_t lines = chance(5) ? 0 : 1 + below(5);
+    wr32(0x5109d4, lines);
+    for (uint32_t l = 0; l < lines; l++) {
+        const uint32_t e = 0x5109d8 + 0x1e8 * l, n = chance(10) ? 0 : 1 + below(20);
+        wr32(e, n);
+        wr32(e + 4, chance(70) ? 0 : 1 + below(3));
+        uint32_t x = below(200), state = 4 * below(8);
+        for (uint32_t i = 0; i < n; i++) {
+            const uint32_t c = e + 8 + 16 * i, g = below(MENU_GLYPHS);
+            wr32(c, state);
+            wr32(c + 4, x); wr32(c + 8, below(440)); wr32(c + 12, 0x5107bc + 8 * g);
+            x += rd32(0x5107c0 + 8 * g);
+            if (chance(50) && state < 0x1c) state += 4;
+        }
+    }
+    for (uint32_t i = 1; i <= 16; i++) wr32(0x517c5c + 0x14 * i, 0);
+    wr32(0x517c6c, 0);
+}
+static void in_prompt_blink(void)
+{
+    menu_surface();
+    menu_font();
+    wr32(0x517c40, chance(10) ? 0 : chance(60) ? 0x3f + 0x40 * below(8) : rnd());
+    wr32(0x50f2a8, chance(10));
+    uint32_t at = 0x517c4c;
+    wr32(at, below(400)); wr32(at + 4, below(440)); at += 8;
+    for (uint32_t k = below(9); k; k--) wr8(at++, (uint8_t)(0x20 + below(MENU_GLYPHS)));
+    wr8(at++, 0);
+    wr32(at, 0xffffffffu);
+    for (uint32_t i = 1; i <= 16; i++) wr32(0x517c5c + 0x14 * i, 0);
+    wr32(0x517c6c, 0);
 }
 static void in_set_record_fields(void) { wr32(0x4a95d0, below(5)); }
 static void in_bind_keys(void) { rand_bytes(G_KEY_LAYOUTS, 24); }
@@ -4219,6 +4310,11 @@ static const target k_targets[] = {
     {"Menu_Present", f_446bfc, in_present, 10},
     {"Menu_FirstKey", f_446e32, in_first_key, 20},
     {"Menu_HallOfFameLines", f_446e5a, in_hof_lines, 20},
+    {"Menu_SlideStart", f_446608, in_slide_start, 10},
+    {"Menu_SlideStep", f_4466c3, in_slide_step, 20},
+    {"Menu_TextLayout", f_4468c1, in_text_layout, 20},
+    {"Menu_TextReveal", f_44695d, in_text_reveal, 30},
+    {"Menu_PromptBlink", f_446b1d, in_prompt_blink, 20},
     {"Core_SetRecordFields", f_430874, in_set_record_fields, 10},
     {"Input_KeyboardP1_Layout2", f_416ba8, in_bind_keys, 10},
     {"Input_KeyboardP1_Layout3", f_416baf, in_bind_keys, 10},

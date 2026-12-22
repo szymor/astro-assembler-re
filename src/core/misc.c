@@ -27,26 +27,6 @@ static bool find_free_slot(uint32_t count_at, uint16_t full, uint32_t base, uint
 }
 HAND_FN(41cf17) { find_free_slot(0x4acccc, 0x32, 0x526ca8, 0x28); x86_ret(); }
 
-/* 44688f: EAX is a row offset and ECX the length; copy a run from the source (row * pitch + EAX) to the frame buffer. */
-HAND_FN(44688f)
-{
-    uint32_t esi = rd32(0x55b5dc) * rd32(0x46ff9c);
-    esi = add32(esi, EAX);
-    esi = add32(esi, rd32(0x50f2ac));
-    const uint32_t eax = add32(EAX, rd32(0x46ff64));
-    uint32_t edi = add32(rd32(0x55c7fc), eax);
-    const uint32_t n = ECX;
-    copy_forward(edi, esi, n & ~3u);
-    copy_forward(edi + (n & ~3u), esi + (n & ~3u), n & 3u);
-    test32(n, 3);
-    WR_REG(R_EAX, 4, eax);
-    WR_REG(R_EBX, 4, n);
-    WR_REG(R_ECX, 4, 0);
-    WR_REG(R_ESI, 4, esi + n);
-    WR_REG(R_EDI, 4, edi + n);
-    x86_ret();
-}
-
 /* 446c99: if the flag at 0x55c804 is set, copy the 480 rows from 0x55b610 to the frame buffer and clear the flag. */
 HAND_FN(446c99)
 {
