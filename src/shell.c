@@ -4,7 +4,7 @@
  * commands. See docs/modules.md ("Program flow").
  */
 #include "astro.h"
-#include "gen_funcs.h"
+#include "funcs.h"
 
 #include <stdlib.h>
 #include <string.h>

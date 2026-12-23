@@ -1,7 +1,8 @@
 /*
  * The list of hand-written core functions (replaced.h): in differential builds
- * the wrappers that check each against its generated version, and in every
- * build the check that the generated core matches the list.
+ * the wrappers that check each against its generated version; with the
+ * generated reference linked, the check that it matches the list; without it
+ * (the default build), the table of the functions computed calls can reach.
  */
 #include "core.h"
 
@@ -25,6 +26,24 @@
 #undef HAND_STATE
 #endif
 
+#ifndef ASTRO_GENERATED
+/* Every hand-written function by address (rt_lookup sorts the table on
+ * first use). Computed calls reach only these: the core's other functions
+ * cannot run in the port (re/unreachable.tsv), and a computed call to one
+ * aborts (rt_callind). */
+const rt_func_entry rt_func_table[] = {
+#define HAND(addr, name) {0x##addr##u, f_##addr},
+#define HAND_UNCHECKED(addr, name) HAND(addr, name)
+#define HAND_STATE(addr, name) HAND(addr, name)
+#include "replaced.h"
+#undef HAND
+#undef HAND_UNCHECKED
+#undef HAND_STATE
+};
+const unsigned rt_func_count = sizeof rt_func_table / sizeof rt_func_table[0];
+
+bool core_check_replaced(void) { return true; }
+#else
 static int cmp_u32(const void *a, const void *b)
 {
     const uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b;
@@ -55,3 +74,4 @@ bool core_check_replaced(void)
             GEN_REPLACED, want);
     return false;
 }
+#endif

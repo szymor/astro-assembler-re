@@ -5,7 +5,10 @@ set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 
 # Generated C of the recompiled assembly core (re/recomp/recomp.py). It is
-# derived from ASTRO.exe and therefore built locally, never committed.
+# derived from ASTRO.exe and therefore built locally, never committed. The
+# default build does not need it: the core is the hand-written C in src/core.
+# It is linked only as the reference that the differential build checks
+# against (ASTRO_REFERENCE, which ASTRO_DIFF and ASTRO_PROFILE turn on).
 set(ASTRO_GEN_DIR "${CMAKE_SOURCE_DIR}/build/recomp/gen" CACHE PATH "Directory with the generated core (gen_*.c)")
 
 # Frontends: one executable each. SDL2/SDL1 are built when found.
@@ -18,6 +21,10 @@ option(ASTRO_BOT "Build astro-bot, which plays the game by search (POSIX only)" 
 option(ASTRO_DIFF "Differential build: check every hand-written core function against its generated version on each call (slow)" OFF)
 option(ASTRO_COVERAGE "Line and branch coverage (gcov) of the hand-written core functions (GCC/Clang)" OFF)
 option(ASTRO_PROFILE "Count the calls of every generated core function (ASTRO_PROFILE_OUT=<file>)" OFF)
+option(ASTRO_REFERENCE "Link the generated core as the reference (needs the recompiler's output, see docs/recompiler.md)" OFF)
+if(ASTRO_DIFF OR ASTRO_PROFILE)
+    set(ASTRO_REFERENCE ON CACHE BOOL "" FORCE)
+endif()
 
 # Functions rewritten by hand replace generated ones (src/core/replaced.h).
 # With Ghidra's p-code export at hand (docs/recompiler.md, step 2), the core
@@ -28,7 +35,9 @@ set(ASTRO_PCODE "${CMAKE_SOURCE_DIR}/build/recomp/core.pcode" CACHE FILEPATH "Gh
 set(ASTRO_ENTRIES "${CMAKE_SOURCE_DIR}/build/recomp/entries.txt" CACHE FILEPATH "Extra core entry points (find_seeds.py)")
 set(ASTRO_TEXT_IMAGE "${CMAKE_SOURCE_DIR}/assets/data/ASTRO_TEXT.BIN" CACHE FILEPATH "Code section image (package_assets.py)")
 set(ASTRO_DATA_IMAGE "${CMAKE_SOURCE_DIR}/assets/data/ASTRO_DATA.BIN" CACHE FILEPATH "Data section image (package_assets.py)")
-if(EXISTS "${ASTRO_PCODE}" AND EXISTS "${ASTRO_ENTRIES}" AND EXISTS "${ASTRO_TEXT_IMAGE}" AND EXISTS "${ASTRO_DATA_IMAGE}")
+if(NOT ASTRO_REFERENCE)
+    set(ASTRO_GEN_SOURCES "")
+elseif(EXISTS "${ASTRO_PCODE}" AND EXISTS "${ASTRO_ENTRIES}" AND EXISTS "${ASTRO_TEXT_IMAGE}" AND EXISTS "${ASTRO_DATA_IMAGE}")
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     set(ASTRO_GEN_SOURCES "${ASTRO_GEN_DIR}/gen_table.c")
     foreach(i RANGE 0 31)
@@ -88,7 +97,11 @@ endif()
 # The generated code is huge and mechanical: its own library, moderate
 # optimisation, no warnings.
 add_library(astro_core STATIC ${ASTRO_GEN_SOURCES} re/recomp/recomp_rt.c ${ASTRO_HAND_SOURCES} ${ASTRO_GEN_STAMP})
-target_include_directories(astro_core PUBLIC re/recomp "${ASTRO_GEN_DIR}" src/core)
+target_include_directories(astro_core PUBLIC re/recomp src/core)
+if(ASTRO_REFERENCE)
+    target_include_directories(astro_core PUBLIC "${ASTRO_GEN_DIR}")
+    target_compile_definitions(astro_core PUBLIC ASTRO_GENERATED)
+endif()
 # One section per function, so that the linker drops the generated functions
 # nothing reaches: the default build's function table lists only the
 # computed-call targets (recomp.py), so what the hand-written code replaced

@@ -97,7 +97,8 @@ Three stages; the first two are done, the third is the way to plain C.
 Where it stands (2026-12-23, default build): 308 functions hand-written (135
 game-state entries, 165 register-exact, 8 unchecked), 802 unreachable or
 superseded ones stubbed (`re/unreachable.tsv`), no generated function still
-linked (the generated code is only the oracle of the checks now).
+linked; the default build does not use the recompiler at all (the generated
+code is only the oracle of the checks now).
 
 Order from here:
 
@@ -507,9 +508,13 @@ Order from here:
       loads no code image, only the differential build does
 - [ ] **Game state in C structs** (Ghidra ⇄ C headers), once the subsystems
       no longer compare against the generated code
-- [ ] **Build without the recompiler**: the generated code moves to an
+- [x] **Build without the recompiler**: the generated code moves to an
       optional reference build (kept as the oracle for checks); the default
-      build needs neither the Ghidra export nor `recomp.py`
+      build needs neither the Ghidra export nor `recomp.py`. Done:
+      `ASTRO_REFERENCE` (on with `ASTRO_DIFF` and `ASTRO_PROFILE`) links it;
+      without it the core is `src/core` alone (`funcs.h`, the function table
+      from `replaced.h`); checked by building and testing with no generated
+      directory at all
 
 ### Other tasks
 

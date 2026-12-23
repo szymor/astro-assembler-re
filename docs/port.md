@@ -1,6 +1,7 @@
 # The port: frontends and common code
 
-The game logic is the recompiled assembly core ([recompiler.md](recompiler.md)).
+The game logic is the assembly core rewritten in C (`src/core`), each function
+checked against its recompiled version ([recompiler.md](recompiler.md)).
 The common code in `src/` replaces the original C++ shell: it prepares the
 emulated memory the way the shell did, drives the core with its commands, and
 implements the shell callbacks. Everything platform-specific sits behind a
@@ -16,7 +17,9 @@ small interface (`src/platform.h`) implemented by the **frontends**:
 ## Building and running
 
 1. Package the assets: `python3 tools/package_assets.py img/Astro_Assembler.cue --flac flac -o assets`
-2. Generate the core: see [recompiler.md](recompiler.md) (output in `build/recomp/gen`)
+2. Only for the differential build (`cmake --preset diff`) and the profile
+   build: generate the recompiled core, see [recompiler.md](recompiler.md)
+   (output in `build/recomp/gen`); the other builds do not use it
 3. Build (Linux; SDL2/SDL1 frontends are built when found):
 
 ```bash
@@ -101,8 +104,8 @@ Output in `dist/`: `astro-assembler-<git describe>-linux-x86_64.tar.gz`
   `--sdl-license`)
 
 Entries get the last commit's time (or `SOURCE_DATE_EPOCH`) and no owner.
-The package contains the original game's data and the recompiled core
-derived from `ASTRO.exe`: it is for the game's owner who built it, not for
+The package contains the original game's data and the core rewritten from
+`ASTRO.exe`: it is for the game's owner who built it, not for
 redistribution.
 
 Checked: both packages unpacked elsewhere and started from another

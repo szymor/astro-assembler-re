@@ -4,6 +4,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 rt_cpu cpu;
 uint8_t *mem;
@@ -33,13 +34,28 @@ _Noreturn void rt_bad_return(uint32_t expected, uint32_t got)
     abort();
 }
 
+static int cmp_entry(const void *a, const void *b)
+{
+    const uint32_t x = ((const rt_func_entry *)a)->addr, y = ((const rt_func_entry *)b)->addr;
+    return x < y ? -1 : x > y;
+}
+
+/* The function at `addr`, or NULL. The table is sorted on first use (the
+ * generated one already is; the default build's follows replaced.h). */
 rt_func rt_lookup(uint32_t addr)
 {
+    static rt_func_entry *sorted;
+    if (!sorted) {
+        sorted = malloc(rt_func_count * sizeof *sorted);
+        if (!sorted) { fprintf(stderr, "recomp: out of memory\n"); abort(); }
+        memcpy(sorted, rt_func_table, rt_func_count * sizeof *sorted);
+        qsort(sorted, rt_func_count, sizeof *sorted, cmp_entry);
+    }
     unsigned lo = 0, hi = rt_func_count;
     while (lo < hi) {
         unsigned mid = (lo + hi) / 2;
-        if (rt_func_table[mid].addr == addr) return rt_func_table[mid].fn;
-        if (rt_func_table[mid].addr < addr) lo = mid + 1; else hi = mid;
+        if (sorted[mid].addr == addr) return sorted[mid].fn;
+        if (sorted[mid].addr < addr) lo = mid + 1; else hi = mid;
     }
     return NULL;
 }
@@ -428,7 +444,6 @@ void rt_profile_enter(uint32_t addr)
 #endif
 
 #ifdef RT_TEXTLOG
-#include <stdlib.h>
 static uint8_t textlog_rw[0x46a558 - 0x401000];          /* 1 read, 2 written */
 static void textlog_dump(void)
 {

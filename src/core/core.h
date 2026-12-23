@@ -13,7 +13,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include "gen_funcs.h"
+#include "funcs.h"
 #include "recomp_rt.h"
 #include "game.h"
 

@@ -9,6 +9,13 @@ one with readable C, each checked against the generated version.
 It is produced at build time into `build/recomp/` (git-ignored), like the
 assets.
 
+Since 2026-12-23 every function the port runs is hand-written: the default
+build links no generated code (`src/core/funcs.h` declares the hand-written
+functions and `replaced.c` builds the computed calls' table from
+`replaced.h`), so it needs neither the Ghidra export nor `recomp.py`. The
+generated core is the reference of the checks: CMake links it only with
+`ASTRO_REFERENCE`, which the differential and profile builds turn on.
+
 ## Pipeline
 
 ```

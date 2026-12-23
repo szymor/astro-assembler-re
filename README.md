@@ -57,9 +57,10 @@ See [docs/formats.md](docs/formats.md) for the formats.
 
 ## Building the port
 
-See [docs/port.md](docs/port.md): package the assets, generate the core
-([docs/recompiler.md](docs/recompiler.md)), then build with CMake
-(`cmake --preset linux`, or `mingw` for a Windows cross-build). Frontends:
+See [docs/port.md](docs/port.md): package the assets, then build with CMake
+(`cmake --preset linux`, or `mingw` for a Windows cross-build). The
+recompiled core ([docs/recompiler.md](docs/recompiler.md)) is needed only
+for the differential build that checks the C core against it. Frontends:
 SDL3 (main), SDL2, SDL 1.2 and a headless one for regression tests.
 
 `python3 tools/make_package.py linux` (or `windows`) then packs the build and
