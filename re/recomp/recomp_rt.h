@@ -58,8 +58,16 @@ enum { R_EAX = 0x00, R_ECX = 0x04, R_EDX = 0x08, R_EBX = 0x0c, R_ESP = 0x10,
        R_SF = 0x207, R_DF = 0x20a, R_OF = 0x20b };
 
 /* ---- memory ----------------------------------------------------------------- */
+#ifdef RT_TEXTLOG
+/* Debug builds: the bytes of the code image (0x401000..) read and written. */
+void rt_textlog(uint32_t a, int size, int write);
+#define RT_TEXTLOG_AT(a, size, w) do { if ((a) < 0x46a558u && (a) + (uint32_t)(size) > 0x401000u) rt_textlog((a), (size), (w)); } while (0)
+#else
+#define RT_TEXTLOG_AT(a, size, w) ((void)0)
+#endif
 static inline uint64_t MEM_RD(uint32_t a, int size) {
     if ((uint64_t)a + (uint64_t)size > RT_MEM_SIZE) rt_bad_access(a, size);
+    RT_TEXTLOG_AT(a, size, 0);
     uint64_t v = 0; memcpy(&v, &mem[a], (size_t)size); return v;
 }
 #ifdef RT_WATCH
@@ -90,6 +98,7 @@ void rt_diff_poison(unsigned off, unsigned size);
 #endif
 static inline void MEM_WR(uint32_t a, int size, uint64_t v) {
     if ((uint64_t)a + (uint64_t)size > RT_MEM_SIZE) rt_bad_access(a, -size);
+    RT_TEXTLOG_AT(a, size, 1);
 #ifdef RT_DIFF
     if (rt_diff_active) rt_diff_note(a, size);
 #endif

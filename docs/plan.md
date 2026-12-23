@@ -494,9 +494,17 @@ Order from here:
         `Ship1_SelectOrAssemble` and `0x41714c`), `0x41c55f` (from
         `0x41c4b9`, `0x41c4f1`), `0x446011`, `0x44604c` (from `0x445c73`), and the functions only
         these call
-- [ ] **Embedded data**: jump tables and the constants the game patches into
+- [x] **Embedded data**: jump tables and the constants the game patches into
       its own code become C tables and variables, so the code image
-      (`ASTRO_TEXT.BIN`) is no longer needed
+      (`ASTRO_TEXT.BIN`) is no longer needed. Done: logged over every
+      recording and the fuzz check (`-DRT_TEXTLOG`), the hand-written core
+      reads only three tables of the code before writing it, the command table
+      `0x408c59` and the option screens' `0x4455f4`, `0x4457ee`: C tables in
+      `codedata.c` now (the differential build checks them against the image
+      at start). The 62 patched fields are all 0 in the image and written
+      before they are read, so they stay in the emulated memory (zeroed) like
+      the rest of the game state, for the C structs below; the default build
+      loads no code image, only the differential build does
 - [ ] **Game state in C structs** (Ghidra ⇄ C headers), once the subsystems
       no longer compare against the generated code
 - [ ] **Build without the recompiler**: the generated code moves to an

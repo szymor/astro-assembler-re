@@ -426,3 +426,32 @@ void rt_profile_enter(uint32_t addr)
     if (addr >= PROF_LO && addr < PROF_HI) prof_count[addr - PROF_LO]++;
 }
 #endif
+
+#ifdef RT_TEXTLOG
+#include <stdlib.h>
+static uint8_t textlog_rw[0x46a558 - 0x401000];          /* 1 read, 2 written */
+static void textlog_dump(void)
+{
+    const char *path = getenv("ASTRO_TEXTLOG");
+    if (!path) return;
+    FILE *f = fopen(path, "ab");
+    if (!f) return;
+    for (uint32_t i = 0; i < sizeof textlog_rw; i++)
+        if (textlog_rw[i]) fprintf(f, "%06x %d\n", 0x401000 + i, textlog_rw[i]);
+    fclose(f);
+}
+void rt_textlog(uint32_t a, int size, int write)
+{
+    static int registered;
+    if (!registered) { registered = 1; atexit(textlog_dump); }
+    static long trap = -1;
+    if (trap == -1) { const char *t = getenv("ASTRO_TEXTLOG_TRAP"); trap = t ? strtol(t, NULL, 16) : 0; }
+    for (int i = 0; i < size; i++)
+        if (a + (uint32_t)i >= 0x401000u && a + (uint32_t)i < 0x46a558u) {
+            uint8_t *b = &textlog_rw[a + (uint32_t)i - 0x401000u];
+            if (!write && !(*b & 2)) *b |= 4;               /* read before any write */
+            *b |= (uint8_t)(write ? 2 : 1);
+            if (trap && a + (uint32_t)i == (uint32_t)trap) abort();
+        }
+}
+#endif

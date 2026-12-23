@@ -21,6 +21,7 @@ bool cue_add(uint32_t a, uint32_t b);
 /* Core_NextFrames (0x413849, tables.c): the 16 colour animations' next
  * frames copied into the palette from its colour 240. */
 void next_frames(void);
+uint32_t code_rd32(uint32_t va);   /* codedata.c: the tables in the code section */
 
 /* Core_FindFreeSlotN (pools.c): the first free record of each fixed table,
  * or 0 when the table is full (the original: EBP, CF). */

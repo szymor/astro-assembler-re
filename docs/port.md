@@ -135,7 +135,7 @@ music; the Linux one uses its bundled SDL3.
 | Address | Contents |
 |---|---|
 | `0x00300000` | top of the x86 stack used for core calls |
-| `0x00401000` | `.text` image (`ASTRO_TEXT.BIN`) |
+| `0x00401000` | `.text` section: the fields the core patches into its own code (all 0 at the start); the image (`ASTRO_TEXT.BIN`) is loaded only by the differential build, for the generated code (`src/core/codedata.c` holds the tables the core reads from it) |
 | `0x0046e000` | `.data` image (`ASTRO_DATA.BIN`) |
 | `0x01000000` | the shell's allocation block: MENU.DAT, menu images, arena (frame buffers, GAME.DAT, LEVELn.DAT, level scratch buffers) |
 | `0x03000000` | 640×480×32 "primary surface" for the menus |
@@ -292,6 +292,7 @@ game on Windows 98/2000 was almost always 60 Hz (decided).
 | `ASTRO_KEYS="frame:dik[:frames],…"` | hold DirectInput key `dik` (hex) from a given frame; e.g. `800:39` presses Space at frame 800 |
 | `ASTRO_JOY="frame:index:control[:frames],…"` | headless: scripted joysticks; hold `a`, `b`, `left`, `right`, `up` or `down` of joystick `index` (0 or 1) from a given frame; the joysticks up to the highest index named are present from the start |
 | `ASTRO_WATCH=<byte>` | debug builds with `-DRT_WATCH` only: histogram of writes of that byte into the frame buffer, or into a level-relative range with `ASTRO_WATCH_RANGE=<lo>:<hi>` |
+| `ASTRO_TEXTLOG=<file>` | builds with `-DRT_TEXTLOG` only: the bytes of the code section (0x401000-0x46a558) read and written, appended to the file at exit (`1` read, `2` written, `4` read before any write); `ASTRO_TEXTLOG_TRAP=<addr>` aborts at an access of that byte (for a backtrace) |
 
 A watch build: `cmake -S . -B build/cmake-watch -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_FLAGS=-DRT_WATCH`.
 

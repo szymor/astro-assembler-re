@@ -103,6 +103,9 @@ void astro_exit(void);                      /* save settings/config and leave   
 bool shell_init(const char *assets_dir);
 void shell_run(void);
 void core_command(uint32_t cmd);
+#ifdef RT_DIFF
+void codedata_check(void);   /* src/core/codedata.c: its tables against the code image */
+#endif
 extern int shell_current_level;             /* 1-6 playing, 7 ending, 0 menus */
 
 /* ---- settings.c (the port's own settings) ------------------------------- */

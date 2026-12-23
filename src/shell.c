@@ -168,8 +168,14 @@ static void config_validate(void)
 bool shell_init(const char *assets_dir)
 {
     assets_set_dir(assets_dir);
-    if (!assets_load_to_mem("data/ASTRO_TEXT.BIN", VA_TEXT, NULL) ||
-        !assets_load_to_mem("data/ASTRO_DATA.BIN", VA_DATA, NULL))
+#ifdef RT_DIFF
+    /* The code section's image, for the generated code the checks compare
+     * against; the hand-written core reads only its tables (codedata.c). */
+    if (!assets_load_to_mem("data/ASTRO_TEXT.BIN", VA_TEXT, NULL))
+        return false;
+    codedata_check();
+#endif
+    if (!assets_load_to_mem("data/ASTRO_DATA.BIN", VA_DATA, NULL))
         return false;
 
     wr32(G_ALLOC_BASE, VA_ALLOC);                /* Mem_AllocArena            */

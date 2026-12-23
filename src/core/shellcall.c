@@ -30,7 +30,7 @@ HAND_FN(408c44)
     set_flag(0x20a, false);                                  /* CLD */
     const uint32_t esi = rd32(0x556ae4);
     WR_REG(R_ESI, 4, esi);
-    HAND_CALLIND(rd32(0x408c59 + esi * 4), 0x408c55u);
+    HAND_CALLIND(code_rd32(0x408c59 + esi * 4), 0x408c55u);
     x86_popad();
     x86_popf();
     x86_ret();

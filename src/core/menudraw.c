@@ -821,7 +821,7 @@ REG_ENTRY(44604c, shown_texts_draw)
 HAND_FN(4455e0)
 {
     const uint32_t eax = dec32(rd32(0x46f440u));
-    const uint32_t v = rd32(eax * 4 + 0x4455f4u);
+    const uint32_t v = code_rd32(eax * 4 + 0x4455f4u);
     wr32(0x515858u, v);
     WR_REG(R_EAX, 4, v);
     WR_REG(R_EDI, 4, 0x51585cu);
@@ -832,7 +832,7 @@ HAND_FN(4455e0)
  * 0x51592c (no flags change). */
 HAND_FN(4457db)
 {
-    const uint32_t edx = rd32(0x51592cu), v = rd32(edx + 0x4457eeu);
+    const uint32_t edx = rd32(0x51592cu), v = code_rd32(edx + 0x4457eeu);
     wr32(0x51593cu, v);
     WR_REG(R_EAX, 4, v);
     WR_REG(R_EDX, 4, edx);

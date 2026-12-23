@@ -71,7 +71,10 @@ only maps about 40 p-code operations to C.
   direct writes; there are no writes into code through pointers). The code
   section is loaded at its VA from `ASTRO_TEXT.BIN`, so the patches land in
   emulated memory, and the 62 affected instructions read their patched
-  constants from there. `SmcFields.java` finds those constants by decoding each
+  constants from there. (Only the differential build still loads the image:
+  every patched field is 0 in it and written before it is read, so the
+  default build has them in zeroed memory, and the three tables the
+  hand-written core reads from the code are C tables in `codedata.c`.) `SmcFields.java` finds those constants by decoding each
   instruction with two different sentinel values in its fields: constants that
   follow the sentinel are field reads (zero- or sign-extended). The p-code of
   the sentinel variant replaces the original, because Ghidra drops constants
