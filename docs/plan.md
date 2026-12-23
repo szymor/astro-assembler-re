@@ -94,10 +94,10 @@ Three stages; the first two are done, the third is the way to plain C.
 
 ### Stage C tasks
 
-Where it stands (2026-12-23, default build): 287 functions hand-written (135
-game-state entries, 144 register-exact, 8 unchecked), 801 unreachable or
-superseded ones stubbed (`re/unreachable.tsv`), 22 generated functions still
-linked (~0.01 MB of compiled code).
+Where it stands (2026-12-23, default build): 308 functions hand-written (135
+game-state entries, 165 register-exact, 8 unchecked), 802 unreachable or
+superseded ones stubbed (`re/unreachable.tsv`), no generated function still
+linked (the generated code is only the oracle of the checks now).
 
 Order from here:
 
@@ -451,6 +451,13 @@ Order from here:
         levels' set-ups as game-state entries, their helpers plain C now and
         stubbed; the level commands `0x408d06`..`0x408ea0` unchecked
         dispatchers, as they run a whole level)
+  - [x] The last generated entries, each reached only through an address
+        in the data: the joystick polls `0x416c81`, `0x416ca5`, `0x416cc9`
+        (`small.c`), ship 8's fire handlers `0x4184aa`, `0x418518` and
+        `0x440000` (bare RETs), the satellites' placing handlers `0x41aec5`,
+        `0x41aee4` (`weapons.c`), and the sound routines `0x447104`,
+        `0x44781d` (its free entry `0x446fa0` plain C, stubbed),
+        `0x447841`..`0x447d83` (`sound.c`), all register-exact
 - [ ] **Coverage**: more recordings, since a check only covers what is played,
       and the comparison ends with the generated code. Done: the special
       ships 1-8 (astro-bot's ship goals, two long recordings; until then no

@@ -433,6 +433,20 @@ static void satellites_step(void)
     } while (rd16(G_LOOP_LEFT));
 }
 
+/* The placing handlers (G_SAT_PLACE, by player): 0x41aec5 for player 1's
+ * ship (its position at 0x470164), 0x41aee4 for player 2's (0x4702bc); the
+ * satellite at EDI goes to the ship's position + (4, 0xc). */
+static void satellite_place(uint32_t ship)
+{
+    WR_REG(R_EBX, 2, add16(rd16(ship), 4));
+    wr16(EDI + 0x10, (uint16_t)EBX);
+    WR_REG(R_EBX, 2, add16(rd16(ship + 2), 0xc));
+    wr16(EDI + 0x12, (uint16_t)EBX);
+    x86_ret();
+}
+HAND_FN(41aec5) { satellite_place(0x470164u); }
+HAND_FN(41aee4) { satellite_place(0x4702bcu); }
+
 /* ---- each player's weapon (0x418443, 0x4184b1) ------------------------------------ */
 
 #define P1_FIRE_TIMER   0x470058u   /* word: the fire cooldown (P1_FIRE_COOLDOWN) */

@@ -140,6 +140,15 @@ static const sound_helper k_helpers[] = {
     {0x447c99, 1, {0x35}, 4, FROM_NONE, FROM_ARG, 0, 0, 0},
     {0x447cc3, 1, {0x36}, 4, FROM_NONE, FROM_ARG, 0, 0, 0},
     {0x447ced, 1, {0x38}, 4, FROM_NONE, FROM_ARG, 0, 0, 0},
+    {0x447895, 1, {0x4b}, 4, FROM_NONE, FROM_ARG, 0, 0, 0},
+    {0x4479e1, 1, {0x3b}, 4, FROM_NONE, FROM_ARG, 0, 0, 0},
+    {0x447b34, 1, {0x40}, 4, FROM_NONE, FROM_ARG, 0, 0, 0},
+    {0x447b5e, 1, {0x41}, 4, FROM_NONE, FROM_ARG, 0, 0, 0},
+    {0x447bb6, 1, {0x46}, 4, FROM_NONE, FROM_ARG, 0, 0, 0},
+    {0x447d17, 1, {0x48}, 0, FROM_NONE, FROM_NONE, 0, 0, 0},
+    {0x447d3b, 1, {0x01}, 0, FROM_NONE, FROM_NONE, 0, 0, 0},
+    {0x447d5f, 1, {0x02}, 0, FROM_NONE, FROM_NONE, 0, 0, 0},
+    {0x447d83, 1, {0x00}, 0, FROM_NONE, FROM_NONE, 0, 0, 0},
 };
 
 static const sound_helper *find_helper(uint32_t addr)
@@ -212,6 +221,30 @@ HAND_FN(447608) { helper_entry(0x447608); }
 HAND_FN(447670) { helper_entry(0x447670); }
 HAND_FN(4476a3) { helper_entry(0x4476a3); }
 HAND_FN(44779f) { helper_entry(0x44779f); }
+HAND_FN(447841) { helper_entry(0x447841); }
+HAND_FN(44786b) { helper_entry(0x44786b); }
+HAND_FN(447895) { helper_entry(0x447895); }
+HAND_FN(4479e1) { helper_entry(0x4479e1); }
+HAND_FN(447b34) { helper_entry(0x447b34); }
+HAND_FN(447b5e) { helper_entry(0x447b5e); }
+HAND_FN(447bb6) { helper_entry(0x447bb6); }
+HAND_FN(447d17) { helper_entry(0x447d17); }
+HAND_FN(447d3b) { helper_entry(0x447d3b); }
+HAND_FN(447d5f) { helper_entry(0x447d5f); }
+HAND_FN(447d83) { helper_entry(0x447d83); }
+
+/* 0x447104: the one id in EDX, at the volume in ECX. */
+HAND_FN(447104)
+{
+    wr32(SND_COUNT, 1);
+    wr32(SND_LIST, EDX);
+    wr32(SND_FLAGS, 4);
+    wr32(SND_VOLUME, ECX);
+    x86_push(0x447129u);                    /* (the CALL of Sound_PlayFromList) */
+    play_from_list();
+    x86_pop();
+    x86_ret();
+}
 
 /* 0x4470f4: the shell's Sound_Stop (0x40119f) for the id in SND_PICK, all
  * registers and flags kept. */
@@ -244,6 +277,49 @@ void sound_sequence(uint32_t pan, uint32_t volume, uint32_t list)
     wr32(e + 8, list);
     wr32(e + 0xc, 0);
     wr32(0x51891c, rd32(0x51891c) + 1);
+}
+
+/* 0x446fa0: a free entry of the ten sequences at 0x52d028 in EBP, CF clear;
+ * CF set when all are in use (EBP the count then). The flags are the last
+ * compare's. */
+static bool sequence_free(void)
+{
+    WR_REG(R_EBP, 4, rd32(0x51891c));
+    cmp32(EBP, 10);
+    if (flag(R_ZF)) {
+        set_flag(R_CF, true);
+        return false;
+    }
+    WR_REG(R_EBP, 4, 0x52d018);
+    do {
+        WR_REG(R_EBP, 4, add32(EBP, 0x10));
+        cmp32(rd32(EBP), 0);
+    } while (!flag(R_ZF));
+    set_flag(R_CF, false);
+    return true;
+}
+
+/* 0x44781d: the sequence of the list in EDX started, its parameters at
+ * 0x518ca4 and EBX in its last dword; nothing when all ten are in use. All
+ * registers kept (PUSHAD / POPAD); the flags are the INC's, or the compare's. */
+HAND_FN(44781d)
+{
+    x86_pushad();
+    x86_push(0x447823u);                    /* (the CALL of 0x446fa0) */
+    const bool found = sequence_free();
+    x86_pop();
+    if (found) {
+        wr32(EBP, 1);
+        wr32(EBP + 4, 0x518ca4);
+        wr32(EBP + 8, EDX);
+        wr32(EBP + 0xc, EBX);
+        const uint32_t n = rd32(0x51891c) + 1;
+        wr32(0x51891c, n);
+        set_flag(R_OF, n == 0x80000000u);   /* INC: CF kept */
+        flags_szp32(n);
+    }
+    x86_popad();
+    x86_ret();
 }
 
 /* 0x44703d: the music's volume goes to `percent` of the player's setting

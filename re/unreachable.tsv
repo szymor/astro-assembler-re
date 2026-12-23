@@ -840,3 +840,4 @@
 4311f8	FinalBoss_ClearA	superseded by levelsetup.c
 431a72	FinalBoss_ClearB	superseded by levelsetup.c
 4328a7	FinalBoss_ClearC	superseded by levelsetup.c
+446fa0	Sound_FreeSequence	superseded by sound.c

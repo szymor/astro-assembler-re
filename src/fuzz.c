@@ -2193,10 +2193,37 @@ static void in_sound_list(void)
 }
 static void in_sound_helper(void)
 {
+    in_sound_list();                                /* (what the helper stores made to differ) */
     wr16(0x46ffa6, (uint16_t)rnd());
     wr32(0x5199e0, chance(50) ? 0 : 1 + below(6));
     WR_REG(R_EAX, 4, sound_edge(0x280));
     WR_REG(R_ECX, 4, sound_edge(0x3e8));
+}
+static void in_sound_edx(void)
+{
+    in_sound_helper();
+    WR_REG(R_EDX, 4, below(0x50));
+}
+/* 0x44781d: some of the ten sequences in use (the count says how many). */
+static void in_sound_sequence(void)
+{
+    const uint32_t n = below(11);
+    uint32_t used = 0;
+    for (uint32_t i = 0; i < 10; i++) wr32(0x52d028 + 0x10 * i, 0);
+    while (used < n) {
+        const uint32_t i = below(10);
+        if (!rd32(0x52d028 + 0x10 * i)) { wr32(0x52d028 + 0x10 * i, 1); used++; }
+    }
+    wr32(0x51891c, n);
+}
+/* Registers only (rand_regs): the joystick polls, the bare RETs. */
+static void in_regs(void) {}
+/* 0x41aec5 / 0x41aee4: a satellite record, the ships' positions. */
+static void in_satellite_place(void)
+{
+    WR_REG(R_EDI, 4, 0x51f0ca + 0x1a * below(0x18));
+    for (uint32_t a = 0x470164; a < 0x470168; a += 2) wr16(a, (uint16_t)rnd());
+    for (uint32_t a = 0x4702bc; a < 0x4702c0; a += 2) wr16(a, (uint16_t)rnd());
 }
 static void in_sound_stop(void) { wr32(0x556aec, below(0x40)); }
 /* Keys_Read: key states of every kind held down through the shell's
@@ -4842,6 +4869,27 @@ static const target k_targets[] = {
     {"Sound_Play28To2A", f_4475c1, in_sound_helper, 10},
     {"Sound_Play0E", f_447670, in_sound_helper, 10},
     {"Sound_Play12", f_44779f, in_sound_helper, 10},
+    {"Sound_Play49", f_447841, in_sound_helper, 10},
+    {"Sound_Play4A", f_44786b, in_sound_helper, 10},
+    {"Sound_Play4B", f_447895, in_sound_helper, 10},
+    {"Sound_Play3B", f_4479e1, in_sound_helper, 10},
+    {"Sound_Play40", f_447b34, in_sound_helper, 10},
+    {"Sound_Play41", f_447b5e, in_sound_helper, 10},
+    {"Sound_Play46", f_447bb6, in_sound_helper, 10},
+    {"Sound_Play48", f_447d17, in_sound_helper, 10},
+    {"Sound_Play01", f_447d3b, in_sound_helper, 10},
+    {"Sound_Play02", f_447d5f, in_sound_helper, 10},
+    {"Sound_Play00", f_447d83, in_sound_helper, 10},
+    {"Sound_PlayEdx", f_447104, in_sound_edx, 10},
+    {"Sound_StartSequence", f_44781d, in_sound_sequence, 20},
+    {"Core_PollJoy01", f_416c81, in_regs, 2},
+    {"Core_PollJoy10", f_416ca5, in_regs, 2},
+    {"Core_PollJoy11", f_416cc9, in_regs, 2},
+    {"Ship8_Fire1", f_4184aa, in_regs, 2},
+    {"Ship8_Fire2", f_418518, in_regs, 2},
+    {"Core_Ret440000", f_440000, in_regs, 2},
+    {"Satellites_PlaceP1", f_41aec5, in_satellite_place, 10},
+    {"Satellites_PlaceP2", f_41aee4, in_satellite_place, 10},
     {"Core_StepEntriesA", f_419446, in_step_entries_a, 50},
     {"Core_StepTimerPairs", f_414a91, in_timer_pairs, 50},
     {"Core_LookupSigned", f_41b740, in_lookup_signed, 50},
