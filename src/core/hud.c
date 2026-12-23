@@ -16,7 +16,6 @@
 #define G_PLAYER_SET     0x46ffe4u   /* dword: the players still in the game (bit 0, 1) */
 #define G_FRAME          0x46ffa0u
 #define G_FRAME_BUFFER   0x55c7f4u
-#define P1_SHOWN_ENERGY  0x47004du   /* byte: the energy shown */
 #define G_DIGITS         0x4b20fcu   /* dwords: the small letters' pictures from '!' on, */
 #define G_DIGIT_WIDTHS   0x4b21e6u   /* words: and their widths; '0' is the 15th */
 #define G_WORK_X         0x46ff3cu   /* word: the energy cell's x */
@@ -32,8 +31,6 @@
 #define BONUSES          0x51f436u   /* records of 0xa: frames left, picture, its half (0 or 4), x, y */
 #define G_BONUS_PICTURES 0x4b2074u
 
-static uint16_t pw(unsigned p, uint32_t f) { return rd16(player_field(p, f)); }
-static uint8_t pb(unsigned p, uint32_t f) { return rd8(player_field(p, f)); }
 
 /* ---- the status display (0x414fe7) -------------------------------------------------- */
 
@@ -52,17 +49,17 @@ static void number(uint32_t n, uint16_t right)
 
 static void scores(void)
 {
-    uint32_t n = rd32(P1_SCORE);
+    uint32_t n = PL_GET(0, score);
     uint16_t right = 3;
     do right = (uint16_t)(right + digit_width(n % 10)); while (n /= 10);
-    number(rd32(P1_SCORE), right);
-    if (rd32(G_PLAYERS_SET) == 2) number(rd32(player_field(1, P1_SCORE)), 0x13a);
+    number(PL_GET(0, score), right);
+    if (rd32(G_PLAYERS_SET) == 2) number(PL_GET(1, score), 0x13a);
 }
 
 /* A small ship per life, five at most; a new one blinks. */
 static void lives(unsigned p)
 {
-    const unsigned n = pb(p, P1_LIVES) < 5 ? pb(p, P1_LIVES) : 5;
+    const unsigned n = PL_GET(p, lives) < 5 ? PL_GET(p, lives) : 5;
     for (unsigned i = 0; i < n; i++) {
         const uint32_t e = P1_LIFE_BLINKS + 0x20 * p + 6 * i;
         uint32_t picture = rd32(G_ARENA_BASE) + (p ? 0x5220a : 0x52140);
@@ -102,7 +99,7 @@ static void energy(unsigned p, uint32_t pictures, uint16_t x, uint16_t step, uin
     wr16(G_WORK_X, x);
     do {
         uint32_t kind = i >> 3 < 2 ? i >> 3 : 2;
-        if ((uint8_t)i >= pb(p, P1_SHOWN_ENERGY)) {
+        if ((uint8_t)i >= PL_GET(p, shown_energy)) {
             kind = 3;
             if ((uint8_t)i >= 0x18) {
                 kind = (uint16_t)(kind + rd16(e));
@@ -114,7 +111,7 @@ static void energy(unsigned p, uint32_t pictures, uint16_t x, uint16_t step, uin
         else sprite_remap(0, data, rd16(G_WORK_X), 3, w, 5);
         wr16(G_WORK_X, (uint16_t)(rd16(G_WORK_X) + step));
         i++;
-    } while ((uint8_t)i != pb(p, P1_ENERGY_MAX));
+    } while ((uint8_t)i != PL_GET(p, energy_max));
 }
 
 /* Hud_Draw (0x414fe7). */
@@ -128,7 +125,7 @@ HAND_FN(414fe7)
     weapon_cells(0);
     weapon_cells(1);
     if (two) {
-        energy(0, 0x4b1ff4, (uint16_t)(0x9b - 3 * pb(0, P1_ENERGY_MAX)), 3, 7);
+        energy(0, 0x4b1ff4, (uint16_t)(0x9b - 3 * PL_GET(0, energy_max)), 3, 7);
         energy(1, 0x4b1ff4, 0xa1, 3, 7);
     } else {
         energy(0, 0x4b1fe0, 0x55, 6, 0xa);
@@ -199,7 +196,7 @@ static bool lined_up(uint16_t x, uint16_t y)
 {
     for (unsigned p = 0; p < 2; p++) {
         if (!(rd32(G_PLAYER_SET) & (1u << p))) continue;
-        const int16_t px = (int16_t)(pw(p, P1_X) + 0x20), py = (int16_t)(pw(p, P1_Y) + 0x24);
+        const int16_t px = (int16_t)(PL_GET(p, x) + 0x20), py = (int16_t)(PL_GET(p, y) + 0x24);
         if ((int16_t)y <= py && px >= (int16_t)(x - 0x16) && px <= (int16_t)(x + 0x16)) return true;
     }
     return false;

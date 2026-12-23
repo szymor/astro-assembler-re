@@ -15,8 +15,6 @@
 #define G_KEYS       0x55cab0u   /* bytes: the keys' 2-bit histories (1 = just pressed) */
 #define G_SCHEME     0x46f444u   /* dword: player 1's control scheme (offset in its reader table) */
 #define G_SCHEME2    0x46f448u   /* dword: player 2's */
-#define P1_READERS   0x4700acu
-#define P2_READERS   0x470204u
 #define P1_NEXT      0x55c980u   /* words: player 1's controls (2-bit histories): a letter on, */
 #define P1_PREV      0x55c984u   /* back (an option list's BL, BH) */
 #define P1_UP        0x55c988u
@@ -61,7 +59,7 @@ static void frame_wait(void)
 static void keys_and_reader(uint32_t at)
 {
     core_call(f_40b7e4, at + 5);
-    const uint32_t esi = add32(rd32(G_SCHEME), P1_READERS);
+    const uint32_t esi = add32(rd32(G_SCHEME), PL_AT(0, readers));
     WR_REG(R_ESI, 4, esi);
     core_callind(rd32(esi), at + 19);
 }
@@ -383,9 +381,9 @@ HAND_FN(444b5f)
         core_call(palette_out, 0x444b69u);
         wr32(0x5181dcu, inc32(rd32(0x5181dcu)));
         test32(rd32(0x5181d8u), 1);
-        if (!flag(R_ZF)) name_letter(&k_name[0], G_SCHEME, P1_READERS);
+        if (!flag(R_ZF)) name_letter(&k_name[0], G_SCHEME, PL_AT(0, readers));
         test32(rd32(0x5181d8u), 2);
-        if (!flag(R_ZF)) name_letter(&k_name[1], G_SCHEME2, P2_READERS);
+        if (!flag(R_ZF)) name_letter(&k_name[1], G_SCHEME2, PL_AT(1, readers));
         frame_out(0x444cfdu, 0x444d25u);
         (void)sub32(rd32(0x5181d8u), 0);
     } while (!flag(R_ZF));
@@ -652,7 +650,7 @@ out:
     x86_ret();
 }
 
-/* 0x444aab / 0x444b05: the player's score (0x470050 / 0x4701a8) takes its
+/* 0x444aab / 0x444b05: the player's score (player 1's `score` / player 2's `score`) takes its
  * place in the hall of fame (0x444a7c) if it qualifies: the name blank, the
  * level the player reached (0x4c1d9c / 0x4c1da0) in its fourth byte, the name
  * entry's fields set (the place for the line at 0x82 + 0x1e per place) and
@@ -660,7 +658,7 @@ out:
 static void hall_of_fame_place(unsigned player)
 {
     const uint32_t f = player * 0x14;
-    WR_REG(R_EAX, 4, rd32(player ? 0x4701a8u : 0x470050u));
+    WR_REG(R_EAX, 4, rd32(player ? PL_AT(1, score) : PL_AT(0, score)));
     core_call(f_444a7c, player ? 0x444b0fu : 0x444ab5u);
     if (flag(R_CF)) {
         wr32(EBP, 0x20202020u);
@@ -798,7 +796,7 @@ HAND_FN(4443ae)
     if (rd32(0x556aecu)) {                                  /* 0x444952: after a game */
         wr32(0x5181d8u, 0);
         if (rd32(0x46f440u) == 1) core_call(hall_of_fame_place1, 0x444988u);
-        else if (rd32(0x470050u) < rd32(0x4701a8u)) {
+        else if (PL_GET(0, score) < PL_GET(1, score)) {
             core_call(hall_of_fame_place2, 0x444983u);
             core_call(hall_of_fame_place1, 0x444988u);
         } else {

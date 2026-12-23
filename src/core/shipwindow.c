@@ -14,17 +14,6 @@
 #include "hud.h"
 #include "render.h"
 
-/* Player 1's fields; player 2's are PLAYER_STRIDE further. */
-#define P1_TURNED       0x470088u   /* byte: frames it has turned in (TURNED_IN: it stands) */
-#define P1_WINDOW       0x470089u   /* byte: 0 closed, 1 open, 2 showing a collected part */
-#define P1_PARTS        0x47008cu   /* dword: the parts collected, three bits a ship */
-#define P1_AT           0x470094u   /* word: where the list stands, 0x50 a ship (0: the main ship), */
-#define P1_TO           0x470096u   /* word: where it scrolls to, */
-#define P1_SCROLL       0x470098u   /* word: by this a frame */
-#define P1_BUSY         0x4700a4u   /* word: the player is being brought back */
-#define P1_ASSEMBLING   0x4700f3u   /* byte: the one being assembled, */
-#define P1_ASSEMBLY     0x4700f6u   /* word: and how far apart it still is */
-#define P1_SHOWN_ENERGY 0x47004du
 #define TURNED_IN       0x3c
 #define LIST_START      0x320
 
@@ -59,14 +48,10 @@ static const struct { uint32_t list, screen, reset_step; uint16_t centre_x; } k_
     {0x17ca0, 0xc40a, 0x140000, 0x11e},
 };
 
-static uint16_t pw(unsigned p, uint32_t f) { return rd16(player_field(p, f)); }
-static void pw_set(unsigned p, uint32_t f, uint16_t v) { wr16(player_field(p, f), v); }
-static uint8_t pb(unsigned p, uint32_t f) { return rd8(player_field(p, f)); }
-static void pb_set(unsigned p, uint32_t f, uint8_t v) { wr8(player_field(p, f), v); }
 
 void ship_window_open(unsigned p)
 {
-    pb_set(p, P1_TURNED, 1);
+    PL_SET(p, turned, 1);
     const uint32_t set = rd32(G_TURNS + 4 * (rd16(G_RANDOM_WORD) & 0xfu));
     copy_forward(P1_ANGLES + 0xc * p, G_TURN_SETS + set, 0xc);
     sound(0x44712a, 0);
@@ -93,8 +78,8 @@ static bool assembly_burst(unsigned p, uint16_t dir, uint32_t frames, uint16_t s
     wr16(s + 4, dir);
     wr16(s + 6, 2);
     wr16(s + 8, 2);
-    wr32(s + 0xa, player_field(p, P1_X));
-    wr32(s + 0xe, player_field(p, P1_Y));
+    wr32(s + 0xa, PL_AT(p, x));
+    wr32(s + 0xe, PL_AT(p, y));
     for (unsigned i = 0; i < sizeof zero32; i++) wr32(s + zero32[i], 0);
     for (unsigned i = 0; i < sizeof zero16; i++) wr16(s + zero16[i], 0);
     wr16(s + 0x12, 0x10);
@@ -125,8 +110,8 @@ static void assembly_flash(unsigned p)
     wr16(s + 4, (uint16_t)-0x24);
     wr16(s + 6, 2);
     wr16(s + 8, 2);
-    wr32(s + 0xa, player_field(p, P1_X));
-    wr32(s + 0xe, player_field(p, P1_Y));
+    wr32(s + 0xa, PL_AT(p, x));
+    wr32(s + 0xe, PL_AT(p, y));
     wr16(s + 0x12, (uint16_t)-0x53);
     wr16(s + 0x14, (uint16_t)-0x41);
     wr16(s + 0x16, 0xc7);
@@ -142,20 +127,20 @@ static void assembly_flash(unsigned p)
  * are there and the energy lasts (8 for ships 1-3, 16, 24). */
 static void choose(unsigned p)
 {
-    if (pw(p, P1_BUSY)) return;
-    pb_set(p, P1_TURNED, 0);
-    pb_set(p, P1_WINDOW, 0);
-    const unsigned ship = pw(p, P1_TO) / 0x50 & 0xff;
+    if (PL_GET(p, disabled)) return;
+    PL_SET(p, turned, 0);
+    PL_SET(p, window, 0);
+    const unsigned ship = PL_GET(p, window_cur) / 0x50 & 0xff;
     if (!ship) {                                      /* the main ship */
-        if (pb(p, P1_SHIP_TYPE)) ship_disassemble(p);
+        if (PL_GET(p, ship_type)) ship_disassemble(p);
         return;
     }
-    if (ship == pb(p, P1_SHIP_TYPE)) return;
-    const uint32_t parts = player_field(p, P1_PARTS), set = 7u << (3 * (ship - 1) & 31);
+    if (ship == PL_GET(p, ship_type)) return;
+    const uint32_t parts = PL_AT(p, parts), set = 7u << (3 * (ship - 1) & 31);
     if ((rd32(parts) & set) != set) return;
-    if ((uint8_t)(((ship - 1) / 3 + 1) << 3) > pb(p, P1_ENERGY)) return;
-    pb_set(p, P1_ASSEMBLING, (uint8_t)ship);
-    pw_set(p, P1_ASSEMBLY, 0x21c);
+    if ((uint8_t)(((ship - 1) / 3 + 1) << 3) > PL_GET(p, energy)) return;
+    PL_SET(p, assembling, (uint8_t)ship);
+    PL_SET(p, assembly, 0x21c);
     wr32(parts, rd32(parts) & ~set);
     const uint32_t arena = rd32(G_ARENA_BASE);
     copy_rows(arena + SHIP_PICTURES + 0x900 * (ship - 1), arena + k_side[p].list + 8 + 0x50 * ship, 0x24);
@@ -163,31 +148,31 @@ static void choose(unsigned p)
     assembly_flash(p);
     cue_add(0x4bb997, 0);
     sound(0x4471aa, 0);
-    if (pb(p, P1_SHIP_TYPE)) ship_disassemble(p);
+    if (PL_GET(p, ship_type)) ship_disassemble(p);
 }
 
 void ship_window_select(unsigned p)
 {
-    if (pb(p, P1_WINDOW) == 1) {
+    if (PL_GET(p, window) == 1) {
         choose(p);
         return;
     }
-    if (pb(p, P1_WINDOW) == 2) {                      /* a part was being shown */
+    if (PL_GET(p, window) == 2) {                      /* a part was being shown */
         wr16(P1_PART_TIME + 2 * p, 0);
         part_into_list(p);
     }
-    pb_set(p, P1_WINDOW, 1);
-    if (!pb(p, P1_TURNED)) ship_window_open(p);
+    PL_SET(p, window, 1);
+    if (!PL_GET(p, turned)) ship_window_open(p);
     /* to the main ship when flying a special one, else the first complete one */
     uint16_t to = 0;
-    if (!pb(p, P1_SHIP_TYPE)) {
-        uint32_t parts = rd32(player_field(p, P1_PARTS));
+    if (!PL_GET(p, ship_type)) {
+        uint32_t parts = PL_GET(p, parts);
         for (uint16_t i = 1; i <= 9 && !to; i++, parts >>= 3)
             if ((parts & 7) == 7) to = i;
     }
-    pw_set(p, P1_AT, LIST_START);
-    pw_set(p, P1_TO, (uint16_t)(to * 0x50));
-    pw_set(p, P1_SCROLL, (uint16_t)-0x10);
+    PL_SET(p, window_sel, LIST_START);
+    PL_SET(p, window_cur, (uint16_t)(to * 0x50));
+    PL_SET(p, window_slot, (uint16_t)-0x10);
 }
 
 /* ---- the window drawn ------------------------------------------------------------------- */
@@ -211,11 +196,11 @@ static void box_faces(unsigned p, bool front, bool back)
 /* Whether the list stands at a ship that can be assembled now. */
 static bool can_assemble(unsigned p)
 {
-    if (pb(p, P1_WINDOW) != 1 || pw(p, P1_AT) != pw(p, P1_TO)) return false;
-    const int8_t ship = (int8_t)(pw(p, P1_AT) / 0x50 - 1);
+    if (PL_GET(p, window) != 1 || PL_GET(p, window_sel) != PL_GET(p, window_cur)) return false;
+    const int8_t ship = (int8_t)(PL_GET(p, window_sel) / 0x50 - 1);
     if (ship < 0) return false;
-    if ((rd32(player_field(p, P1_PARTS)) >> (3 * ship & 31) & 7) != 7) return false;
-    return (uint8_t)((ship / 3 + 1) << 3) <= pb(p, P1_SHOWN_ENERGY);
+    if ((PL_GET(p, parts) >> (3 * ship & 31) & 7) != 7) return false;
+    return (uint8_t)((ship / 3 + 1) << 3) <= PL_GET(p, shown_energy);
 }
 
 /* A part just collected: it blinks in its place, goes into the list, and the
@@ -227,8 +212,8 @@ static bool show_part(unsigned p)
     const uint16_t left = (uint16_t)(rd16(time) - 1);
     wr16(time, left);
     if (!left) {
-        pb_set(p, P1_TURNED, 0);
-        pb_set(p, P1_WINDOW, 0);
+        PL_SET(p, turned, 0);
+        PL_SET(p, window, 0);
         return false;
     }
     if (left == 0x4b) part_into_list(p);
@@ -240,13 +225,13 @@ static bool show_part(unsigned p)
 
 void ship_window_draw(unsigned p)
 {
-    if (!pb(p, P1_WINDOW)) return;
+    if (!PL_GET(p, window)) return;
     const uint32_t angles = P1_ANGLES + 0xc * p;
     uint16_t sides = 0;
-    if (pb(p, P1_TURNED) != TURNED_IN) {              /* turning in: both sets are drawn over the list */
+    if (PL_GET(p, turned) != TURNED_IN) {              /* turning in: both sets are drawn over the list */
         sides = 3;
-        const uint8_t turned = (uint8_t)(pb(p, P1_TURNED) + 1);
-        pb_set(p, P1_TURNED, turned);
+        const uint8_t turned = (uint8_t)(PL_GET(p, turned) + 1);
+        PL_SET(p, turned, turned);
         if (turned >= TURNED_IN) {                    /* it stands, and rocks on */
             wr32(angles, 0);
             wr32(angles + 4, 0);
@@ -258,7 +243,7 @@ void ship_window_draw(unsigned p)
     rotate_vertices(G_BOX, G_VERTICES, angles);
     sides |= (int32_t)rd32(G_VERTICES + 4) < (int32_t)rd32(G_VERTICES + 0x64) ? 1 : 2;   /* the nearer set */
     wr16(G_SIDES, sides);
-    const uint32_t away = (uint8_t)(TURNED_IN - pb(p, P1_TURNED));
+    const uint32_t away = (uint8_t)(TURNED_IN - PL_GET(p, turned));
     add_vectors(G_VERTICES, 0x20, 0, 0x61c0000u - away * 0x148000u, 0);
     normalise_vectors(G_VERTICES, 0x20, G_PROJECTED, G_LENGTHS);
     box_faces(p, !(sides & 1), !(sides & 2));
@@ -266,12 +251,12 @@ void ship_window_draw(unsigned p)
     /* The list, blinking at a ship that can be assembled; a strip of it
      * shows below the gap. */
     if (!can_assemble(p) || (rd32(G_FRAME) & 8)) {
-        const uint32_t from = rd32(G_ARENA_BASE) + k_side[p].list + pw(p, P1_AT);
+        const uint32_t from = rd32(G_ARENA_BASE) + k_side[p].list + PL_GET(p, window_sel);
         const uint32_t to = rd32(G_FRAME_BUFFER) + k_side[p].screen;
         mask_rows(to, from, 0x24, 10, 4, 0x140, 0x370);
         mask_rows(to + 0x24 * 0x140 + 0x500, from + 0x24 * 0x370, 2, 10, 4, 0x140, 0x370);
     }
-    if (pw(p, P1_AT) != pw(p, P1_TO)) pw_set(p, P1_AT, (uint16_t)(pw(p, P1_AT) + pw(p, P1_SCROLL)));
-    else if (pb(p, P1_WINDOW) == 2 && !show_part(p)) return;
+    if (PL_GET(p, window_sel) != PL_GET(p, window_cur)) PL_SET(p, window_sel, (uint16_t)(PL_GET(p, window_sel) + PL_GET(p, window_slot)));
+    else if (PL_GET(p, window) == 2 && !show_part(p)) return;
     box_faces(p, sides & 1, sides & 2);
 }

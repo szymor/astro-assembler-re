@@ -1,6 +1,6 @@
 /*
  * Reading the controls from the keyboard (Input_KeyboardP1/P2_Layout1-4, the
- * keyboard sets of the control reader table at 0x4700ac): each of the six
+ * keyboard sets of the control reader table at player 1's `readers`): each of the six
  * keys of one of the four layouts (G_KEY_LAYOUTS, six key codes each) has its
  * 2-bit history looked up in G_KEY_HISTORY and stored in the player's control
  * words (P1_CONTROLS / P2_CONTROLS). Eight entry points share the body: they

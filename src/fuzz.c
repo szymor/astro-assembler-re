@@ -876,10 +876,10 @@ static void in_cue(void)
 static void in_pick_nearer(void)
 {
     wr32(G_PLAYER_MASK, below(4));
-    wr16(P1_X, edge16());
-    wr16(P1_Y, edge16());
-    wr16(P1_X + PLAYER_STRIDE, edge16());
-    wr16(P1_Y + PLAYER_STRIDE, edge16());
+    PL_SET(0, x, edge16());
+    PL_SET(0, y, edge16());
+    wr16(PL_AT(0, x) + PLAYER_STRIDE, edge16());
+    wr16(PL_AT(0, y) + PLAYER_STRIDE, edge16());
     WR_REG(R_EAX, 4, edge32());
     WR_REG(R_EBX, 4, edge32());
 }
@@ -952,8 +952,8 @@ static void in_texture(void)
 static void enemy_world(void)
 {
     wr32(G_PLAYER_MASK, 1 + below(3));
-    wr16(P1_X, (uint16_t)below(0x120));
-    wr16(P1_Y, (uint16_t)below(0x150));
+    PL_SET(0, x, (uint16_t)below(0x120));
+    PL_SET(0, y, (uint16_t)below(0x150));
     wr16(0x4702bcu, (uint16_t)below(0x120));         /* player 2's x and y */
     wr16(0x4702beu, (uint16_t)below(0x150));
     wr16(G_SCROLL_X, (uint16_t)below(0x50));
@@ -993,7 +993,7 @@ static void in_enemy1(void)
     wr16(G_TARGET_Y, (uint16_t)below(400));
     if (chance(20)) {                                /* player 1, the target, level with it (the */
         wr32(G_PLAYER_MASK, 1);                      /* side test's 0; the move picks the target) */
-        const uint16_t x = (uint16_t)(rd16(P1_X) + rd16(G_SCROLL_X) + 0x20 - rd16(e + 0x1e));
+        const uint16_t x = (uint16_t)(PL_GET(0, x) + rd16(G_SCROLL_X) + 0x20 - rd16(e + 0x1e));
         wr16(e + 6, (uint16_t)((x << 5) - rd16(e + 0xa)));
     }
     if (chance(10)) wr16(e + 6, (uint16_t)(-(int16_t)(rd16(e + 0x1e) << 6) - rd16(e + 0xa)));   /* at the left edge */
@@ -1123,12 +1123,12 @@ static void in_player_move(void)
     for (uint32_t i = 0; i < 256; i++) wr8(G_KEY_HISTORY + i, (uint8_t)below(4));
     for (unsigned p = 0; p < 2; p++) {
         wr32(0x46f444 + 4 * p, 8 + 4 * below(4));
-        wr16(player_field(p, P1_X), (uint16_t)(chance(50) ? xs[below(8)] : (int16_t)below(0x260) - 0x10));
-        wr16(player_field(p, P1_Y), (uint16_t)(chance(50) ? ys[below(8)] : (int16_t)below(0x170) - 0xc));
-        wr16(player_field(p, P1_INVULNERABLE), chance(70) ? 0 : (uint16_t)(1 + below(5)));
+        PL_SET(p, x, (uint16_t)(chance(50) ? xs[below(8)] : (int16_t)below(0x260) - 0x10));
+        PL_SET(p, y, (uint16_t)(chance(50) ? ys[below(8)] : (int16_t)below(0x170) - 0xc));
+        PL_SET(p, disabled, chance(70) ? 0 : (uint16_t)(1 + below(5)));
         wr16(player_field(p, 0x4700e8), chance(60) ? 0 : (uint16_t)below(3));
-        wr16(player_field(p, 0x4700ea), (uint16_t)(rd16(player_field(p, P1_X)) + below(9) - 4));
-        wr16(player_field(p, 0x4700ec), (uint16_t)(rd16(player_field(p, P1_Y)) + below(9) - 4));
+        wr16(player_field(p, 0x4700ea), (uint16_t)(PL_GET(p, x) + below(9) - 4));
+        wr16(player_field(p, 0x4700ec), (uint16_t)(PL_GET(p, y) + below(9) - 4));
         wr16(player_field(p, 0x4700ee), (uint16_t)(1 + below(4)));
         wr16(player_field(p, 0x4700f0), (uint16_t)(1 + below(4)));
         wr16(player_field(p, 0x4700c4), chance(80) ? 0 : chance(50) ? 0xffff : edge16());
@@ -1148,8 +1148,8 @@ static void in_player_move(void)
         /* the ship window: parts (often complete), energy at the limits */
         wr8(player_field(p, 0x470088), (uint8_t)(chance(50) ? 0 : 1 + below(0x3c)));
         wr32(player_field(p, 0x47008c), chance(60) ? rnd() | rnd() | rnd() : rnd());
-        wr8(player_field(p, P1_SHIP_TYPE), (uint8_t)(chance(50) ? 0 : 1 + below(9)));
-        wr8(player_field(p, P1_ENERGY), (uint8_t)(chance(60) ? 8 * (1 + below(3)) - below(2) : below(0x21)));
+        PL_SET(p, ship_type, (uint8_t)(chance(50) ? 0 : 1 + below(9)));
+        PL_SET(p, energy, (uint8_t)(chance(60) ? 8 * (1 + below(3)) - below(2) : below(0x21)));
         wr16(0x4b063c + 2 * p, (uint16_t)below(0x91));
     }
     wr16(0x4b3ba0, (uint16_t)(chance(50) ? 4 : 0));
@@ -1174,16 +1174,16 @@ static void in_ship_state(void)
     }
     for (unsigned p = 0; p < 2; p++) {
         static const uint8_t types[] = {0, 1, 4, 9, 9, 5};
-        wr8(player_field(p, P1_SHIP_TYPE), types[below(6)]);
-        wr16(player_field(p, P1_SPEED), (uint16_t)(2 + below(3)));
+        PL_SET(p, ship_type, types[below(6)]);
+        wr16(PL_AT(p, speed), (uint16_t)(2 + below(3)));
         wr16(player_field(p, 0x470168), (uint16_t)(2 + below(3)));
-        wr8(player_field(p, P1_ENERGY), (uint8_t)below(4));
-        wr8(player_field(p, 0x47004d), (uint8_t)(rd8(player_field(p, P1_ENERGY)) + below(3) - 1));
+        PL_SET(p, energy, (uint8_t)below(4));
+        wr8(player_field(p, 0x47004d), (uint8_t)(PL_GET(p, energy) + below(3) - 1));
         wr16(player_field(p, 0x47017a), (uint16_t)below(3));
         wr16(player_field(p, 0x470178), (uint16_t)(1 + below(9)));
         wr32(0x4b0e04 + 0xc * p, chance(50) ? 0x15 + below(0xab) : below(0x100));
-        wr16(player_field(p, P1_X), (uint16_t)(below(0x260) - 0x10));
-        wr16(player_field(p, P1_Y), (uint16_t)(below(0x170) - 0xc));
+        PL_SET(p, x, (uint16_t)(below(0x260) - 0x10));
+        PL_SET(p, y, (uint16_t)(below(0x170) - 0xc));
     }
 }
 /* The arena's sine and cosine pairs (2.14) by angle (0..0xb40 in bytes),
@@ -1243,11 +1243,11 @@ static void in_draw_ships(void)
     wr16(0x4b0caa, (uint16_t)(1 + below(4)));
     for (unsigned p = 0; p < 2; p++) {
         static const uint32_t hooks[] = {0, 0, 0x41804e, 0x418278, 0x4183ca};
-        wr16(player_field(p, P1_INVULNERABLE), chance(70) ? 0 : (uint16_t)(1 + below(5)));
-        wr8(player_field(p, P1_SHIP_TYPE), (uint8_t)below(10));
+        PL_SET(p, disabled, chance(70) ? 0 : (uint16_t)(1 + below(5)));
+        PL_SET(p, ship_type, (uint8_t)below(10));
         wr8(player_field(p, 0x47004d), (uint8_t)(chance(50) ? 1 : below(4)));
-        wr16(player_field(p, P1_X), (uint16_t)(below(0x260) - 0x10));
-        wr16(player_field(p, P1_Y), (uint16_t)(below(0x170) - 0xc));
+        PL_SET(p, x, (uint16_t)(below(0x260) - 0x10));
+        PL_SET(p, y, (uint16_t)(below(0x170) - 0xc));
         wr32(player_field(p, 0x4700cc), chance(70) ? 0 : below(3));
         wr32(player_field(p, 0x4700d0), 4 * below(0x23));
         wr32(player_field(p, 0x4700d4), 4);
@@ -1427,12 +1427,12 @@ static void in_weapons(void)
     for (unsigned p = 0; p < 2; p++) {
         static const uint32_t gauges[] = {0, 0, 1, 0x14, 0x15, 0x16, 0xbf, 0xc0, 0xc1, 0x40};
         wr16(player_field(p, 0x470058), (uint16_t)below(3));
-        wr8(player_field(p, P1_SHIP_TYPE), (uint8_t)(chance(50) ? 8 : chance(50) ? 6 : below(10)));
+        PL_SET(p, ship_type, (uint8_t)(chance(50) ? 8 : chance(50) ? 6 : below(10)));
         wr16(0x55c990 + 0x18 * p, (uint16_t)below(4));
         wr32(0x4b0e04 + 0xc * p, gauges[below(10)]);
         wr32(player_field(p, 0x4700cc), chance(70) ? 0 : 1);
-        wr16(player_field(p, P1_X), (uint16_t)below(0x240));
-        wr16(player_field(p, P1_Y), (uint16_t)below(0x150));
+        PL_SET(p, x, (uint16_t)below(0x240));
+        PL_SET(p, y, (uint16_t)below(0x150));
     }
 }
 /* The fire handlers (fire.c): each list the shots go into near or at its
@@ -1476,8 +1476,8 @@ static void in_fire(void)
     wr16(0x4b0cae, (uint16_t)below(0x1400));
     for (unsigned p = 0; p < 2; p++) {
         static const uint32_t releases[] = {0x4b08e8, 0x4b0a14, 0x4b0aa4, 0x4b0c64, 0x4b0c98};
-        wr16(player_field(p, P1_X), (uint16_t)below(0x240));
-        wr16(player_field(p, P1_Y), (uint16_t)below(0x150));
+        PL_SET(p, x, (uint16_t)below(0x240));
+        PL_SET(p, y, (uint16_t)below(0x150));
         wr16(0x55c990 + 0x18 * p, (uint16_t)below(4));
         wr16(player_field(p, 0x470058), (uint16_t)(chance(40) ? 0 : chance(40) ? rd16(releases[below(5)]) + below(2) : below(0x40)));
         wr8(player_field(p, 0x47005a), (uint8_t)(1 + below(3)));
@@ -1491,7 +1491,7 @@ static void in_fire(void)
         wr16(player_field(p, 0x47007e), (uint16_t)(chance(30) ? 0 : below(0x20)));
         wr8(player_field(p, 0x470082), (uint8_t)below(2));
         wr32(player_field(p, 0x4700cc), chance(70) ? 0 : 1);
-        wr8(player_field(p, P1_ENERGY), (uint8_t)below(0x20));
+        PL_SET(p, energy, (uint8_t)below(0x20));
     }
 }
 /* The beams drawn (weapons.c): each player's gauge in every stretch and at
@@ -1525,9 +1525,9 @@ static void in_beams(void)
         wr32(g, chance(40) ? gauges[below(20)] : chance(50) ? (chance(50) ? 0x16 + below(6) : 0xc1 + below(12)) : below(0xd0));
         wr32(g + 4, 0x400 + 0x200 * below(0x14));
         wr32(g + 8, below(3));
-        wr8(player_field(p, P1_ENERGY), (uint8_t)below(3));
-        wr16(player_field(p, P1_X), (uint16_t)below(0x240));
-        wr16(player_field(p, P1_Y), (uint16_t)below(0x150));
+        PL_SET(p, energy, (uint8_t)below(3));
+        PL_SET(p, x, (uint16_t)below(0x240));
+        PL_SET(p, y, (uint16_t)below(0x150));
     }
     wr32(0x4b0e1c, below(3));
     wr32(0x4b0e20, chance(50) ? rd32(0x4b0e1c) : below(3));
@@ -1572,10 +1572,10 @@ static void in_contacts(void)
     wr16(0x470894, (uint16_t)(huge ? 0x4000 : 0x10 + below(0x30)));
     wr16(0x470896, (uint16_t)(huge ? 0x4000 : 0x10 + below(0x30)));
     for (unsigned p = 0; p < 2; p++) {
-        wr16(player_field(p, P1_X), (uint16_t)below(0x200));
-        wr16(player_field(p, P1_Y), (uint16_t)below(0x150));
-        wr8(player_field(p, P1_SHIP_TYPE), (uint8_t)(mode == 1 || chance(70) ? 1 + below(9) : 0));   /* a main */
-        wr8(player_field(p, P1_ENERGY), (uint8_t)(chance(20) ? below(0x10) : 0x40 + below(0x40)));
+        PL_SET(p, x, (uint16_t)below(0x200));
+        PL_SET(p, y, (uint16_t)below(0x150));
+        PL_SET(p, ship_type, (uint8_t)(mode == 1 || chance(70) ? 1 + below(9) : 0));   /* a main */
+        PL_SET(p, energy, (uint8_t)(chance(20) ? below(0x10) : 0x40 + below(0x40)));
         wr16(player_field(p, 0x4700a8), chance(80) ? 0 : (uint16_t)below(3));
         wr16(player_field(p, 0x4700f6), chance(90) ? 0 : 0x12);
         wr16(player_field(p, 0x47019e), (uint16_t)(2 + below(3)));
@@ -1599,13 +1599,13 @@ static void in_contacts(void)
         wr16(r + 6, chance(20) ? 0x8000 : (uint16_t)below(0x20));
     }
     for (unsigned p = 0; p < 2 && mode == 2; p++) {          /* what their limits depend on */
-        wr8(player_field(p, P1_ENERGY_MAX), (uint8_t)(0x19 + below(8)));
-        wr8(player_field(p, P1_ENERGY), (uint8_t)(chance(50) ? below(4) : 0x16 + below(0xb)));
-        wr8(player_field(p, P1_WEAPON_STEP), (uint8_t)below(3));
-        wr8(player_field(p, P1_WEAPON2_DELAY), (uint8_t)(0x19 * (1 + below(3))));
-        wr8(player_field(p, P1_LIVES), (uint8_t)below(8));
-        wr32(player_field(p, P1_WEAPON2), below(5));
-        wr32(player_field(p, P1_SCORE), chance(50) ? below(0x9c40) : below(0x1000000));
+        PL_SET(p, energy_max, (uint8_t)(0x19 + below(8)));
+        PL_SET(p, energy, (uint8_t)(chance(50) ? below(4) : 0x16 + below(0xb)));
+        PL_SET(p, weapon_step, (uint8_t)below(3));
+        PL_SET(p, weapon2_delay, (uint8_t)(0x19 * (1 + below(3))));
+        PL_SET(p, lives, (uint8_t)below(8));
+        wr32(PL_AT(p, weapon2), below(5));
+        PL_SET(p, score, chance(50) ? below(0x9c40) : below(0x1000000));
         wr16(player_field(p, 0x4700c4), (uint16_t)(chance(50) ? 0 : 0xffff));
     }
     if (mode == 2) {
@@ -1710,7 +1710,7 @@ static void in_contacts(void)
     if (rd16(0x51f498 + 0xc) && chance(30)) wr16(0x51f498 + 0xc, (uint16_t)(rd16(types + 0x301) - below(2)));
     {                                                        /* near the ship, masks with bits */
         const uint32_t o = 0x51f498 + 0xc, t = types + 0x300;
-        const uint16_t px = rd16(P1_X), py = rd16(P1_Y);
+        const uint16_t px = PL_GET(0, x), py = PL_GET(0, y);
         wr16(o + 2, (uint16_t)((uint16_t)(py - rd16(t + 0x18) + (chance(50) ? 0x3c + below(0xc) : below(0x48))) << 4));
         wr16(o + 4, (uint16_t)((uint16_t)(px + rd16(G_SCROLL_X) - rd16(t + 0x16) + below(0x40)) << 4));
         const bool sparse = chance(50);          /* (sparse: rows of a bit against a dense ship, so the */
@@ -1724,7 +1724,7 @@ static void in_contacts(void)
     }
     /* sometimes a box edge exactly on a record's (both players at one place: one box) */
     if (chance(40)) {
-        const uint16_t px = rd16(P1_X), py = rd16(P1_Y);
+        const uint16_t px = PL_GET(0, x), py = PL_GET(0, y);
         int16_t l = (int16_t)(px - 0x100), r = (int16_t)(px + 0x100), t = (int16_t)(py - 0x100), b = (int16_t)(py + 0x100);
         int16_t edge[4] = {0};                               /* left, right, top, bottom of the record */
         bool have = true;
@@ -1769,7 +1769,7 @@ static void in_contacts(void)
             }
             wr16(0x470890, (uint16_t)(l - px)); wr16(0x470894, (uint16_t)(r - l));
             wr16(0x470892, (uint16_t)(t - py)); wr16(0x470896, (uint16_t)(b - t));
-            wr16(player_field(1, P1_X), px); wr16(player_field(1, P1_Y), py);
+            wr16(player_field(1, PL_AT(0, x)), px); wr16(player_field(1, PL_AT(0, y)), py);
         }
     }
     (void)arena;
@@ -1822,8 +1822,8 @@ static void shots_world(void)
     for (unsigned p = 0; p < 2; p++) {
         wr32(0x4b0e04 + 0xc * p, chance(25) ? (chance(50) ? 0x1a + below(3) : 0xbf + below(3)) : 0);
         wr32(player_field(p, 0x47005c), below(5));              /* the missiles' strength */
-        wr16(player_field(p, P1_X), (uint16_t)below(0x60));
-        wr16(player_field(p, P1_Y), (uint16_t)below(0x60));
+        PL_SET(p, x, (uint16_t)below(0x60));
+        PL_SET(p, y, (uint16_t)below(0x60));
     }
     for (uint32_t a = 0x5199e0; a <= 0x5199e8; a += 4) wr32(a, chance(70) ? 0 : 1 + below(4));   /* sounds held off */
 }
@@ -2121,7 +2121,7 @@ static void in_movers(void)
     in_contacts();
     const uint32_t arena = rd32(G_ARENA_BASE);
     wr32(G_PLAYER_MASK, 1 + below(3));
-    for (unsigned p = 0; p < 2; p++) wr16(player_field(p, P1_INVULNERABLE), chance(80) ? 0 : 1);
+    for (unsigned p = 0; p < 2; p++) PL_SET(p, disabled, chance(80) ? 0 : 1);
     const uint32_t frames = SCRATCH + 0x1700, outlines = SCRATCH + 0x1800, points = SCRATCH + 0x1900;
     const uint32_t sprites = enemy_sprites(frames, 4);
     for (uint32_t i = 0; i < 4; i++) wr32(outlines + 4 * i, 0);
@@ -2328,8 +2328,8 @@ static void in_player_distance(void)
     static const uint16_t ys[] = {0xffeb, 0xffec, 0x15e, 0x15f}, xs[] = {0x320, 0x321, 0xffff};
     wr32(G_PLAYER_MASK, below(4));
     for (unsigned p = 0; p < 2; p++) {
-        wr16(P1_X + PLAYER_STRIDE * p, (uint16_t)below(0x260));
-        wr16(P1_Y + PLAYER_STRIDE * p, (uint16_t)below(0x140));
+        wr16(PL_AT(0, x) + PLAYER_STRIDE * p, (uint16_t)below(0x260));
+        wr16(PL_AT(0, y) + PLAYER_STRIDE * p, (uint16_t)below(0x140));
     }
     wr16(G_SCROLL_X, (uint16_t)below(0x20));
     WR_REG(R_EAX, 4, (rnd() & 0xffff0000u) | (chance(20) ? ys[below(4)] : (uint16_t)(below(0x172) - 0x14)));
@@ -3059,8 +3059,8 @@ static void in_big_enemies(void)
     boss_world();
     static const uint16_t edge_x[2] = {0x57, 0x1e8}, edge_y[2] = {0x54, 0x108};   /* where a path is too near */
     for (uint32_t p = 0; p < 2; p++) {
-        if (chance(40)) wr16(p ? 0x4702bc : P1_X, (uint16_t)(edge_x[below(2)] + below(2)));
-        if (chance(40)) wr16(p ? 0x4702be : P1_Y, (uint16_t)(edge_y[below(2)] + below(2)));
+        if (chance(40)) wr16(p ? 0x4702bc : PL_AT(0, x), (uint16_t)(edge_x[below(2)] + below(2)));
+        if (chance(40)) wr16(p ? 0x4702be : PL_AT(0, y), (uint16_t)(edge_y[below(2)] + below(2)));
     }
     const uint32_t arena = rd32(G_ARENA_BASE), paths = SCRATCH + 0x1800, lists = SCRATCH + 0x1000;
     for (uint32_t i = 0; i < 0x4000; i++) wr8(SCRATCH2 + i, chance(25) ? 0 : (uint8_t)rnd());
@@ -3469,11 +3469,11 @@ static void in_capsules(void)
     wr16(0x46ffa6, (uint16_t)rnd());
     rand_bytes(0x4711a4, 0x10);
     for (unsigned p = 0; p < 2; p++) {
-        wr16(player_field(p, P1_SPEED), (uint16_t)(2 + below(3)));
-        wr8(player_field(p, P1_WEAPON), (uint8_t)(1 + below(3)));
-        wr32(player_field(p, P1_WEAPON2), below(5));
-        wr8(player_field(p, P1_WEAPON2_DELAY), (uint8_t)(chance(40) ? 0x31 + below(2) : chance(50) ? 0x4a + below(2) : 0x19));
-        for (uint32_t k = P1_PROTECT_SPEED; k <= P1_PROTECT_WEAPON2; k += 2) wr16(player_field(p, k), (uint16_t)chance(40));
+        wr16(PL_AT(p, speed), (uint16_t)(2 + below(3)));
+        PL_SET(p, weapon, (uint8_t)(1 + below(3)));
+        wr32(PL_AT(p, weapon2), below(5));
+        PL_SET(p, weapon2_delay, (uint8_t)(chance(40) ? 0x31 + below(2) : chance(50) ? 0x4a + below(2) : 0x19));
+        for (uint32_t k = PL_AT(0, protect_speed); k <= PL_AT(0, protect_weapon2); k += 2) wr16(player_field(p, k), (uint16_t)chance(40));
         wr32(player_field(p, 0x47008c), rnd());
     }
     wr8(0x4b0620, (uint8_t)(chance(40) ? 0 : 1 + below(27)));
@@ -3618,9 +3618,9 @@ static void in_hud(void)
     for (unsigned p = 0; p < 2; p++) {
         uint32_t limit = 10;
         for (uint32_t i = below(8); i; i--) limit *= 10;
-        wr32(player_field(p, P1_SCORE), chance(10) ? 0 : below(limit));
-        wr8(player_field(p, P1_LIVES), (uint8_t)(chance(50) ? below(8) : 4 + below(3)));
-        wr8(player_field(p, P1_ENERGY_MAX), (uint8_t)(0x18 + below(9)));
+        PL_SET(p, score, chance(10) ? 0 : below(limit));
+        PL_SET(p, lives, (uint8_t)(chance(50) ? below(8) : 4 + below(3)));
+        PL_SET(p, energy_max, (uint8_t)(0x18 + below(9)));
         wr8(player_field(p, 0x47004d), (uint8_t)(chance(40) ? below(0x19) : below(0x21)));
         for (uint32_t i = 0; i < 8; i++) wr16(0x519d0a + 0x20 * p + 4 * i, (uint16_t)below(2));
         for (uint32_t i = 0; i < 5; i++) {
@@ -3671,8 +3671,8 @@ static void in_markers(void)
     for (uint32_t i = 1; i <= 16; i++) {
         const uint32_t e = 0x51f3b8 + 8 * i, p = below(2);
         wr16(e, (uint16_t)(chance(60) ? 1 : chance(50) ? 0 : 0x10));
-        wr16(e + 2, (uint16_t)(rd16(player_field(p, P1_X)) + rd16(G_SCROLL_X) + 4 + below(0x40) - 0x20));
-        const uint32_t y = chance(60) ? rd16(player_field(p, P1_Y)) + 0x3du - below(chance(50) ? 4 : 0x80) : below(0x1a0);
+        wr16(e + 2, (uint16_t)(PL_GET(p, x) + rd16(G_SCROLL_X) + 4 + below(0x40) - 0x20));
+        const uint32_t y = chance(60) ? PL_GET(p, y) + 0x3du - below(chance(50) ? 4 : 0x80) : below(0x1a0);
         wr16(e + 4, (uint16_t)(chance(10) ? 0x8000 + below(0x8000) : (y & 0x7ff) > 0x440 ? 0 : (y & 0x7ff) * 0x1e + below(0x1e)));
         closed += rd16(e) == 1;
     }

@@ -434,7 +434,7 @@ static void satellites_step(void)
 }
 
 /* The placing handlers (G_SAT_PLACE, by player): 0x41aec5 for player 1's
- * ship (its position at 0x470164), 0x41aee4 for player 2's (0x4702bc); the
+ * ship (its position at player 1's `x`), 0x41aee4 for player 2's (player 2's `x`); the
  * satellite at EDI goes to the ship's position + (4, 0xc). */
 static void satellite_place(uint32_t ship)
 {
@@ -444,14 +444,11 @@ static void satellite_place(uint32_t ship)
     wr16(EDI + 0x12, (uint16_t)EBX);
     x86_ret();
 }
-HAND_FN(41aec5) { satellite_place(0x470164u); }
-HAND_FN(41aee4) { satellite_place(0x4702bcu); }
+HAND_FN(41aec5) { satellite_place(PL_AT(0, x)); }
+HAND_FN(41aee4) { satellite_place(PL_AT(1, x)); }
 
 /* ---- each player's weapon (0x418443, 0x4184b1) ------------------------------------ */
 
-#define P1_FIRE_TIMER   0x470058u   /* word: the fire cooldown (P1_FIRE_COOLDOWN) */
-#define P1_SHIP         0x4700f2u   /* byte: the ship type */
-#define P1_SPHERE_WAIT  0x4700ccu   /* dword: the sphere's wait */
 #define G_FIRE_HANDLERS 0x4b0894u   /* dwords: player 1's fire handlers by ship type, then player 2's */
 #define G_GAUGES        0x4b0e04u   /* per player, 0xc apart: ship 8's beam gauge, its size and its */
 #define G_BEAMS_FIRED   0x4b0e1cu   /* dword: beams fired at full charge */
@@ -473,9 +470,9 @@ static void beam_gauge(unsigned p)
         }
         return;
     }
-    if (rd8(player_field(p, P1_SHIP)) != 8) return;
+    if (PL_GET(p, ship_type) != 8) return;
     if (!rd32(g)) {
-        if (rd32(player_field(p, P1_SPHERE_WAIT))) { /* 0x4194c0 */
+        if (PL_GET(p, sphere_wait)) { /* 0x4194c0 */
             cue(0x4bbcb2u);
             sound(0x447379, 0x3b6);
             DIFF_POISON(R_ECX, 4);                 /* the volume, left in ECX */
@@ -491,9 +488,9 @@ static void beam_gauge(unsigned p)
 /* The fire cooldown runs down, the ship type's fire handler, the beam gauge. */
 static void weapon(unsigned p)
 {
-    const uint16_t timer = rd16(player_field(p, P1_FIRE_TIMER));
-    if (timer) wr16(player_field(p, P1_FIRE_TIMER), (uint16_t)(timer - 1));
-    const uint32_t handler = rd32(rd8(player_field(p, P1_SHIP)) * 4u + G_FIRE_HANDLERS + 0x28 * p);
+    const uint16_t timer = PL_GET(p, fire_cooldown);
+    if (timer) PL_SET(p, fire_cooldown, (uint16_t)(timer - 1));
+    const uint32_t handler = rd32(PL_GET(p, ship_type) * 4u + G_FIRE_HANDLERS + 0x28 * p);
     WR_REG(R_EDX, 4, handler);
     WR_REG(R_ESI, 4, G_HANDLER);
     wr32(G_HANDLER, handler);
@@ -607,8 +604,8 @@ static void beam_call(unsigned p, uint32_t entry, uint32_t ret)
     wr32(G_HANDLER, frame);
     WR_REG(R_ESI, 4, G_HANDLER);
     WR_REG(R_EAX, 4, frame);
-    WR_REG(R_EDX, 4, (uint32_t)((int32_t)(int16_t)rd16(player_field(p, P1_X)) >> 1));
-    WR_REG(R_EBX, 4, (uint32_t)((int32_t)(int16_t)rd16(player_field(p, P1_Y)) >> 1));
+    WR_REG(R_EDX, 4, (uint32_t)((int32_t)(int16_t)PL_GET(p, x) >> 1));
+    WR_REG(R_EBX, 4, (uint32_t)((int32_t)(int16_t)PL_GET(p, y) >> 1));
     core_callind(frame, ret);
 }
 
@@ -619,7 +616,7 @@ static void beam_drain(unsigned p)
     wr32(d, rd32(d) - 1);
     if ((int32_t)rd32(d) > 0) return;
     wr32(d, 0x8c);
-    const uint32_t energy = player_field(p, P1_ENERGY);
+    const uint32_t energy = PL_AT(p, energy);
     if (rd8(energy)) wr8(energy, (uint8_t)(rd8(energy) - 1));
 }
 
@@ -642,8 +639,8 @@ static void beam_draw(unsigned p)
         const int32_t size = (int32_t)rd32(g + 4);
         const uint32_t r = (uint32_t)((int32_t)((uint32_t)size * 0xd5 + 0x8000) >> 16);
         wr32(G_DISC_SCALE, (uint32_t)((int32_t)((uint32_t)size + 0x80) >> 8));
-        wr32(G_DISC_X, (uint32_t)(((int32_t)(int16_t)rd16(player_field(p, P1_X)) >> 1) + 0x10));
-        render_disc(r, (uint32_t)(((int32_t)(int16_t)rd16(player_field(p, P1_Y)) >> 1) + 2));
+        wr32(G_DISC_X, (uint32_t)(((int32_t)(int16_t)PL_GET(p, x) >> 1) + 0x10));
+        render_disc(r, (uint32_t)(((int32_t)(int16_t)PL_GET(p, y) >> 1) + 2));
         return;
     }
     if (gauge == 0x15) return;

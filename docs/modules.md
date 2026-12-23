@@ -255,5 +255,8 @@ layout in `src/core/movers.c`.
 5. Run `FixInlineTables.java re/inline_tables.txt` (tables embedded in the
    core's code that seeding disassembled by mistake)
 6. Run `ApplySymbols.java re/symbols.tsv`
+7. Run `ApplyLayouts.java src/core/state.h` (the game state's structures, from
+   the C layouts the port uses, placed at their addresses); headless:
+   `analyzeHeadless re/ghidra astro -process ASTRO.exe -noanalysis -scriptPath re/ghidra_scripts -postScript ApplyLayouts.java $PWD/src/core/state.h`
 
 Copy the scripts from `re/ghidra_scripts/` into your Ghidra script directory.

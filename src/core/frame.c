@@ -122,7 +122,7 @@ static bool key_held(uint32_t binding)
  * REP MOVSD). */
 static void score_lives(unsigned player)
 {
-    const uint32_t score_at = player_field(player, P1_SCORE), record = player_field(player, 0x470100u);
+    const uint32_t score_at = PL_AT(player, score), record = PL_AT(player, trail);
     const uint32_t now = rd32(score_at), before = rd32(score_at + 4);
     WR_REG(R_EBX, 4, now);
     WR_REG(R_EDI, 4, before);
@@ -199,9 +199,9 @@ typedef struct {
 } player_copy;
 
 static const player_copy k_players[2] = {
-    {0x4700a6, 0x4700a4, 0x47004f, 0x47004e, 0x470088, 0x470089, 0x47008c, 0x470090, 0x4c1d9c, 2,
+    {PL_AT(0, out), PL_AT(0, disabled), PL_AT(0, lives), PL_AT(0, energy), PL_AT(0, turned), PL_AT(0, window), PL_AT(0, parts), PL_AT(0, parts_done), 0x4c1d9c, 2,
      0x4b3208, 0x4b2968, 0x4b29c4, 0x4b2d68, 0x4b2dc4, 0x40b2ce, f_409e91},
-    {0x4701fe, 0x4701fc, 0x4701a7, 0x4701a6, 0x4701e0, 0x4701e1, 0x4701e4, 0x4701e8, 0x4c1da0, 1,
+    {PL_AT(1, out), PL_AT(1, disabled), PL_AT(1, lives), PL_AT(1, energy), PL_AT(1, turned), PL_AT(1, window), PL_AT(1, parts), PL_AT(1, parts_done), 0x4c1da0, 1,
      0x4b3223, 0x4b2996, 0x4b29c4, 0x4b2d95, 0x4b2dc4, 0x40b5a0, f_409f04},
 };
 
@@ -324,10 +324,10 @@ HAND_FN(40ae24)
     core_call(f_40b81c, 0x40ae29u);
     for (;;) {
         wr32(G_FRAME_COUNT, inc32(rd32(G_FRAME_COUNT)));
-        uint32_t eax = rd32(0x470050u);
-        wr32(0x470054u, eax);
-        eax = rd32(0x4701a8u);
-        wr32(0x4701acu, eax);
+        uint32_t eax = PL_GET(0, score);
+        PL_SET(0, score_before, eax);
+        eax = PL_GET(1, score);
+        PL_SET(1, score_before, eax);
         WR_REG(R_EAX, 4, eax);
         for (size_t i = 0; i < sizeof k_steps / sizeof k_steps[0]; i++) core_call(k_steps[i].fn, k_steps[i].ret);
         for (;;) {                                                  /* 0x40aefc: also while paused */

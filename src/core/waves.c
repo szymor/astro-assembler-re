@@ -49,10 +49,10 @@ static void pick_any_player(void)
     const uint32_t mask = rd32(G_PLAYER_MASK);
     if (!(mask & 3)) return;
     const unsigned player = !(mask & 1) || ((mask & 2) && (rd16(G_RANDOM_SEED) & 1));
-    wr16(G_TARGET_X, rd16(player_field(player, P1_X)));
-    wr16(G_TARGET_Y, rd16(player_field(player, P1_Y)));
+    wr16(G_TARGET_X, PL_GET(player, x));
+    wr16(G_TARGET_Y, PL_GET(player, y));
     wr32(G_TARGET_PLAYER, player ? 4 : 0);
-    wr32(G_TARGET_RECORD, player_field(player, 0x470100u));
+    wr32(G_TARGET_RECORD, PL_AT(player, trail));
 }
 
 /* Such a target's x on the playfield. */
@@ -385,7 +385,7 @@ static uint32_t spawn_records(const record_kind *k, uint32_t s)
  * over, but its first part stands if nothing better follows. */
 static uint16_t ship_part(uint16_t ships)
 {
-    const uint32_t have = rd32(0x47008cu) | rd32(0x4701e4u), have2 = rd32(0x470090u) | rd32(0x4701e8u);
+    const uint32_t have = PL_GET(0, parts) | PL_GET(1, parts), have2 = PL_GET(0, parts_done) | PL_GET(1, parts_done);
     uint16_t content = 0x8000;
     for (unsigned ship = 0; ship < 9; ship++) {
         if (!(ships >> ship & 1)) continue;

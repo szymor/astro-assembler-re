@@ -1,0 +1,167 @@
+/*
+ * The game state's layouts (docs/plan.md, "Game state in C structs"): the
+ * records the core keeps in its data, as C structs with the original's field
+ * offsets and widths. The state stays in the emulated memory, where the
+ * original keeps it, so every access still goes through MEM_RD / MEM_WR and
+ * the differential build's checks see it; the structs give the fields names
+ * and types:
+ *
+ *   GET(T, base, field)       the field of the T at `base`, read as its type
+ *   SET(T, base, field, v)    written (v converted to the field's type)
+ *   AT(T, base, field)        its address (for arrays, other widths, callees)
+ *
+ * The field may be nested (`ship.step_x`) or indexed (`readers[2]`). A read
+ * or write of another width than the field's (the original does that in
+ * places) stays explicit: rd32(AT(...)).
+ *
+ * Signedness follows the widths for now (as the code read them before);
+ * comments say where a field holds a signed value.
+ */
+#pragma once
+#include <stddef.h>
+#include <stdint.h>
+
+#define AT(T, base, f)      ((uint32_t)(base) + (uint32_t)offsetof(T, f))
+#define FIELD_TYPE(T, f)    __typeof__(((T *)0)->f)
+#define GET(T, base, f)     ((FIELD_TYPE(T, f))MEM_RD(AT(T, base, f), (int)sizeof(FIELD_TYPE(T, f))))
+#define SET(T, base, f, v)  MEM_WR(AT(T, base, f), (int)sizeof(FIELD_TYPE(T, f)), (uint64_t)(FIELD_TYPE(T, f))(v))
+
+#define LAYOUT_AT(T, f, off) _Static_assert(offsetof(T, f) == (off), #T "." #f " is not at " #off)
+
+#pragma pack(push, 1)
+
+/* A position on the screen (pixels, signed). */
+typedef struct { uint16_t x, y; } position;
+
+/* ---- the players (player 1 at 0x47004c, player 2 at 0x4701a4) -------------- */
+
+/* The current ship type's record, copied from the ship table when the type
+ * changes (Core_CopyRecord1). */
+typedef struct {
+    uint16_t step_x, step_y;    /* the speed across and up and down */
+    uint8_t tilt_max;           /* the most it tilts */
+    uint8_t tilt_steps;         /* tilt per frame of the sprite */
+    uint16_t tilt_frame0;       /* the level sprite (0: the ship does not tilt) */
+    uint32_t sprites;           /* the sprites by tilt */
+    uint32_t unk_0c;
+    uint16_t drain_period;      /* frames per energy point a special ship uses */
+    uint16_t drain_left;        /* and frames to the next */
+    uint32_t flames;            /* the exhaust flames (0: none) */
+    uint16_t flame_y;           /* their offset down */
+    uint16_t flame_row;         /* the distance between rows, by `vertical` */
+    uint32_t draw_hook;         /* the ship type's drawing hook, or 0 */
+} ship_record;
+
+typedef struct {
+    uint8_t energy_max;         /* 0x00: the energy cap, up by one a pickup to 0x20 (tentative) */
+    uint8_t shown_energy;       /* the energy shown, counting towards `energy` */
+    uint8_t energy;             /* 8/16/24 assemble the special ships */
+    uint8_t lives;
+    uint32_t score;             /* 0x04 */
+    uint32_t score_before;      /* the score at the frame's start (the extra lives' thresholds) */
+    uint16_t fire_cooldown;     /* 0x0c: frames until the main weapon may fire again */
+    uint8_t weapon;             /* the main weapon's power (1-3), up every third pickup */
+    uint8_t weapon_step;        /* pickups towards the next (0-2) */
+    uint8_t weapon2;            /* 0x10: the second weapon's level (0 none, up to 4; read as a dword in places) */
+    uint8_t pad_11[3];
+    uint8_t weapon2_delay;      /* 0x14: frames between its shots (75 at the start, 25 at best; a hit adds 25) */
+    uint8_t weapon2_cooldown;   /* frames until it fires again */
+    uint8_t weapon2_hold;       /* a hold timer */
+    uint8_t pad_17;
+    uint32_t spread;            /* 0x18: ship 2's next gun (0, 2, 4, 6) */
+    uint16_t launcher;          /* 0x1c: frames until ship 2's missiles may fire */
+    uint16_t pad_1e;
+    uint32_t shield_size;       /* 0x20: ship 4's shield, as the sphere */
+    uint16_t shield_angles[6];  /* 0x24 */
+    uint16_t charge_wait;       /* 0x30: ship 6's wait after a charge, */
+    uint16_t charge;            /* and its charge */
+    uint16_t sat_wait;          /* 0x34: frames until ship 6's satellites may launch */
+    uint8_t sat_back;           /* one has gone back to the ship */
+    uint8_t pad_37;
+    uint16_t wave_wait;         /* 0x38: ship 7's */
+    uint16_t bomb_wait;         /* RAIDEN's */
+    uint8_t turned;             /* 0x3c: frames the ship window has turned in */
+    uint8_t window;             /* the ship window: 0 closed, 1 open, 2 showing a collected part */
+    uint16_t pad_3e;
+    uint32_t parts;             /* 0x40: the parts collected, three bits a ship */
+    uint32_t parts_done;        /* the ships completed */
+    uint16_t window_sel;        /* 0x48: where the window's list stands (0x50 a ship), */
+    uint16_t window_cur;        /* where it scrolls to (its cursor), */
+    uint16_t window_slot;       /* and by how much a frame (the cursor's slot, x 8) */
+    uint16_t lean_max;          /* 0x4e: the view's lean range, */
+    uint16_t lean;              /* and position */
+    uint16_t protect_speed;     /* 0x52: keep `speed` on the next hit (script command 23), */
+    uint16_t protect_weapon;    /* `weapon` (24), */
+    uint16_t protect_weapon2;   /* `weapon2` (25) */
+    uint16_t disabled;          /* 0x58: frames it cannot act (being brought back, invulnerable after a hit) */
+    uint16_t out;               /* the player is out of the game */
+    uint16_t flashing;          /* 0x5c: frames the ship flashes (every 8th frame white) */
+    uint16_t unk_5e;
+    uint32_t readers[6];        /* 0x60: the control readers, by scheme */
+    uint16_t swapped;           /* 0x78: controls swapped (left-right, up-down) while */
+    uint16_t swap_left;         /* this counts down */
+    uint32_t sphere;            /* 0x7c: the sphere around the ship: shown, */
+    uint32_t sphere_wait;       /* its wait (the ship may not fire), */
+    uint32_t sphere_size;       /* the model offset, */
+    uint32_t sphere_step;       /* its step */
+    uint32_t sphere_end;        /* and the last one */
+    uint16_t sphere_angles[6];  /* 0x90 */
+    uint16_t autopilot;         /* 0x9c: 0 off, 1 on, else until the controls change; */
+    uint16_t auto_x, auto_y;    /* where it flies (signed), */
+    uint16_t auto_dx, auto_dy;  /* and its speeds (signed) */
+    uint8_t ship_type;          /* 0xa6: 0 the main ship, 1-9 ALPHA .. RAIDEN */
+    uint8_t assembling;         /* the special ship being assembled */
+    uint8_t last_ship;          /* the ship type before it came apart */
+    uint8_t pad_a9;
+    uint16_t assembly;          /* 0xaa: the assembly's spread (pixels x2), down by 0x12 a frame */
+    uint32_t parts_flag;        /* 0xac */
+    uint16_t parts_x, parts_y;  /* 0xb0: where it came apart (pixels) */
+    position trail[25];         /* 0xb4: the positions of the last 25 frames, the oldest first */
+    uint16_t x, y;              /* 0x118: the position (signed; moved into `trail` every frame) */
+    ship_record ship;           /* 0x11c */
+    uint8_t tilt_right;         /* 0x13c: its tilt each way, */
+    uint8_t tilt_left;
+    uint8_t moved;              /* and whether it moved across */
+    uint8_t pad_13f;
+    uint32_t frame;             /* 0x140: the sprite drawn (by tilt) */
+    uint32_t vertical;          /* 2 moving down, 1 up, 0 neither */
+    uint32_t unk_148;
+    uint16_t burst;             /* 0x14c: a flame burst's countdown (a faster ship), */
+    uint16_t burst_rate;        /* frames per step (its low byte used), */
+    uint16_t burst_last;        /* and last step */
+    uint8_t speed;              /* 0x152: half pixels per frame (2-4; the main ship's record takes it) */
+    uint8_t pad_153;
+    uint16_t speed_shown;       /* 0x154 */
+    uint16_t pad_156;
+} player_state;
+
+#pragma pack(pop)
+
+_Static_assert(sizeof(position) == 4, "position is 4 bytes");
+_Static_assert(sizeof(ship_record) == 0x20, "ship_record is 0x20 bytes");
+_Static_assert(sizeof(player_state) == 0x158, "player_state is 0x158 bytes");
+LAYOUT_AT(player_state, score, 0x04);
+LAYOUT_AT(player_state, weapon2_delay, 0x14);
+LAYOUT_AT(player_state, shield_angles, 0x24);
+LAYOUT_AT(player_state, turned, 0x3c);
+LAYOUT_AT(player_state, parts, 0x40);
+LAYOUT_AT(player_state, readers, 0x60);
+LAYOUT_AT(player_state, swapped, 0x78);
+LAYOUT_AT(player_state, sphere_angles, 0x90);
+LAYOUT_AT(player_state, autopilot, 0x9c);
+LAYOUT_AT(player_state, ship_type, 0xa6);
+LAYOUT_AT(player_state, trail, 0xb4);
+LAYOUT_AT(player_state, x, 0x118);
+LAYOUT_AT(player_state, ship, 0x11c);
+LAYOUT_AT(player_state, frame, 0x140);
+LAYOUT_AT(player_state, burst, 0x14c);
+LAYOUT_AT(player_state, speed, 0x152);
+
+_Static_assert(sizeof(player_state) == PLAYER_STRIDE, "PLAYER_STRIDE (game.h) is the player's size");
+
+/* @place player_state 47004c 2 (re/ghidra_scripts/ApplyLayouts.java) */
+#define PLAYERS             0x47004cu   /* player 1's record; player 2's follows */
+#define PLAYER(p)           (PLAYERS + (uint32_t)(p) * (uint32_t)sizeof(player_state))
+#define PL_GET(p, f)        GET(player_state, PLAYER(p), f)
+#define PL_SET(p, f, v)     SET(player_state, PLAYER(p), f, v)
+#define PL_AT(p, f)         AT(player_state, PLAYER(p), f)

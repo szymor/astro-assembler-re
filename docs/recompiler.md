@@ -166,14 +166,19 @@ build, fuzz check, coverage and profiling builds) carries over.
   Ghidra's EIP slot (`0x284`) and in `cpu.ret_addr` (`x86_ret()`).
   `core.h` has helpers for the common cases.
 - **Names for the data**: `game.h` names the game state whose meaning is known:
-  the frame (game time, random seed, horizontal scroll, arena), the player
-  record (`P1_*` fields; `player_field()` moves one to player 2, 0x158
-  further), the target player, the hall of fame, the control words, the
+  the frame (game time, random seed, horizontal scroll, arena), the target
+  player, the hall of fame, the control words, the
   level-2 and level-3 bosses with their parts (a path record followed by a
   reach record, `PATH_*` / `REACH_*`) and the nine enemy classes' tables.
   Functions that work on these use the names and take the player or part as a
   parameter where the original repeats the code (`init_ship`, `energy_up`,
   `copy_record`, `step_reach`); fields still unknown stay as addresses.
+- **Records as structs**: `state.h` declares the records' layouts as packed C
+  structs with the original's offsets and widths, so far the players'
+  (`player_state`; `PL_GET(p, x)`, `PL_SET`, `PL_AT` for player 0 or 1). The
+  data stays in the emulated memory and the macros still go through `MEM_RD` /
+  `MEM_WR`, so the differential check sees every access. An access of another
+  width than the field's stays explicit (`rd16(PL_AT(p, speed))`).
 - **How it is checked**: the differential build (`cmake --preset diff`,
   `build/diff`, headless only) defines `RT_DIFF`. Every call of a replaced
   function then runs the generated version, records and undoes its memory

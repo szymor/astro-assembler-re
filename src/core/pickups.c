@@ -46,11 +46,6 @@
 #define PART_HOLD    0x4b0636u   /* word: frames it sparkles and follows the fast landscape */
 #define PART_38      0x4b0638u   /* dword */
 
-/* Player 1's fields; player_field() gives player 2's. */
-#define P1_PARTS        0x47008cu   /* bits: the parts it has */
-#define P1_SWAPPED      0x4700c4u   /* word: controls swapped while +2 counts down */
-#define P1_BURST        0x470198u   /* words: the flame burst of a faster ship */
-#define P1_SPEED_SHOWN  0x4701a0u   /* word */
 
 static bool for_player2(void) { return rd32(G_ALONE) != 0; }
 static void add16_at(uint32_t at, int n) { wr16(at, (uint16_t)(rd16(at) + n)); }
@@ -65,18 +60,18 @@ static void speed_gone(void)
 
 static void burst_of_speed(unsigned p)
 {
-    wr16(player_field(p, P1_BURST), 0x24);
-    wr16(player_field(p, P1_BURST) + 2, 4);
-    wr16(player_field(p, P1_BURST) + 4, 6);
+    PL_SET(p, burst, 0x24);
+    PL_SET(p, burst_rate, 4);
+    PL_SET(p, burst_last, 6);
 }
 
 /* Faster by a step (0x423fc9). */
 static void faster(unsigned p)
 {
-    const uint32_t speed = player_field(p, P1_SPEED);
+    const uint32_t speed = PL_AT(p, speed);
     if (rd16(speed) == 4) return;
     add16_at(speed, 1);
-    add16_at(player_field(p, P1_SPEED_SHOWN), 1);
+    add16_at(PL_AT(p, speed_shown), 1);
     burst_of_speed(p);
     speed_gone();
 }
@@ -85,7 +80,7 @@ static void faster(unsigned p)
  * of its display; every third raises the weapon. */
 static void weapon_step(unsigned p)
 {
-    const uint32_t weapon = player_field(p, P1_WEAPON), at = player_field(p, P1_WEAPON_STEP);
+    const uint32_t weapon = PL_AT(p, weapon), at = PL_AT(p, weapon_step);
     if (rd8(weapon) == 3) return;
     const uint8_t step = rd8(at);
     copy_forward(p ? 0x519a4cu : 0x519a38u, 0x519a00u + 0x12u * step, 0x12);
@@ -96,16 +91,16 @@ static void weapon_step(unsigned p)
 /* Energy, from 0 to its cap (0x4240e3). */
 static void add_energy(unsigned p, int n)
 {
-    const uint8_t cap = rd8(player_field(p, P1_ENERGY_MAX));
-    uint8_t energy = (uint8_t)(rd8(player_field(p, P1_ENERGY)) + n);
+    const uint8_t cap = PL_GET(p, energy_max);
+    uint8_t energy = (uint8_t)(PL_GET(p, energy) + n);
     if (energy & 0x80) energy = 0;
-    wr8(player_field(p, P1_ENERGY), energy > cap ? cap : energy);
+    PL_SET(p, energy, energy > cap ? cap : energy);
 }
 
 /* A larger energy cap, at most 0x20 (0x424120), and its new cell's display. */
 static void more_energy(unsigned p)
 {
-    const uint32_t at = player_field(p, P1_ENERGY_MAX);
+    const uint32_t at = PL_AT(p, energy_max);
     const uint8_t cap = rd8(at);
     if (cap == 0x20) return;
     wr8(at, (uint8_t)(cap + 1));
@@ -116,7 +111,7 @@ static void more_energy(unsigned p)
 
 void extra_life(unsigned p)
 {
-    const uint32_t lives = player_field(p, P1_LIVES);
+    const uint32_t lives = PL_AT(p, lives);
     const uint8_t n = rd8(lives);
     wr8(lives, (uint8_t)(n + 1));
     if (n < 5) {                                                    /* its ship in the status line */
@@ -142,13 +137,13 @@ static void destroy_all(uint32_t speeds)
 /* All of the main ship's upgrades (0x42426c). */
 static void all_upgrades(unsigned p)
 {
-    wr16(player_field(p, P1_SPEED), 4);
-    wr16(player_field(p, P1_SPEED_SHOWN), 4);
+    wr16(PL_AT(p, speed), 4);
+    PL_SET(p, speed_shown, 4);
     burst_of_speed(p);
-    wr8(player_field(p, P1_WEAPON), 3);
-    wr8(player_field(p, P1_WEAPON_STEP), 0);
-    wr32(player_field(p, P1_WEAPON2), 4);
-    wr8(player_field(p, P1_WEAPON2_DELAY), 0x19);
+    PL_SET(p, weapon, 3);
+    PL_SET(p, weapon_step, 0);
+    wr32(PL_AT(p, weapon2), 4);
+    PL_SET(p, weapon2_delay, 0x19);
 }
 
 void pickup_take(unsigned p, uint32_t kind, uint16_t x, uint16_t y)
@@ -156,9 +151,9 @@ void pickup_take(unsigned p, uint32_t kind, uint16_t x, uint16_t y)
     static const struct { uint16_t picture; int32_t points; } k_bonus[5] = {
         {0, 500}, {0x10, 1000}, {0x18, 2000}, {0x20, 5000}, {0x40, -20000},
     };
-    static const uint32_t k_protect[3] = {P1_PROTECT_SPEED, P1_PROTECT_WEAPON, P1_PROTECT_WEAPON2};
-    const uint32_t weapon = player_field(p, P1_WEAPON), weapon2 = player_field(p, P1_WEAPON2), delay = player_field(p, P1_WEAPON2_DELAY);
-    const uint32_t energy = player_field(p, P1_ENERGY), swapped = player_field(p, P1_SWAPPED);
+    static const uint32_t k_protect[3] = {PL_AT(0, protect_speed), PL_AT(0, protect_weapon), PL_AT(0, protect_weapon2)};
+    const uint32_t weapon = PL_AT(p, weapon), weapon2 = PL_AT(p, weapon2), delay = PL_AT(p, weapon2_delay);
+    const uint32_t energy = PL_AT(p, energy), swapped = PL_AT(p, swapped);
     switch (kind) {
     case 0: case 1: case 2: case 3: case 4:
         show_bonus(k_bonus[kind].picture, (uint32_t)k_bonus[kind].points, (uint16_t)(((int16_t)x >> 1) - 8), (uint16_t)(((int16_t)y >> 1) + 2));
@@ -166,8 +161,8 @@ void pickup_take(unsigned p, uint32_t kind, uint16_t x, uint16_t y)
     case 5: wr32(rd32(0x46ffe8u), 0); break;                        /* the score is lost */
     case 6: faster(p); break;
     case 7:
-        wr16(player_field(p, P1_SPEED), 2);
-        wr16(player_field(p, P1_SPEED_SHOWN), 2);
+        wr16(PL_AT(p, speed), 2);
+        PL_SET(p, speed_shown, 2);
         break;
     case 8:
         if (rd16(swapped)) break;
@@ -182,7 +177,7 @@ void pickup_take(unsigned p, uint32_t kind, uint16_t x, uint16_t y)
     case 0xe: wr32(weapon2, 0); break;
     case 0xf: extra_life(p); break;
     case 0x10: case 0x11: case 0x12: add_energy(p, (int)kind - 0xf); break;
-    case 0x13: wr8(energy, rd8(player_field(p, P1_ENERGY_MAX))); break;
+    case 0x13: wr8(energy, PL_GET(p, energy_max)); break;
     case 0x14: add_energy(p, -3); break;
     case 0x15: wr8(energy, 0); break;
     case 0x16: more_energy(p); break;
@@ -205,11 +200,11 @@ static void offer(mix *m, uint8_t kind, unsigned n)                 /* 0x423b8f 
 }
 static uint8_t choose(unsigned p)
 {
-    const uint8_t weapon = rd8(player_field(p, P1_WEAPON)), delay = rd8(player_field(p, P1_WEAPON2_DELAY));
-    const uint16_t speed = rd16(player_field(p, P1_SPEED));
-    const uint32_t weapon2 = rd32(player_field(p, P1_WEAPON2));
-    const bool keeps_speed = rd16(player_field(p, P1_PROTECT_SPEED)), keeps_weapon = rd16(player_field(p, P1_PROTECT_WEAPON)),
-               keeps_weapon2 = rd16(player_field(p, P1_PROTECT_WEAPON2));
+    const uint8_t weapon = PL_GET(p, weapon), delay = PL_GET(p, weapon2_delay);
+    const uint16_t speed = rd16(PL_AT(p, speed));
+    const uint32_t weapon2 = rd32(PL_AT(p, weapon2));
+    const bool keeps_speed = PL_GET(p, protect_speed), keeps_weapon = PL_GET(p, protect_weapon),
+               keeps_weapon2 = PL_GET(p, protect_weapon2);
     mix m = {G_MIX, 0x10};
     if (rd32(0x4c1d98u) >= 4) {                                     /* (the level) */
         if (weapon == 1 || speed <= 2) offer(&m, 0x1f, 0x10);
@@ -242,7 +237,7 @@ static void release_part(uint32_t e, uint8_t n)
 {
     wr8(PART, n);
     const uint32_t bit = 1u << (n - 1);
-    if (rd32(P1_PARTS) & rd32(player_field(1, P1_PARTS)) & bit) {
+    if (PL_GET(0, parts) & PL_GET(1, parts) & bit) {
         wr8(PART, 0);
         return;
     }
@@ -273,7 +268,7 @@ static void opened(uint32_t e)
     const unsigned p = for_player2();
     if ((uint8_t)contents == 0xff) wr8(e + CONTENTS, choose(p));
     /* Some give a slow ship a speed pickup instead, one at a time. */
-    if (part == 0xff && rd16(player_field(p, P1_SPEED)) <= 2 && !rd16(G_SPEEDS_OUT)) {
+    if (part == 0xff && rd16(PL_AT(p, speed)) <= 2 && !rd16(G_SPEEDS_OUT)) {
         wr16(e + CONTENTS, 6);
         add16_at(G_SPEEDS_OUT, 1);
     }

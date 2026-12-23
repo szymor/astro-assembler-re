@@ -15,22 +15,6 @@
 
 #define G_SHOT_OWNER    0x46ff80u   /* dword: the player the new shots are from (0 or 4) */
 #define G_FIRE_CONTROL  0x55c990u   /* words, 0x18 apart: the players' fire controls (2-bit history) */
-#define P1_COOLDOWN     0x470058u   /* word: frames until the main weapon may fire (P1_FIRE_COOLDOWN) */
-#define P1_GUN          0x47005au   /* byte: the main weapon's power (P1_WEAPON) */
-#define P1_GUN2         0x47005cu   /* dword: the second weapon's level (P1_WEAPON2, read as a dword) */
-#define P1_GUN2_DELAY   0x470060u   /* bytes: its delay, frames to its next shot and a hold timer */
-#define P1_GUN2_LEFT    0x470061u
-#define P1_GUN2_HOLD    0x470062u
-#define P1_SPREAD       0x470064u   /* dword: ship 2's next gun (0, 2, 4, 6) */
-#define P1_LAUNCHER     0x470068u   /* word: frames until ship 2's missiles may fire */
-#define P1_CHARGE_WAIT  0x47007cu   /* words: ship 6's wait after a charge and its charge */
-#define P1_CHARGE       0x47007eu
-#define P1_SAT_WAIT     0x470080u   /* word: frames until ship 6's satellites may launch */
-#define P1_SAT_BACK     0x470082u   /* byte: one has gone back to the ship */
-#define P1_WAVE_WAIT    0x470084u   /* word: ship 7's */
-#define P1_BOMB_WAIT    0x470086u   /* word: RAIDEN's */
-#define P1_SPHERE_WAIT  0x4700ccu   /* dword: the sphere's wait (the ship may not fire) */
-#define P1_FLASHING     0x4700a8u
 
 static uint16_t pw(unsigned p, uint32_t f) { return rd16(player_field(p, f)); }
 static void pw_set(unsigned p, uint32_t f, uint16_t v) { wr16(player_field(p, f), v); }
@@ -61,19 +45,19 @@ static void sound_at(uint32_t helper, uint32_t volume)
  * release while it runs cuts it to `release`. */
 static bool can_fire(unsigned p, uint16_t delay, uint16_t release)
 {
-    if (!pw(p, P1_COOLDOWN)) {
+    if (!PL_GET(p, fire_cooldown)) {
         if (!(fire(p) & 1)) return false;
-        pw_set(p, P1_COOLDOWN, delay);
+        PL_SET(p, fire_cooldown, delay);
         return true;
     }
-    if (fire(p) == 2 && pw(p, P1_COOLDOWN) >= release) pw_set(p, P1_COOLDOWN, release);
+    if (fire(p) == 2 && PL_GET(p, fire_cooldown) >= release) PL_SET(p, fire_cooldown, release);
     return false;
 }
 
 /* 0x4194c0: no fire while the sphere waits: a sound instead. */
 static bool sphere_refuses(unsigned p)
 {
-    if (!rd32(player_field(p, P1_SPHERE_WAIT))) return false;
+    if (!PL_GET(p, sphere_wait)) return false;
     cue(0x4bbcb2u);
     sound_at(0x447379, 0x3b6);
     return true;
@@ -118,7 +102,7 @@ static void main_gun(unsigned p)
     if (!can_fire(p, rd16(0x4b08e6u), rd16(0x4b08e8u))) return;
     if (sphere_refuses(p)) return;
     owner(p);
-    spawn_main(pw(p, P1_X), pw(p, P1_Y), rd8(player_field(p, P1_GUN)));
+    spawn_main(PL_GET(p, x), PL_GET(p, y), PL_GET(p, weapon));
 }
 
 /* 0x41978d: the second weapon's bombs (level 1: one, else two), from the
@@ -153,7 +137,7 @@ static void spawn_second(uint16_t x, uint16_t y, uint32_t level)
  * hold timer (0x11 frames) ran out; pressed sooner, the hold starts again. */
 static void second_gun(unsigned p)
 {
-    const uint32_t left = player_field(p, P1_GUN2_LEFT), hold = player_field(p, P1_GUN2_HOLD);
+    const uint32_t left = PL_AT(p, weapon2_cooldown), hold = PL_AT(p, weapon2_hold);
     if (rd8(left)) {
         wr8(left, (uint8_t)(rd8(left) - 1));
         const uint8_t held = rd8(hold);
@@ -163,11 +147,11 @@ static void second_gun(unsigned p)
     } else if (!(fire(p) & 1)) {
         return;
     }
-    if (rd32(player_field(p, P1_SPHERE_WAIT))) return;
-    wr8(left, rd8(player_field(p, P1_GUN2_DELAY)));
+    if (PL_GET(p, sphere_wait)) return;
+    wr8(left, PL_GET(p, weapon2_delay));
     wr8(hold, 0x11);
     owner(p);
-    spawn_second(pw(p, P1_X), pw(p, P1_Y), rd32(player_field(p, P1_GUN2)));
+    spawn_second(PL_GET(p, x), PL_GET(p, y), rd32(PL_AT(p, weapon2)));
 }
 
 /* ---- the special ships ------------------------------------------------------------ */
@@ -203,7 +187,7 @@ static void ship1_gun(unsigned p)
     if (!can_fire(p, rd16(0x4b0a12u), rd16(0x4b0a14u))) return;
     if (sphere_refuses(p)) return;
     owner(p);
-    spawn_ship1((int16_t)pw(p, P1_X), (int16_t)pw(p, P1_Y));
+    spawn_ship1((int16_t)PL_GET(p, x), (int16_t)PL_GET(p, y));
 }
 
 /* 0x419a51: ship 2's shot from the gun `gun` (its offset across at
@@ -229,11 +213,11 @@ static void ship2_gun(unsigned p)
 {
     if (!can_fire(p, rd16(0x4b0aa2u), rd16(0x4b0aa4u))) return;
     if (sphere_refuses(p)) return;
-    uint32_t gun = rd32(player_field(p, P1_SPREAD)) + 2;
+    uint32_t gun = PL_GET(p, spread) + 2;
     if (gun == 8) gun = 0;
-    wr32(player_field(p, P1_SPREAD), gun);
+    PL_SET(p, spread, gun);
     owner(p);
-    spawn_ship2(pw(p, P1_X), pw(p, P1_Y), gun);
+    spawn_ship2(PL_GET(p, x), PL_GET(p, y), gun);
 }
 
 /* 0x41a8cf: six homing missiles (angles from 0x4b0bb2) into their list (at
@@ -261,12 +245,12 @@ static void spawn_missiles(uint16_t x, uint16_t y)
 /* 0x41a82f / 0x41a87f: ship 2's missiles, every 0x7d frames while fire is held. */
 static void ship2_missiles(unsigned p)
 {
-    if (!waited(p, P1_LAUNCHER)) return;
+    if (!waited(p, PL_AT(0, launcher))) return;
     if (!(fire(p) & 1)) return;
-    if (rd32(player_field(p, P1_SPHERE_WAIT))) return;
-    pw_set(p, P1_LAUNCHER, 0x7d);
+    if (PL_GET(p, sphere_wait)) return;
+    PL_SET(p, launcher, 0x7d);
     owner(p);
-    spawn_missiles(pw(p, P1_X), pw(p, P1_Y));
+    spawn_missiles(PL_GET(p, x), PL_GET(p, y));
 }
 
 /* 0x41aa00: ship 3's seven shots, each at the next offset (0x4b0c66),
@@ -298,7 +282,7 @@ static void ship3_gun(unsigned p)
     if (!can_fire(p, rd16(0x4b0c62u), rd16(0x4b0c64u))) return;
     if (sphere_refuses(p)) return;
     owner(p);
-    spawn_ship3(pw(p, P1_X), pw(p, P1_Y));
+    spawn_ship3(PL_GET(p, x), PL_GET(p, y));
 }
 
 /* 0x41ab4e: ship 5's beam segment into the list at 0x51ed82 (at most
@@ -325,7 +309,7 @@ static void ship5_gun(unsigned p)
     if (!can_fire(p, rd16(0x4b0c96u), rd16(0x4b0c98u))) return;
     if (sphere_refuses(p)) return;
     owner(p);
-    spawn_ship5(pw(p, P1_X), pw(p, P1_Y));
+    spawn_ship5(PL_GET(p, x), PL_GET(p, y));
 }
 
 /* 0x41ad69: ship 6's charge shot of strength `level` (its record of 0x20
@@ -346,22 +330,22 @@ static void spawn_ship6(uint16_t x, uint16_t y, uint32_t level)
  * strength; the disc starts again; at most 0xc shots. */
 static void ship6_charge(unsigned p)
 {
-    if (!waited(p, P1_CHARGE_WAIT)) return;
+    if (!waited(p, PL_AT(0, charge_wait))) return;
     if (rd16(0x4b0ca8u) == 0xc) return;
-    if (fire(p) & 1) pw_set(p, P1_CHARGE, (uint16_t)(pw(p, P1_CHARGE) + 1));
-    if (fire(p) != 2 || !pw(p, P1_CHARGE)) return;
+    if (fire(p) & 1) PL_SET(p, charge, (uint16_t)(PL_GET(p, charge) + 1));
+    if (fire(p) != 2 || !PL_GET(p, charge)) return;
     if (sphere_refuses(p)) return;
-    pw_set(p, P1_CHARGE_WAIT, 0xa);
+    PL_SET(p, charge_wait, 0xa);
     wr16(0x4b0cacu + 2 * p, 0x400);
-    const uint16_t charge = pw(p, P1_CHARGE);
-    pw_set(p, P1_CHARGE, 0);
+    const uint16_t charge = PL_GET(p, charge);
+    PL_SET(p, charge, 0);
     const uint16_t rate = rd16(0x4b0caau);
     if (!rate) rt_divide_error();
     uint32_t level = charge / rate;
     if (level >= 3) level = 3;
     cue(rd32(level * 4 + 0x4bc53bu));
     owner(p);
-    spawn_ship6(pw(p, P1_X), pw(p, P1_Y), level);
+    spawn_ship6(PL_GET(p, x), PL_GET(p, y), level);
 }
 
 /* 0x41afc7: four satellites around (x, y), a quarter turn apart, into
@@ -390,13 +374,13 @@ static void spawn_satellites(uint16_t x, uint16_t y)
  * is held, unless one has gone back to the ship. */
 static void ship6_satellites(unsigned p)
 {
-    if (!waited(p, P1_SAT_WAIT)) return;
+    if (!waited(p, PL_AT(0, sat_wait))) return;
     if (!(fire(p) & 1)) return;
-    if (rd32(player_field(p, P1_SPHERE_WAIT))) return;
-    if (rd8(player_field(p, P1_SAT_BACK)) == 1) return;
-    pw_set(p, P1_SAT_WAIT, 0x50);
+    if (PL_GET(p, sphere_wait)) return;
+    if (PL_GET(p, sat_back) == 1) return;
+    PL_SET(p, sat_wait, 0x50);
     owner(p);
-    spawn_satellites((uint16_t)(pw(p, P1_X) + 4), (uint16_t)(pw(p, P1_Y) + 0xc));
+    spawn_satellites((uint16_t)(PL_GET(p, x) + 4), (uint16_t)(PL_GET(p, y) + 0xc));
 }
 
 /* 0x41b123: ship 7's wave into the list at 0x51f346 (at most 6), its x on
@@ -419,12 +403,12 @@ static void spawn_ship7(uint16_t x, uint16_t y)
 /* 0x41b083 / 0x41b0d3: ship 7, every 0x64 frames while fire is held. */
 static void ship7_gun(unsigned p)
 {
-    if (!waited(p, P1_WAVE_WAIT)) return;
+    if (!waited(p, PL_AT(0, wave_wait))) return;
     if (!(fire(p) & 1)) return;
     if (sphere_refuses(p)) return;
-    pw_set(p, P1_WAVE_WAIT, 0x64);
+    PL_SET(p, wave_wait, 0x64);
     owner(p);
-    spawn_ship7(pw(p, P1_X), pw(p, P1_Y));
+    spawn_ship7(PL_GET(p, x), PL_GET(p, y));
 }
 
 /* Bomb_Spawn (0x41b337): a mega bomb (at most 2) into the list at 0x51f39c. */
@@ -444,13 +428,13 @@ static void spawn_bomb(uint16_t x, uint16_t y)
  * fire is held; it empties the energy and the ship flashes. */
 static void raiden_bomb(unsigned p)
 {
-    if (!waited(p, P1_BOMB_WAIT)) return;
+    if (!waited(p, PL_AT(0, bomb_wait))) return;
     if (!(fire(p) & 1)) return;
-    pw_set(p, P1_BOMB_WAIT, 0x8c);
-    wr8(player_field(p, P1_ENERGY), 0);
-    pw_set(p, P1_FLASHING, 0x10);
+    PL_SET(p, bomb_wait, 0x8c);
+    PL_SET(p, energy, 0);
+    PL_SET(p, flashing, 0x10);
     owner(p);
-    spawn_bomb(pw(p, P1_X), (uint16_t)(pw(p, P1_Y) * 0x1e));
+    spawn_bomb(PL_GET(p, x), (uint16_t)(PL_GET(p, y) * 0x1e));
 }
 
 /* ---- the table's entries ------------------------------------------------------------ */

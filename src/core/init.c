@@ -43,16 +43,16 @@ static void init_ship(unsigned player)
         uint16_t x = 0x120;
         test32(rd32(G_PLAYER_MASK), player ? 1 : 2);
         if (!flag(R_ZF)) x = player ? 0x19e : 0xa2;
-        wr16(player_field(player, P1_INVULNERABLE), 0);
-        wr16(player_field(player, 0x4700a6u), 0);
-        wr16(player_field(player, 0x4700a8u), 0xfa);
-        wr16(player_field(player, 0x4700e8u), 2);
-        wr16(player_field(player, P1_X), x);
-        wr16(player_field(player, P1_Y), (uint16_t)EBX);
-        wr16(player_field(player, 0x4700eau), x);
-        wr16(player_field(player, 0x4700ecu), 0xb8);
-        wr16(player_field(player, 0x4700eeu), 0);
-        wr16(player_field(player, 0x4700f0u), 4);
+        PL_SET(player, disabled, 0);
+        PL_SET(player, out, 0);
+        PL_SET(player, flashing, 0xfa);
+        PL_SET(player, autopilot, 2);
+        PL_SET(player, x, x);
+        PL_SET(player, y, (uint16_t)EBX);
+        PL_SET(player, auto_x, x);
+        PL_SET(player, auto_y, 0xb8);
+        PL_SET(player, auto_dx, 0);
+        PL_SET(player, auto_dy, 4);
         set_ax(x);
     }
     x86_ret();
@@ -151,7 +151,7 @@ HAND_FN(409818)
  */
 static void can_fire(unsigned player)
 {
-    const uint32_t field = player_field(player, P1_FIRE_COOLDOWN), mode = (player ? P2_CONTROLS : P1_CONTROLS) + CTRL_FIRE;
+    const uint32_t field = PL_AT(player, fire_cooldown), mode = (player ? P2_CONTROLS : P1_CONTROLS) + CTRL_FIRE;
     cmp16(rd16(field), 0);
     if (flag(R_ZF)) {
         test16m(rd16(mode), 1);
@@ -179,7 +179,7 @@ HAND_FN(418559) { can_fire(1); }
  * player 2's ship, or player 1's if player 1 takes part; if both do, player 2
  * when it is nearer the point (BX - 0x20, AX - 0x24) (squared distance, 16-bit
  * coordinates). Result: G_TARGET_X/Y, G_TARGET_PLAYER (0 or 4) and
- * G_TARGET_RECORD (a pointer into that player's record, 0x470100 + stride). All registers are preserved (PUSHAD/POPAD);
+ * G_TARGET_RECORD (a pointer to that player's `trail`). All registers are preserved (PUSHAD/POPAD);
  * the flags are those of the deciding test or compare.
  */
 typedef enum { PICK_NONE, PICK_P2_ONLY, PICK_P1_ONLY, PICK_NEARER } pick_path;
@@ -188,15 +188,15 @@ static pick_path pick(uint16_t ay, uint16_t bx, uint32_t *d1, uint32_t *d2)
 {
     const uint32_t mask = rd32(G_PLAYER_MASK);
     if (!(mask & 3)) return PICK_NONE;
-    const uint32_t p2_x = player_field(1, P1_X), p2_y = player_field(1, P1_Y);
+    const uint32_t p2_x = PL_AT(1, x), p2_y = PL_AT(1, y);
     uint16_t x = rd16(p2_x), y = rd16(p2_y);
-    uint32_t target = 4, record = player_field(1, 0x470100u);
+    uint32_t target = 4, record = PL_AT(1, trail);
     pick_path path = PICK_P2_ONLY;
     if (mask & 1) {
-        x = rd16(P1_X);
-        y = rd16(P1_Y);
+        x = PL_GET(0, x);
+        y = PL_GET(0, y);
         target = 0;
-        record = 0x470100u;
+        record = PL_AT(0, trail);
         path = PICK_P1_ONLY;
         if (mask & 2) {
             /* both play: the nearer one to the point */
@@ -209,7 +209,7 @@ static pick_path pick(uint16_t ay, uint16_t bx, uint32_t *d1, uint32_t *d2)
             if (*d1 > *d2) {
                 x = rd16(p2_x);
                 y = rd16(p2_y);
-                record = player_field(1, 0x470100u);
+                record = PL_AT(1, trail);
                 target = 4;
             }
         }

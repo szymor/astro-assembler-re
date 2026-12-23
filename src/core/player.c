@@ -20,36 +20,7 @@
 #define G_VIEW_FLAGS    0x4b3ba0u   /* word: bit 2 the ships push the view sideways */
 #define G_CONTROL_SET   0x46f444u   /* dwords: each player's control scheme (offset in its reader table) */
 
-/* Player 1's fields; player 2's are PLAYER_STRIDE further. */
-#define P1_READERS      0x4700acu   /* dwords: the control readers, by scheme */
-#define P1_DISABLED     0x4700a4u   /* word: frames it cannot act (P1_INVULNERABLE): fire held as it was */
-#define P1_AUTO         0x4700e8u   /* word: autopilot: 0 off, 1 on, else until the controls change */
-#define P1_AUTO_X       0x4700eau   /* words: where it flies, and its speeds */
-#define P1_AUTO_Y       0x4700ecu
-#define P1_AUTO_DX      0x4700eeu
-#define P1_AUTO_DY      0x4700f0u
-#define P1_SWAPPED      0x4700c4u   /* word: controls swapped (left-right, up-down) while +2 counts down */
-#define P1_SWAP_LEFT    0x4700c6u
-#define P1_WINDOW       0x470089u   /* byte: 1 while the ship window is open */
-#define P1_WINDOW_SEL   0x470094u   /* word: the window's selection (x 0x50), its cursor and the */
-#define P1_WINDOW_CUR   0x470096u   /* cursor's slot (x 8) */
-#define P1_WINDOW_SLOT  0x470098u
-#define P1_STEP_X       0x470168u   /* words: the ship's speed across and up and down */
-#define P1_STEP_Y       0x47016au
-#define P1_TILT_MAX     0x47016cu   /* byte: the most it tilts */
-#define P1_TILT_RIGHT   0x470188u   /* bytes: its tilt each way, and whether it moved across */
-#define P1_TILT_LEFT    0x470189u
-#define P1_MOVED        0x47018au
-#define P1_VERTICAL     0x470190u   /* dword: 2 moving down, 1 up, 0 neither */
-#define P1_LEAN_MAX     0x47009au   /* words: the view's lean range and position */
-#define P1_LEAN         0x47009cu
-
 #define CONTROLS(p)     (P1_CONTROLS + (p) * 0x18u)
-
-static uint16_t pw(unsigned p, uint32_t f) { return rd16(player_field(p, f)); }
-static void pw_set(unsigned p, uint32_t f, uint16_t v) { wr16(player_field(p, f), v); }
-static uint8_t pb(unsigned p, uint32_t f) { return rd8(player_field(p, f)); }
-static void pb_set(unsigned p, uint32_t f, uint8_t v) { wr8(player_field(p, f), v); }
 
 /* A sound cue (Core_AddEntry8) as the original makes it: EBX = id (left set),
  * ECX = 0 (restored). */
@@ -74,11 +45,11 @@ static void player_move(unsigned p)
 
     /* Not moving across: the view's lean returns to the middle and the tilt
      * unwinds. */
-    if (!pb(p, P1_MOVED)) {
-        const uint16_t mid = pw(p, P1_LEAN_MAX) >> 1, lean = pw(p, P1_LEAN);
-        if (lean != mid) pw_set(p, P1_LEAN, (uint16_t)(lean > mid ? lean - 1 : lean + 1));
-        if (pb(p, P1_TILT_RIGHT)) pb_set(p, P1_TILT_RIGHT, (uint8_t)(pb(p, P1_TILT_RIGHT) - 1));
-        else if (pb(p, P1_TILT_LEFT)) pb_set(p, P1_TILT_LEFT, (uint8_t)(pb(p, P1_TILT_LEFT) - 1));
+    if (!PL_GET(p, moved)) {
+        const uint16_t mid = PL_GET(p, lean_max) >> 1, lean = PL_GET(p, lean);
+        if (lean != mid) PL_SET(p, lean, (uint16_t)(lean > mid ? lean - 1 : lean + 1));
+        if (PL_GET(p, tilt_right)) PL_SET(p, tilt_right, (uint8_t)(PL_GET(p, tilt_right) - 1));
+        else if (PL_GET(p, tilt_left)) PL_SET(p, tilt_left, (uint8_t)(PL_GET(p, tilt_left) - 1));
     }
 
     /* The controls, through the reader of the player's scheme; while it
@@ -86,65 +57,65 @@ static void player_move(unsigned p)
     uint16_t before[4];
     read_dirs(c, before);
     const uint16_t fire_before = rd16(c + CTRL_FIRE);
-    const uint32_t entry = rd32(G_CONTROL_SET + 4 * p) + player_field(p, P1_READERS);
+    const uint32_t entry = rd32(G_CONTROL_SET + 4 * p) + PL_AT(p, readers);
     WR_REG(R_ESI, 4, entry);
     core_callind(rd32(entry), ret_reader[p]);
-    if (pw(p, P1_DISABLED)) wr16(c + CTRL_FIRE, fire_before);
+    if (PL_GET(p, disabled)) wr16(c + CTRL_FIRE, fire_before);
     uint16_t now[4];
     read_dirs(c, now);                                /* restored after the move */
 
     /* The autopilot flies it to its point, the controls ignored; it ends at
      * the point, or (mode 2) when it is on the screen and the controls
      * change. */
-    const uint16_t mode = pw(p, P1_AUTO);
+    const uint16_t mode = PL_GET(p, autopilot);
     if (mode) {
-        const int16_t x = (int16_t)pw(p, P1_X), y = (int16_t)pw(p, P1_Y);
+        const int16_t x = (int16_t)PL_GET(p, x), y = (int16_t)PL_GET(p, y);
         bool fly = mode == 1 || x < -0x10 || y < -0xc || x > 0x250 || y > 0x160;
         if (!fly) fly = before[3] == now[3] && before[2] == now[2] && before[1] == now[1] && before[0] == now[0];
         if (fly) {
             bool moved = true;
-            if (!pw(p, P1_DISABLED)) {
+            if (!PL_GET(p, disabled)) {
                 moved = false;
-                if ((uint16_t)(x - pw(p, P1_AUTO_X))) {
+                if ((uint16_t)(x - PL_GET(p, auto_x))) {
                     moved = true;
-                    const uint16_t d = pw(p, P1_AUTO_DX);
-                    pw_set(p, P1_X, (uint16_t)(x + ((int16_t)(x - pw(p, P1_AUTO_X)) < 0 ? d : -d)));
+                    const uint16_t d = PL_GET(p, auto_dx);
+                    PL_SET(p, x, (uint16_t)(x + ((int16_t)(x - PL_GET(p, auto_x)) < 0 ? d : -d)));
                 }
-                if ((uint16_t)(y - pw(p, P1_AUTO_Y))) {
+                if ((uint16_t)(y - PL_GET(p, auto_y))) {
                     moved = true;
-                    const uint16_t d = pw(p, P1_AUTO_DY);
-                    pw_set(p, P1_Y, (uint16_t)(y + ((int16_t)(y - pw(p, P1_AUTO_Y)) < 0 ? d : -d)));
+                    const uint16_t d = PL_GET(p, auto_dy);
+                    PL_SET(p, y, (uint16_t)(y + ((int16_t)(y - PL_GET(p, auto_y)) < 0 ? d : -d)));
                 }
             }
             if (moved) {
                 for (int i = 0; i < 4; i++) wr16(c + 4 * i, 0);
             } else {
-                pw_set(p, P1_AUTO, 0);
+                PL_SET(p, autopilot, 0);
             }
         } else {
-            pw_set(p, P1_AUTO, 0);
+            PL_SET(p, autopilot, 0);
         }
     }
 
     /* Swapped controls (0x416ced / 0x416d14) while they count down. */
-    if (pw(p, P1_SWAPPED)) {
-        pw_set(p, P1_SWAP_LEFT, (uint16_t)(pw(p, P1_SWAP_LEFT) - 1));
-        if (pw(p, P1_SWAP_LEFT)) {
+    if (PL_GET(p, swapped)) {
+        PL_SET(p, swap_left, (uint16_t)(PL_GET(p, swap_left) - 1));
+        if (PL_GET(p, swap_left)) {
             const uint16_t r = rd16(c + CTRL_RIGHT), u = rd16(c + CTRL_UP);
             wr16(c + CTRL_RIGHT, rd16(c + CTRL_LEFT));
             wr16(c + CTRL_LEFT, r);
             wr16(c + CTRL_UP, rd16(c + CTRL_DOWN));
             wr16(c + CTRL_DOWN, u);
         } else {
-            pw_set(p, P1_SWAPPED, (uint16_t)~pw(p, P1_SWAPPED));
+            PL_SET(p, swapped, (uint16_t)~PL_GET(p, swapped));
         }
     }
 
     /* The ship window: right and left move its cursor (with a click) once
      * it has caught up with the selection. */
-    if (pb(p, P1_WINDOW) == 1) {
-        uint16_t sel = pw(p, P1_WINDOW_SEL), slot = 0;
-        if (sel == pw(p, P1_WINDOW_CUR)) {
+    if (PL_GET(p, window) == 1) {
+        uint16_t sel = PL_GET(p, window_sel), slot = 0;
+        if (sel == PL_GET(p, window_cur)) {
             if (rd16(c + CTRL_RIGHT) == 1 && sel != 0x2d0) {
                 sel = (uint16_t)(sel + 0x50);
                 slot = (uint16_t)(slot + 8);
@@ -155,74 +126,74 @@ static void player_move(unsigned p)
                 slot = (uint16_t)(slot - 8);
                 sound(0x44714e, 0x280 * p);                /* a click, on the player's side */
             }
-            pw_set(p, P1_WINDOW_CUR, sel);
-            pw_set(p, P1_WINDOW_SLOT, slot);
+            PL_SET(p, window_cur, sel);
+            PL_SET(p, window_slot, slot);
         }
     }
     if (rd16(c + CTRL_FIRE2) == 1) ship_window_select(p);
 
     /* The move: across (tilting, and pushing the view when that is on),
      * up and down. */
-    pb_set(p, P1_MOVED, 0);
-    int16_t x = (int16_t)pw(p, P1_X), y = (int16_t)pw(p, P1_Y);
+    PL_SET(p, moved, 0);
+    int16_t x = (int16_t)PL_GET(p, x), y = (int16_t)PL_GET(p, y);
     const bool push = (rd16(G_VIEW_FLAGS) & 4) != 0;
-    if (!pw(p, P1_DISABLED)) {
+    if (!PL_GET(p, disabled)) {
         if (rd16(c + CTRL_RIGHT) & 1) {
-            if (pb(p, P1_TILT_RIGHT)) pb_set(p, P1_TILT_RIGHT, (uint8_t)(pb(p, P1_TILT_RIGHT) - 1));
-            else if (pb(p, P1_TILT_LEFT) != pb(p, P1_TILT_MAX)) pb_set(p, P1_TILT_LEFT, (uint8_t)(pb(p, P1_TILT_LEFT) + 1));
+            if (PL_GET(p, tilt_right)) PL_SET(p, tilt_right, (uint8_t)(PL_GET(p, tilt_right) - 1));
+            else if (PL_GET(p, tilt_left) != PL_GET(p, ship.tilt_max)) PL_SET(p, tilt_left, (uint8_t)(PL_GET(p, tilt_left) + 1));
             if (push) {
-                pw_set(p, P1_LEAN, (uint16_t)(pw(p, P1_LEAN) - 1));
-                if ((int16_t)pw(p, P1_LEAN) < 0) {
-                    pw_set(p, P1_LEAN, 0);
+                PL_SET(p, lean, (uint16_t)(PL_GET(p, lean) - 1));
+                if ((int16_t)PL_GET(p, lean) < 0) {
+                    PL_SET(p, lean, 0);
                     wr16(G_SCROLL_ASK, (uint16_t)(rd16(G_SCROLL_ASK) + 1));
                 }
             }
-            x = (int16_t)(x + pw(p, P1_STEP_X));
-            pb_set(p, P1_MOVED, 1);
+            x = (int16_t)(x + PL_GET(p, ship.step_x));
+            PL_SET(p, moved, 1);
         }
         if (rd16(c + CTRL_LEFT) & 1) {
-            if (pb(p, P1_TILT_LEFT)) pb_set(p, P1_TILT_LEFT, (uint8_t)(pb(p, P1_TILT_LEFT) - 1));
-            else if (pb(p, P1_TILT_RIGHT) != pb(p, P1_TILT_MAX)) pb_set(p, P1_TILT_RIGHT, (uint8_t)(pb(p, P1_TILT_RIGHT) + 1));
+            if (PL_GET(p, tilt_left)) PL_SET(p, tilt_left, (uint8_t)(PL_GET(p, tilt_left) - 1));
+            else if (PL_GET(p, tilt_right) != PL_GET(p, ship.tilt_max)) PL_SET(p, tilt_right, (uint8_t)(PL_GET(p, tilt_right) + 1));
             if (push) {
-                pw_set(p, P1_LEAN, (uint16_t)(pw(p, P1_LEAN) + 1));
-                if (pw(p, P1_LEAN) > pw(p, P1_LEAN_MAX)) {
-                    pw_set(p, P1_LEAN, pw(p, P1_LEAN_MAX));
+                PL_SET(p, lean, (uint16_t)(PL_GET(p, lean) + 1));
+                if (PL_GET(p, lean) > PL_GET(p, lean_max)) {
+                    PL_SET(p, lean, PL_GET(p, lean_max));
                     wr16(G_SCROLL_ASK, (uint16_t)(rd16(G_SCROLL_ASK) - 1));
                 }
             }
-            x = (int16_t)(x - pw(p, P1_STEP_X));
-            pb_set(p, P1_MOVED, (uint8_t)(pb(p, P1_MOVED) ^ 1));
+            x = (int16_t)(x - PL_GET(p, ship.step_x));
+            PL_SET(p, moved, (uint8_t)(PL_GET(p, moved) ^ 1));
         }
         uint32_t vertical = 0;
         if (rd16(c + CTRL_DOWN) & 1) {
-            y = (int16_t)(y + pw(p, P1_STEP_Y));
+            y = (int16_t)(y + PL_GET(p, ship.step_y));
             vertical += 2;
         }
         if (rd16(c + CTRL_UP) & 1) {
-            y = (int16_t)(y - pw(p, P1_STEP_Y));
+            y = (int16_t)(y - PL_GET(p, ship.step_y));
             vertical += 1;
         }
         if (vertical == 3) vertical = 0;
-        wr32(player_field(p, P1_VERTICAL), vertical);
+        PL_SET(p, vertical, vertical);
     }
     for (int i = 0; i < 4; i++) wr16(c + 4 * i, now[i]);
 
     /* Kept within the playfield (not under the autopilot); at the sides the
      * view's lean goes to that side's end. */
-    if (!pw(p, P1_AUTO)) {
+    if (!PL_GET(p, autopilot)) {
         if (x < -0x10) {
             x = -0x10;
-            if (push) pw_set(p, P1_LEAN, pw(p, P1_LEAN_MAX));
+            if (push) PL_SET(p, lean, PL_GET(p, lean_max));
         }
         if (y < -0xc) y = -0xc;
         if (x > 0x250) {
             x = 0x250;
-            if (push) pw_set(p, P1_LEAN, 0);
+            if (push) PL_SET(p, lean, 0);
         }
         if (y > 0x160) y = 0x160;
     }
-    pw_set(p, P1_X, (uint16_t)x);
-    pw_set(p, P1_Y, (uint16_t)y);
+    PL_SET(p, x, (uint16_t)x);
+    PL_SET(p, y, (uint16_t)y);
 }
 
 /* Player_Move (0x4162a4). */
@@ -253,21 +224,14 @@ HAND_FN(4162a4)
     wr16(G_SCROLL_ASK, 0);
 
     /* Each player's contacts, unless it cannot act. */
-    if ((rd32(G_PLAYER_MASK) & 1) && !pw(0, P1_DISABLED)) core_call(f_4328ef, 0x41637bu);
-    if ((rd32(G_PLAYER_MASK) & 2) && !pw(1, P1_DISABLED)) core_call(f_432974, 0x416396u);
+    if ((rd32(G_PLAYER_MASK) & 1) && !PL_GET(0, disabled)) core_call(f_4328ef, 0x41637bu);
+    if ((rd32(G_PLAYER_MASK) & 2) && !PL_GET(1, disabled)) core_call(f_432974, 0x416396u);
     entry_regs_restore(&saved);
     x86_ret();
 }
 
 /* ---- the ship state (Player_ShipState, 0x414884) ------------------------------ */
 
-#define P1_SHOWN_ENERGY 0x47004du   /* byte: the energy shown, counting towards P1_ENERGY */
-#define P1_DRAIN_PERIOD 0x470178u   /* words: frames per energy point a special ship uses, */
-#define P1_DRAIN_LEFT   0x47017au   /* and frames to the next */
-#define P1_LAST_SHIP    0x4700f4u   /* byte: the ship type before it came apart */
-#define P1_PARTS_X      0x4700fcu   /* words: where it came apart (pixels) */
-#define P1_PARTS_Y      0x4700feu
-#define P1_PARTS_FLAG   0x4700f8u   /* dword */
 #define G_LEAN_RANGE    0x47003cu   /* bytes: the view's lean range by ship speed (one player), */
 #define G_LEAN_RANGE2   0x470041u   /* and with two players */
 #define G_TIMERS        0x519d08u   /* the two players' timer pairs (Core_StepTimerPairs) */
@@ -326,33 +290,33 @@ void ship_disassemble(unsigned p)
 {
     static const rt_func copy_fn[2] = {f_4096ae, f_4096df};
     static const uint32_t ret_copy[2] = {0x414b40u, 0x414dd6u};
-    pw_set(p, P1_PARTS_X, (uint16_t)((int16_t)pw(p, P1_X) >> 1));
-    pw_set(p, P1_PARTS_Y, (uint16_t)((int16_t)pw(p, P1_Y) >> 1));
-    pb_set(p, P1_LAST_SHIP, pb(p, P1_SHIP_TYPE));
-    wr32(player_field(p, P1_PARTS_FLAG), 1);
-    pw_set(p, 0x47007cu, 0);
-    pw_set(p, 0x47007eu, 0);
-    pw_set(p, 0x470084u, 0);
+    PL_SET(p, parts_x, (uint16_t)((int16_t)PL_GET(p, x) >> 1));
+    PL_SET(p, parts_y, (uint16_t)((int16_t)PL_GET(p, y) >> 1));
+    PL_SET(p, last_ship, PL_GET(p, ship_type));
+    PL_SET(p, parts_flag, 1);
+    PL_SET(p, charge_wait, 0);
+    PL_SET(p, charge, 0);
+    PL_SET(p, wave_wait, 0);
     const uint32_t gauge = 0x4b0e04u + 0xc * p;       /* a gauge cut back if it was mid-way */
     if (rd32(gauge) >= 0x15 && rd32(gauge) < 0xc0) wr32(gauge, 0xc0);
-    pb_set(p, P1_TILT_RIGHT, 0);
-    pb_set(p, P1_TILT_LEFT, 0);
-    pb_set(p, P1_MOVED, 0);
-    pb_set(p, P1_SHIP_TYPE, 0);
+    PL_SET(p, tilt_right, 0);
+    PL_SET(p, tilt_left, 0);
+    PL_SET(p, moved, 0);
+    PL_SET(p, ship_type, 0);
     core_call(copy_fn[p], ret_copy[p]);
     cue(0x4bbdf8u);
-    const uint16_t x = (uint16_t)((int16_t)(pw(p, P1_X) + 0x20) >> 1);
-    const uint16_t y = (uint16_t)(pw(p, P1_Y) * 0x1e + 0x438);
+    const uint16_t x = (uint16_t)((int16_t)(PL_GET(p, x) + 0x20) >> 1);
+    const uint16_t y = (uint16_t)(PL_GET(p, y) * 0x1e + 0x438);
     if (ship_piece(0, x, y, 0x4abbacu, 0x1c))
         ship_piece(0xfffd, x, y, 0x4abc6cu, 0xffe4);
-    if (pb(p, P1_LAST_SHIP) == 9 && pb(p ^ 1, P1_SHIP_TYPE) != 9) {
+    if (PL_GET(p, last_ship) == 9 && PL_GET(p ^ 1, ship_type) != 9) {
         sound_stop(0xd);
     }
 }
 
 /* Player_ShipState (0x414884): the random seed moves on; three values slide;
  * each taking part player's ship speed (the main ship and type 4 take
- * P1_SPEED) and the view's lean range; each player's timers, its shown
+ * player 1's `speed`) and the view's lean range; each player's timers, its shown
  * energy counts towards its energy (a special ship comes apart when it
  * shows 0) and a special ship uses up its energy. */
 HAND_FN(414884)
@@ -362,32 +326,32 @@ HAND_FN(414884)
     for (int i = 0; i < 3; i++) slide(k_slides[i]);
     for (unsigned p = 0; p < 2; p++) {
         if (!(rd32(G_PLAYER_MASK) & (1u << p))) continue;
-        const uint8_t type = pb(p, P1_SHIP_TYPE);
+        const uint8_t type = PL_GET(p, ship_type);
         if (type == 4 || type == 0) {
-            const uint16_t speed = pw(p, P1_SPEED);     /* a word read of the speed byte */
-            pw_set(p, P1_STEP_X, speed);
-            pw_set(p, P1_STEP_Y, speed);
+            const uint16_t speed = rd16(PL_AT(p, speed));     /* a word read of the speed byte */
+            PL_SET(p, ship.step_x, speed);
+            PL_SET(p, ship.step_y, speed);
         }
-        const uint32_t step = pw(p, P1_STEP_X);
-        pw_set(p, P1_LEAN_MAX, rd8(step + (rd32(G_PLAYER_MASK) == 3 ? G_LEAN_RANGE2 : G_LEAN_RANGE)));
+        const uint32_t step = PL_GET(p, ship.step_x);
+        PL_SET(p, lean_max, rd8(step + (rd32(G_PLAYER_MASK) == 3 ? G_LEAN_RANGE2 : G_LEAN_RANGE)));
     }
     for (unsigned p = 0; p < 2; p++) {
         timer_pairs(G_TIMERS + 0x20 * p);
-        const int8_t d = (int8_t)(pb(p, P1_SHOWN_ENERGY) - pb(p, P1_ENERGY));
+        const int8_t d = (int8_t)(PL_GET(p, shown_energy) - PL_GET(p, energy));
         if (d) {
-            const uint8_t shown = (uint8_t)(pb(p, P1_SHOWN_ENERGY) + (d < 0 ? 1 : -1));
-            pb_set(p, P1_SHOWN_ENERGY, shown);
-            if (!shown && pb(p, P1_SHIP_TYPE)) ship_disassemble(p);
+            const uint8_t shown = (uint8_t)(PL_GET(p, shown_energy) + (d < 0 ? 1 : -1));
+            PL_SET(p, shown_energy, shown);
+            if (!shown && PL_GET(p, ship_type)) ship_disassemble(p);
         }
     }
     for (unsigned p = 0; p < 2; p++) {
-        uint16_t left = pw(p, P1_DRAIN_LEFT);
+        uint16_t left = PL_GET(p, ship.drain_left);
         if (!left) continue;
         if (!--left) {
-            pb_set(p, P1_ENERGY, (uint8_t)(pb(p, P1_ENERGY) - 1));
-            if (pb(p, P1_ENERGY)) left = pw(p, P1_DRAIN_PERIOD);
+            PL_SET(p, energy, (uint8_t)(PL_GET(p, energy) - 1));
+            if (PL_GET(p, energy)) left = PL_GET(p, ship.drain_period);
         }
-        pw_set(p, P1_DRAIN_LEFT, left);
+        PL_SET(p, ship.drain_left, left);
     }
     entry_regs_restore(&saved);
     x86_ret();
@@ -395,29 +359,6 @@ HAND_FN(414884)
 
 /* ---- the ships drawn (Player_DrawShips, 0x4174fd) ----------------------------- */
 
-#define P1_DRAW_HOOK    0x470184u   /* dword (ship record +0x1c): the ship type's drawing hook, or 0 */
-#define P1_TILT_STEPS   0x47016du   /* byte (record +5): tilt per frame of the ship's sprite */
-#define P1_TILT_FRAME0  0x47016eu   /* word (record +6): the level sprite (0: the ship does not tilt) */
-#define P1_SPRITES      0x470170u   /* dword (record +8): the ship's sprites by tilt */
-#define P1_FLAMES       0x47017cu   /* dword (record +0x14): the exhaust flames (0: none), */
-#define P1_FLAME_Y      0x470180u   /* word (record +0x18): their offset down, */
-#define P1_FLAME_ROW    0x470182u   /* word (record +0x1a): and the distance between rows by P1_VERTICAL */
-#define P1_FRAME        0x47018cu   /* dword: the sprite drawn (by tilt) */
-#define P1_BURST        0x470198u   /* words: a flame burst's countdown, frames per step and */
-#define P1_BURST_RATE   0x47019au   /* last step (bytes 0x47019a used) */
-#define P1_BURST_LAST   0x47019cu
-#define P1_FLASHING     0x4700a8u   /* word: the ship flashes white every 8th frame while it counts */
-#define P1_ASSEMBLING   0x4700f3u   /* byte: the special ship being assembled */
-#define P1_ASSEMBLY     0x4700f6u   /* word: the assembly's spread (pixels x2), down by 0x12 a frame */
-#define P1_SPHERE       0x4700c8u   /* dwords: the sphere around the ship: shown, countdown to growing, */
-#define P1_SPHERE_WAIT  0x4700ccu   /* model offset (in G_SPHERE_MODELS), its step and the last one; */
-#define P1_SPHERE_SIZE  0x4700d0u   /* the angles (Core_StepAngles) follow at 0x4700dc */
-#define P1_SPHERE_STEP  0x4700d4u
-#define P1_SPHERE_END   0x4700d8u
-#define P1_SPHERE_ANGLES 0x4700dcu
-#define P1_SHIELD_SIZE  0x47006cu   /* dword: ship 4's shield, as the sphere (angles at 0x470070) */
-#define P1_SHIELD_ANGLES 0x470070u
-#define P1_CHARGE       0x47007eu   /* word: ship 6's charge */
 #define G_GAUGES        0x4b0e04u   /* dwords, 0xc apart: each player's gauge (blinks under 0x15) */
 #define G_FLAME_BURSTS  0x470860u   /* dwords: the flame burst's sprites by step */
 #define G_PART_OFFSETS  0x470308u   /* by ship type, 0x20 apart: the pieces' offsets down (words) */
@@ -468,8 +409,8 @@ static void ship_faces(unsigned p, uint32_t faces)
 {
     wr32(G_FACE_VERTS, G_VERTICES);
     wr16(G_FACE_COUNT, 4);
-    wr16(G_FACE_CENTRE, half((uint16_t)(pw(p, P1_X) + 0x20)));
-    wr16(G_FACE_CENTRE + 2, half((uint16_t)(pw(p, P1_Y) + 0x24)));
+    wr16(G_FACE_CENTRE, half((uint16_t)(PL_GET(p, x) + 0x20)));
+    wr16(G_FACE_CENTRE + 2, half((uint16_t)(PL_GET(p, y) + 0x24)));
     draw_faces(faces);
 }
 
@@ -478,30 +419,30 @@ static void ship_faces(unsigned p, uint32_t faces)
  * up to 0x88, with a sound; its back faces are drawn. */
 static void sphere_back(unsigned p)
 {
-    const uint32_t shown = (rd32(player_field(p, P1_SPHERE_END)) - rd32(player_field(p, P1_SPHERE_SIZE)))
-        | rd32(player_field(p, P1_SPHERE_WAIT));
-    wr32(player_field(p, P1_SPHERE), shown);
+    const uint32_t shown = (PL_GET(p, sphere_end) - PL_GET(p, sphere_size))
+        | PL_GET(p, sphere_wait);
+    PL_SET(p, sphere, shown);
     if (!shown) return;
-    const uint32_t wait = rd32(player_field(p, P1_SPHERE_WAIT));
+    const uint32_t wait = PL_GET(p, sphere_wait);
     if (wait) {
-        wr32(player_field(p, P1_SPHERE_WAIT), wait - 1);
+        PL_SET(p, sphere_wait, wait - 1);
         if (wait == 1) {
-            wr32(player_field(p, P1_SPHERE_STEP), 4);
-            wr32(player_field(p, P1_SPHERE_END), 0x88);
+            PL_SET(p, sphere_step, 4);
+            PL_SET(p, sphere_end, 0x88);
             cue(0x4bbc18u);
         }
     }
-    sphere_model(rd32(player_field(p, P1_SPHERE_SIZE)), player_field(p, P1_SPHERE_ANGLES));
+    sphere_model(PL_GET(p, sphere_size), PL_AT(p, sphere_angles));
     ship_faces(p, 0x47eb54u);
-    const uint32_t size = rd32(player_field(p, P1_SPHERE_SIZE));
-    if (size != rd32(player_field(p, P1_SPHERE_END)))
-        wr32(player_field(p, P1_SPHERE_SIZE), size + rd32(player_field(p, P1_SPHERE_STEP)));
+    const uint32_t size = PL_GET(p, sphere_size);
+    if (size != PL_GET(p, sphere_end))
+        PL_SET(p, sphere_size, size + PL_GET(p, sphere_step));
 }
 
 /* The ship type's drawing hook, before (0) and after (1) the ship. */
 static void draw_hook(unsigned p, uint32_t after, uint32_t ret)
 {
-    const uint32_t hook = rd32(player_field(p, P1_DRAW_HOOK));
+    const uint32_t hook = PL_GET(p, ship.draw_hook);
     if (!hook) return;
     wr32(G_HOOK, hook);
     WR_REG(R_ESI, 4, G_HOOK);
@@ -520,21 +461,21 @@ static void ship_draw(unsigned p)
     sphere_back(p);
     draw_hook(p, 0, 0x417a45u + 0x1a7u * p);
 
-    uint32_t frame = pw(p, P1_TILT_FRAME0);                   /* CX; CL moves by the tilts */
+    uint32_t frame = PL_GET(p, ship.tilt_frame0);                   /* CX; CL moves by the tilts */
     if (frame) {
-        const uint8_t steps = pb(p, P1_TILT_STEPS);
-        uint8_t cl = (uint8_t)(frame - div8(pb(p, P1_TILT_RIGHT), steps));
-        cl = (uint8_t)(cl + div8(pb(p, P1_TILT_LEFT), steps));
+        const uint8_t steps = PL_GET(p, ship.tilt_steps);
+        uint8_t cl = (uint8_t)(frame - div8(PL_GET(p, tilt_right), steps));
+        cl = (uint8_t)(cl + div8(PL_GET(p, tilt_left), steps));
         frame = (frame & 0xff00u) | cl;
     }
-    wr32(player_field(p, P1_FRAME), frame);
+    PL_SET(p, frame, frame);
     uint32_t pattern = 0;
     const uint32_t gauge = rd32(G_GAUGES + 0xc * p);
     if (gauge && gauge < 0x15 && !(gauge & 2)) pattern = 0xdbdbdbdbu;
-    const uint16_t flash = pw(p, P1_FLASHING);
+    const uint16_t flash = PL_GET(p, flashing);
     if (flash && !(flash & 7)) pattern = 0xbfbfbfbfu;
-    const uint32_t sprite = rd32(rd32(player_field(p, P1_SPRITES)) + frame * 4) + arena;
-    const uint16_t x = half(pw(p, P1_X)), y = half(pw(p, P1_Y));
+    const uint32_t sprite = rd32(PL_GET(p, ship.sprites) + frame * 4) + arena;
+    const uint16_t x = half(PL_GET(p, x)), y = half(PL_GET(p, y));
     if (!pattern) {
         sprite_draw(sprite, x, y, 0x20, 0x24);
     } else {
@@ -544,57 +485,57 @@ static void ship_draw(unsigned p)
 
     uint32_t flame;
     bool flames = true;
-    const uint16_t burst = pw(p, P1_BURST);
+    const uint16_t burst = PL_GET(p, burst);
     if (burst) {
-        pw_set(p, P1_BURST, (uint16_t)(burst - 1));
-        uint32_t step = div8((uint16_t)(burst - 1), pb(p, P1_BURST_RATE));
-        if (step > pw(p, P1_BURST_LAST)) {
-            step = pw(p, P1_BURST_LAST);
+        PL_SET(p, burst, (uint16_t)(burst - 1));
+        uint32_t step = div8((uint16_t)(burst - 1), rd8(PL_AT(p, burst_rate)));
+        if (step > PL_GET(p, burst_last)) {
+            step = PL_GET(p, burst_last);
             if (!(rd32(G_GAME_TIME) & 2)) step++;
         }
         flame = rd32(G_FLAME_BURSTS + step * 4);
     } else {
-        flame = rd32(player_field(p, P1_FLAMES));
+        flame = PL_GET(p, ship.flames);
         flames = flame != 0;
         if (flames) {
-            flame += pw(p, P1_FLAME_ROW) * rd32(player_field(p, P1_VERTICAL));
-            flame += rd32(player_field(p, P1_FRAME)) << 3;
+            flame += PL_GET(p, ship.flame_row) * PL_GET(p, vertical);
+            flame += PL_GET(p, frame) << 3;
             if (!(div8(rd8(G_GAME_TIME), rd8(0x470046u)) & 1)) flame += 4;   /* the flicker's period */
             flame = rd32(flame);
         }
     }
     if (flames)
-        sprite_remap(8, flame + arena, (uint16_t)(x + 9), (uint16_t)(y + pw(p, P1_FLAME_Y)), 0xe, 0x17);
+        sprite_remap(8, flame + arena, (uint16_t)(x + 9), (uint16_t)(y + PL_GET(p, ship.flame_y)), 0xe, 0x17);
 
     draw_hook(p, 1, 0x417bc7u + 0x1a7u * p);
-    if (rd32(player_field(p, P1_SPHERE))) ship_faces(p, 0x47ea74u);   /* 0x417e92 / 0x417fff */
+    if (PL_GET(p, sphere)) ship_faces(p, 0x47ea74u);   /* 0x417e92 / 0x417fff */
 }
 
 /* 0x417586 / 0x4177d6: the three pieces of player p's ship flying apart
  * where it came apart, along the pieces' path until its end. */
 static void parts_draw(unsigned p)
 {
-    const uint32_t at = rd32(player_field(p, P1_PARTS_FLAG));
+    const uint32_t at = PL_GET(p, parts_flag);
     if (!at) return;
     const uint32_t move = at + G_PARTS_PATH + rd32(G_ARENA_BASE);
     if (!rd16(move)) {
-        wr32(player_field(p, P1_PARTS_FLAG), 0);
+        PL_SET(p, parts_flag, 0);
         return;
     }
-    const uint32_t type = pb(p, P1_LAST_SHIP);
+    const uint32_t type = PL_GET(p, last_ship);
     const uint32_t offs = type * 0x20 + G_PART_OFFSETS;
     const uint32_t heights = (type - 1) * 0x30 + G_PART_HEIGHTS;
     const uint32_t set = (type - 1) * 0xc + G_PART_SPRITES;
     wr32(G_PART_SPRITE_SET, set);
     const uint32_t arena = rd32(G_ARENA_BASE);
-    const uint16_t px = pw(p, P1_PARTS_X), py = pw(p, P1_PARTS_Y);
+    const uint16_t px = PL_GET(p, parts_x), py = PL_GET(p, parts_y);
     const uint16_t y = (uint16_t)(py + rd16(offs) + rd16(move + 2));
     const uint16_t h = rd16(heights);
     sprite_draw(rd32(set) + arena, (uint16_t)(px - rd16(move)), y, 0x10, h);
     sprite_draw(rd32(set + 4) + arena, (uint16_t)(px + 0x10 + rd16(move)), y, 0x10, h);
     sprite_draw(rd32(set + 8) + arena, (uint16_t)(px + 8), (uint16_t)(py + rd16(offs + 2) - rd16(move + 4)),
                 0x10, rd16(heights + 0x20));
-    wr32(player_field(p, P1_PARTS_FLAG), at + 6);
+    PL_SET(p, parts_flag, at + 6);
 }
 
 /* 0x41767f / 0x4178cf: the special ship being assembled: its three pieces
@@ -603,15 +544,15 @@ static void parts_draw(unsigned p)
 static void assembly_draw(unsigned p)
 {
     static const rt_func copy_fn[2] = {f_4096ae, f_4096df};
-    const uint16_t spread = pw(p, P1_ASSEMBLY);
+    const uint16_t spread = PL_GET(p, assembly);
     if (!spread) return;
-    const uint32_t type = pb(p, P1_ASSEMBLING);
+    const uint32_t type = PL_GET(p, assembling);
     const uint32_t offs = type * 0x20 + G_PART_OFFSETS;
     const uint32_t heights = (type - 1) * 0x30 + G_PART_HEIGHTS;
     const uint32_t set = (type - 1) * 0xc + G_PART_SPRITES;
     wr32(G_PART_SPRITE_SET, set);
     const uint32_t arena = rd32(G_ARENA_BASE);
-    const uint16_t px = pw(p, P1_X), py = pw(p, P1_Y);
+    const uint16_t px = PL_GET(p, x), py = PL_GET(p, y);
     const uint16_t x = half((uint16_t)(px - spread));
     const uint16_t y = (uint16_t)(half(py) + rd16(offs));
     const uint16_t h = rd16(heights);
@@ -619,19 +560,19 @@ static void assembly_draw(unsigned p)
     sprite_draw(rd32(set + 4) + arena, (uint16_t)(x + 0x10 + spread), y, 0x10, h);
     sprite_draw(rd32(set + 8) + arena, half((uint16_t)(px + 0x10)),
                 (uint16_t)(half((uint16_t)(py - spread)) + rd16(offs + 2)), 0x10, rd16(heights + 0x20));
-    const uint16_t left = (uint16_t)(rd16(player_field(p, P1_ASSEMBLY)) - 0x12);
-    pw_set(p, P1_ASSEMBLY, left);
+    const uint16_t left = (uint16_t)(PL_GET(p, assembly) - 0x12);
+    PL_SET(p, assembly, left);
     if (left) return;
-    pb_set(p, P1_TILT_RIGHT, 0);
-    pb_set(p, P1_TILT_LEFT, 0);
-    pb_set(p, P1_MOVED, 0);
-    pb_set(p, P1_SHIP_TYPE, (uint8_t)type);
+    PL_SET(p, tilt_right, 0);
+    PL_SET(p, tilt_left, 0);
+    PL_SET(p, moved, 0);
+    PL_SET(p, ship_type, (uint8_t)type);
     core_call(copy_fn[p], 0x417799u + 0x250u * p);
-    pw_set(p, P1_AUTO, 0);
-    if (pb(p, P1_ASSEMBLING) == 4) wr32(player_field(p, P1_SHIELD_SIZE), 0x88);
-    if (pb(p, P1_ASSEMBLING) == 9) {
-        pw_set(p, 0x470086u, 0);
-        if (pb(p ^ 1, P1_SHIP_TYPE) != 9) sound(0x4473eb, 0);
+    PL_SET(p, autopilot, 0);
+    if (PL_GET(p, assembling) == 4) PL_SET(p, shield_size, 0x88);
+    if (PL_GET(p, assembling) == 9) {
+        PL_SET(p, bomb_wait, 0);
+        if (PL_GET(p ^ 1, ship_type) != 9) sound(0x4473eb, 0);
     }
 }
 
@@ -643,8 +584,8 @@ HAND_FN(4174fd)
     const entry_regs saved = entry_regs_save();
     for (int p = 1; p >= 0; p--) {
         if (!(rd32(G_PLAYER_MASK) & (1u << p))) continue;
-        if (!pw(p, P1_DISABLED)
-            && !(pb(p, P1_SHIP_TYPE) && pb(p, P1_SHOWN_ENERGY) == 1 && !(rd32(G_GAME_TIME) & 7)))
+        if (!PL_GET(p, disabled)
+            && !(PL_GET(p, ship_type) && PL_GET(p, shown_energy) == 1 && !(rd32(G_GAME_TIME) & 7)))
             ship_draw(p);
         parts_draw(p);
         assembly_draw(p);
@@ -653,7 +594,7 @@ HAND_FN(4174fd)
     x86_ret();
 }
 
-/* The drawing hooks (P1_DRAW_HOOK), EAX 0 before the ship, 1 after; EBX the
+/* The drawing hooks (player 1's `ship.draw_hook`), EAX 0 before the ship, 1 after; EBX the
  * player. 0x41804e (ship 4): its shield, before as the sphere shrinking by 4
  * to 4 (back faces), after the front faces. */
 HAND_FN(41804e)
@@ -661,10 +602,10 @@ HAND_FN(41804e)
     const entry_regs saved = entry_regs_save();
     const unsigned p = EBX != 0;
     if (!EAX) {
-        sphere_model(rd32(player_field(p, P1_SHIELD_SIZE)), player_field(p, P1_SHIELD_ANGLES));
+        sphere_model(PL_GET(p, shield_size), PL_AT(p, shield_angles));
         ship_faces(p, 0x47eb04u);
-        const uint32_t size = rd32(player_field(p, P1_SHIELD_SIZE));
-        if (size != 4) wr32(player_field(p, P1_SHIELD_SIZE), size - 4);
+        const uint32_t size = PL_GET(p, shield_size);
+        if (size != 4) PL_SET(p, shield_size, size - 4);
     } else {
         ship_faces(p, 0x47ea24u);
     }
@@ -682,7 +623,7 @@ HAND_FN(418278)
     if (EAX) {
         const uint16_t rate = rd16(G_CHARGE_RATE);
         if (!rate) rt_divide_error();
-        uint16_t steps = (uint16_t)(pw(p, P1_CHARGE) / rate);
+        uint16_t steps = (uint16_t)(PL_GET(p, charge) / rate);
         if (steps) {
             if (steps > 4) steps = 4;
             const uint32_t disc = G_CHARGE_DISC + 2 * p;
@@ -691,14 +632,14 @@ HAND_FN(418278)
                 wr16(disc, 0x400);
                 sound(0x447355, 0);
             }
-            if (!(pw(p, P1_CHARGE) & 1)) {
+            if (!(PL_GET(p, charge) & 1)) {
                 const uint16_t size = (uint16_t)(rd16(disc) + 0x9a);
                 const uint32_t colour = size >> 8;
                 wr32(G_DISC_SCALE, colour);
-                wr32(G_DISC_X, (uint32_t)(((int32_t)(int16_t)pw(p, P1_X) >> 1) + 0x10));
+                wr32(G_DISC_X, (uint32_t)(((int32_t)(int16_t)PL_GET(p, x) >> 1) + 0x10));
                 wr32(G_DISC_COLOURS, rd32(G_DISC_PALETTE + colour * 4));
                 render_disc((uint32_t)(int32_t)(int16_t)(size / 0x133),
-                            (uint32_t)(((int32_t)(int16_t)pw(p, P1_Y) >> 1) + 6));
+                            (uint32_t)(((int32_t)(int16_t)PL_GET(p, y) >> 1) + 6));
             }
         }
     }

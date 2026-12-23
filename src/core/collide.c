@@ -449,10 +449,9 @@ static bool scan_ship(const target *t, unsigned p, uint32_t e)
     const uint32_t gauge = rd32(0x4b0e04u + 0xc * p), handler = rd32(t->handlers + 4 * SHIP);
     if (gauge < 0x1b || gauge > 0xc0 || !handler) return false;
     wr32(G_HANDLER, handler);
-    const uint32_t f = PLAYER_STRIDE * p;
-    const box b = sized(rd16(P1_X + f) + 8u, 0, 0x30, rd16(P1_Y + f) + 0x18u);
+    const box b = sized(PL_GET(p, x) + 8u, 0, 0x30, PL_GET(p, y) + 0x18u);
     if (!overlaps(b)) return false;
-    wr32(G_SCORE_AT, 0x470050u + f);
+    wr32(G_SCORE_AT, PL_AT(p, score));
     bool done;
     return call_handler(t, SHIP, G_HANDLER, t->handlers, e, b, &done);
 }

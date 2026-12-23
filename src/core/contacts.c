@@ -33,8 +33,6 @@
 #define G_BOX_B         0x47088eu
 #define G_BOX_OFFSETS   0x470890u   /* words: the box from the ship's position: x, y, width, height */
 #define G_HANDLER       0x46ffb0u
-#define P1_FLASHING     0x4700a8u   /* word: frames of invulnerability (the ship flashes) */
-#define P1_ASSEMBLY     0x4700f6u
 
 static void set8(unsigned r, uint32_t v) { WR_REG(r, 1, v & 0xff); }
 static void set16(unsigned r, uint32_t v) { WR_REG(r, 2, v & 0xffff); }
@@ -83,22 +81,21 @@ static void explode(uint16_t x, uint16_t y)
 bool hit_player(void)
 {
     const unsigned p = rd32(G_SHOT_OWNER) ? 1 : 0;
-    const uint32_t f = PLAYER_STRIDE * p;
-    const uint8_t type = rd8(0x4700f2u + f);
+    const uint8_t type = PL_GET(p, ship_type);
     if (type) {
         uint8_t dl = (uint8_t)RD_REG(R_EDX, 1);
         if (type == 4) {
             dl = (uint8_t)(dl + dl);
             set8(R_EDX, dl);
         }
-        wr16(0x4700a8u + f, 0x10);
-        const uint8_t energy = (uint8_t)(rd8(0x47004eu + f) - dl);
-        wr8(0x47004eu + f, (energy & 0x80) ? 0 : energy);
+        PL_SET(p, flashing, 0x10);
+        const uint8_t energy = (uint8_t)(PL_GET(p, energy) - dl);
+        PL_SET(p, energy, (energy & 0x80) ? 0 : energy);
         const uint32_t s = free_slot30();
         if (s) {
             wr16(s + 0xa, (uint16_t)r16(R_ECX));
-            const uint16_t sx = (uint16_t)(((int16_t)rd16(0x470164u + f) >> 1) + 0xe);
-            const uint16_t sy = (uint16_t)(rd16(0x470166u + f) * 0x1e + 0x4b0);
+            const uint16_t sx = (uint16_t)(((int16_t)PL_GET(p, x) >> 1) + 0xe);
+            const uint16_t sy = (uint16_t)(PL_GET(p, y) * 0x1e + 0x4b0);
             set16(R_EAX, sy);
             wr16(s + 2, sx);
             wr16(s + 4, sy);
@@ -119,22 +116,22 @@ bool hit_player(void)
         set_flag(R_CF, false);
         return false;
     }
-    if (!rd16(0x47009eu + f) && rd16(0x47019eu + f) > 2) {
-        wr16(0x47019eu + f, (uint16_t)(rd16(0x47019eu + f) - 1));
-        wr16(0x4701a0u + f, (uint16_t)(rd16(0x4701a0u + f) - 1));
+    if (!PL_GET(p, protect_speed) && rd16(PL_AT(p, speed)) > 2) {
+        wr16(PL_AT(p, speed), (uint16_t)(rd16(PL_AT(p, speed)) - 1));
+        PL_SET(p, speed_shown, (uint16_t)(PL_GET(p, speed_shown) - 1));
     }
-    if (!rd16(0x4700a0u + f) && rd8(0x47005au + f) > 1) wr8(0x47005au + f, (uint8_t)(rd8(0x47005au + f) - 1));
-    wr8(0x47005bu + f, 0);
-    if (!rd16(0x4700a2u + f) && rd32(0x47005cu + f)) wr32(0x47005cu + f, rd32(0x47005cu + f) - 1);
-    if (rd8(0x470060u + f) != 0x4b) wr8(0x470060u + f, (uint8_t)(rd8(0x470060u + f) + 0x19));
-    wr16(0x47009eu + f, 0);
-    wr16(0x4700a0u + f, 0);
-    wr16(0x4700a2u + f, 0);
-    explode(rd16(0x470164u + f), rd16(0x470166u + f));
-    wr16(0x4700a4u + f, 0x8c);
+    if (!PL_GET(p, protect_weapon) && PL_GET(p, weapon) > 1) PL_SET(p, weapon, (uint8_t)(PL_GET(p, weapon) - 1));
+    PL_SET(p, weapon_step, 0);
+    if (!PL_GET(p, protect_weapon2) && rd32(PL_AT(p, weapon2))) wr32(PL_AT(p, weapon2), rd32(PL_AT(p, weapon2)) - 1);
+    if (PL_GET(p, weapon2_delay) != 0x4b) PL_SET(p, weapon2_delay, (uint8_t)(PL_GET(p, weapon2_delay) + 0x19));
+    PL_SET(p, protect_speed, 0);
+    PL_SET(p, protect_weapon, 0);
+    PL_SET(p, protect_weapon2, 0);
+    explode(PL_GET(p, x), PL_GET(p, y));
+    PL_SET(p, disabled, 0x8c);
     wr16(0x55c990u + 0x18 * p, 0);
-    wr16(0x4700c4u + f, 0);
-    wr16(0x4700c6u + f, 0);
+    PL_SET(p, swapped, 0);
+    PL_SET(p, swap_left, 0);
     set_flag(R_CF, true);
     return true;
 }
@@ -466,12 +463,12 @@ static bool hazards2(void)
             DIFF_POISON(R_ECX, 4);
             cue_ecx(0x4bbc18u, 0);
             const unsigned p = rd32(G_SHOT_OWNER) ? 1 : 0;
-            if (!rd32(player_field(p, 0x4700ccu))) {
-                wr32(player_field(p, 0x4700d0u), 0x88);
-                wr32(player_field(p, 0x4700d8u), 4);
-                wr32(player_field(p, 0x4700d4u), 0xfffffffcu);
+            if (!PL_GET(p, sphere_wait)) {
+                PL_SET(p, sphere_size, 0x88);
+                PL_SET(p, sphere_end, 4);
+                PL_SET(p, sphere_step, 0xfffffffcu);
             }
-            wr32(player_field(p, 0x4700ccu), 0x15e);
+            PL_SET(p, sphere_wait, 0x15e);
         }
     } while (list_next());
     return false;
@@ -570,7 +567,7 @@ static uint16_t pixel_test(uint16_t y, uint16_t x, uint16_t rows, uint32_t ebp)
  * strike while they last, by their mask (0x433b65). */
 static bool pixel_objects(unsigned p)
 {
-    const uint16_t x = rd16(player_field(p, P1_X)), y = rd16(player_field(p, P1_Y));
+    const uint16_t x = PL_GET(p, x), y = PL_GET(p, y);
     set16(R_EAX, x);
     wr16(G_BOX_L, x);
     set16(R_EAX, (uint16_t)(x + 0x40));
@@ -579,9 +576,9 @@ static bool pixel_objects(unsigned p)
     wr16(G_BOX_T, y);
     set16(R_EAX, (uint16_t)(y + 0x48));
     wr16(G_BOX_B, (uint16_t)(y + 0x48));
-    const uint32_t type = rd8(player_field(p, P1_SHIP_TYPE));
+    const uint32_t type = PL_GET(p, ship_type);
     set32(R_EDI, type);
-    const uint32_t mask = rd32(player_field(p, 0x47018cu)) * 0x90 + rd32(type * 4 + 0x470014u) + rd32(G_ARENA_BASE);
+    const uint32_t mask = PL_GET(p, frame) * 0x90 + rd32(type * 4 + 0x470014u) + rd32(G_ARENA_BASE);
     set32(R_EAX, mask);
     wr32(0x46ff5cu, mask);
     if (!list_start(0x4b1048, 0x51f498)) return false;
@@ -722,24 +719,23 @@ static void part_collect(unsigned p)
     set16(R_EDX, part % 9);
     cue_ecx(rd32((part / 9) * 4 + 0x4bbab3u), 0);
     /* 0x434961 / 0x434a73: the player's window */
-    const uint32_t f = PLAYER_STRIDE * p;
-    wr8(0x470089u + f, 2);
-    if (!rd8(0x470088u + f)) ship_window_open(p);
+    PL_SET(p, window, 2);
+    if (!PL_GET(p, turned)) ship_window_open(p);
     wr32(0x4b0624, part);
     const uint16_t row = (uint16_t)((part / 3 + 1) * 0x50);
     uint16_t dir = 0xfff0;
-    wr16(0x470094u + f, (uint16_t)(rd16(0x470094u + f) & 0xfff0));
-    if (!rd8(0x470089u + f)) {
-        wr16(0x470094u + f, 0x320);
+    PL_SET(p, window_sel, (uint16_t)(PL_GET(p, window_sel) & 0xfff0));
+    if (!PL_GET(p, window)) {
+        PL_SET(p, window_sel, 0x320);
     } else {
-        wr8(0x470089u + f, 2);
-        if (row >= rd16(0x470094u + f)) dir = 0x10;
+        PL_SET(p, window, 2);
+        if (row >= PL_GET(p, window_sel)) dir = 0x10;
     }
-    wr16(0x470098u + f, dir);
-    wr16(0x470096u + f, row);
+    PL_SET(p, window_slot, dir);
+    PL_SET(p, window_cur, row);
     wr8(0x4b0620, 0);
     /* its bit; a set of three completes the ship */
-    const uint32_t parts = 0x47008cu + f, done = 0x470090u + f;
+    const uint32_t parts = PL_AT(p, parts), done = PL_AT(p, parts_done);
     wr8(parts + (part >> 3), (uint8_t)(rd8(parts + (part >> 3)) | (1u << (part & 7))));
     const unsigned sh = (part / 3) * 3 & 0xff;
     const uint32_t set = 7u << (sh & 31) | (sh & 31 ? 7u >> (32 - (sh & 31)) : 0);
@@ -781,8 +777,8 @@ static void player_contacts(unsigned p)
     const entry_regs saved = entry_regs_save();
     const uint32_t esp = ESP;
     wr32(G_SHOT_OWNER, 4 * p);
-    wr32(G_SCORE_AT, player_field(p, P1_SCORE));
-    const uint16_t x = rd16(player_field(p, P1_X)), y = rd16(player_field(p, P1_Y));
+    wr32(G_SCORE_AT, PL_AT(p, score));
+    const uint16_t x = PL_GET(p, x), y = PL_GET(p, y);
     const uint16_t l = (uint16_t)(x + rd16(G_BOX_OFFSETS)), t = (uint16_t)(y + rd16(G_BOX_OFFSETS + 2));
     wr16(G_BOX_L, l);
     wr16(G_BOX_R, (uint16_t)(l + rd16(G_BOX_OFFSETS + 4)));
@@ -791,13 +787,13 @@ static void player_contacts(unsigned p)
     set16(R_EAX, (uint16_t)(t + rd16(G_BOX_OFFSETS + 6)));
     pickups();
     part_collect(p);
-    const uint16_t flashing = rd16(player_field(p, P1_FLASHING));
+    const uint16_t flashing = PL_GET(p, flashing);
     set16(R_EAX, flashing);
     if (flashing) {
-        wr16(player_field(p, P1_FLASHING), (uint16_t)(flashing - 1));
+        PL_SET(p, flashing, (uint16_t)(flashing - 1));
     } else {
-        set16(R_EAX, rd16(player_field(p, P1_ASSEMBLY)));
-        if (!rd16(player_field(p, P1_ASSEMBLY))) contacts(p, esp - 4);
+        set16(R_EAX, PL_GET(p, assembly));
+        if (!PL_GET(p, assembly)) contacts(p, esp - 4);
     }
     entry_regs_restore(&saved);
     x86_ret();

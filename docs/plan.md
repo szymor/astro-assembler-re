@@ -507,7 +507,17 @@ Order from here:
       the rest of the game state, for the C structs below; the default build
       loads no code image, only the differential build does
 - [ ] **Game state in C structs** (Ghidra ⇄ C headers), once the subsystems
-      no longer compare against the generated code
+      no longer compare against the generated code. First as typed layouts
+      over the emulated memory (`src/core/state.h`: `GET`, `SET`, `AT`), so
+      the checks keep working; native structs later only change the macros.
+      The layouts go into Ghidra with `ApplyLayouts.java`
+    - [x] The players' records (`player_state`, 0x158 bytes at `0x47004c`,
+          with the ship record and the position trail): every access
+          through `PL_GET` / `PL_SET` / `PL_AT` instead of the `P1_` address
+          names; reads at another width than the
+          field's stay explicit (`rd16(PL_AT(p, speed))`); the set-up's store
+          tables (`levelsetup.c`) and the fuzz inputs' raw addresses left as
+          they are
 - [x] **Build without the recompiler**: the generated code moves to an
       optional reference build (kept as the oracle for checks); the default
       build needs neither the Ghidra export nor `recomp.py`. Done:

@@ -9,8 +9,8 @@
  *
  * Leaves the flags of the last addition and the upper half of EAX unchanged.
  */
-static const uint32_t k_mixed_in[] = {P1_X, P1_Y, P1_X + PLAYER_STRIDE, P1_Y + PLAYER_STRIDE,
-                                      G_GAME_TIME, P1_SCORE, P1_SCORE + PLAYER_STRIDE};
+static const uint32_t k_mixed_in[] = {PL_AT(0, x), PL_AT(0, y), PL_AT(1, x), PL_AT(1, y),
+                                      G_GAME_TIME, PL_AT(0, score), PL_AT(1, score)};
 #define MIXED_IN (sizeof k_mixed_in / sizeof k_mixed_in[0])
 
 uint16_t core_random(void)

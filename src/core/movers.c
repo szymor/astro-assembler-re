@@ -59,7 +59,6 @@
 #define G_SHOT_OWNER    0x46ff80u   /* dword: the player hit (0 or 4) */
 #define G_SCORE_AT      0x46ffe8u   /* dword: whose score a kill adds to */
 #define NOBODYS_SCORE   0x46fff8u
-#define P1_FLASHING     0x4700a8u   /* word: frames of flashing after a hit */
 
 static void set16(unsigned r, uint32_t v) { WR_REG(r, 2, v & 0xffff); }
 static void set32(unsigned r, uint32_t v) { WR_REG(r, 4, v); }
@@ -190,13 +189,12 @@ static void collide(uint32_t m, const handler *h)
 /* A player's box from its position (halved), unless it is invulnerable or flashing. */
 static void against_player(uint32_t m, unsigned p, const handler *h)
 {
-    const uint32_t f = PLAYER_STRIDE * p;
-    if (!(rd32(G_PLAYER_MASK) & (1u << p)) || rd16(P1_INVULNERABLE + f) || rd16(P1_FLASHING + f)) return;
-    uint16_t ax = (uint16_t)(rd16(P1_X + f) + rd16(G_BOX_OFFSETS));
+    if (!(rd32(G_PLAYER_MASK) & (1u << p)) || PL_GET(p, disabled) || PL_GET(p, flashing)) return;
+    uint16_t ax = (uint16_t)(PL_GET(p, x) + rd16(G_BOX_OFFSETS));
     wr16(G_BOX_L, ax);
     ax = (uint16_t)(ax + rd16(G_BOX_OFFSETS + 4));
     wr16(G_BOX_R, ax);
-    ax = (uint16_t)(rd16(P1_Y + f) + rd16(G_BOX_OFFSETS + 2));
+    ax = (uint16_t)(PL_GET(p, y) + rd16(G_BOX_OFFSETS + 2));
     wr16(G_BOX_T, ax);
     ax = (uint16_t)(ax + rd16(G_BOX_OFFSETS + 6));
     wr16(G_BOX_B, ax);
