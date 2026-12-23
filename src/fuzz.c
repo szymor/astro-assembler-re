@@ -741,6 +741,63 @@ static void in_menu(void)
     }
     wr32(0x5188ec, 0); wr32(0x5188f0, 0);
 }
+/* The levels' set-up (0x409067 ..): from the state after the start-up,
+ * with the players, the fields the later levels halve and the CD volume
+ * random, and what the set-ups store to made to differ. */
+static bool data_put_back;                                       /* the start-up's data and bss after the row (fuzz_run) */
+static void in_level_setup(void)
+{
+    memcpy(&mem[DATA_LO], data_at_start, sizeof data_at_start);
+    data_put_back = true;                                         /* (the inputs after these expect the start-up's state) */
+    /* what the set-ups store to, made to differ: else a store left out
+     * whose value the start-up state already holds would go unseen */
+    static const uint32_t written[][2] = {
+        {0x46fff8, 0x470300}, {0x470ff0, 0x471230}, {0x479600, 0x479610}, {0x494000, 0x498910},
+        {0x49e250, 0x49e290}, {0x4b1f68, 0x4b1fe0}, {0x4b3b70, 0x4b3ba4},
+        {0x4ba740, 0x4ba744}, {0x4ba908, 0x4ba914}, {0x4bcb10, 0x4bcb14}, {0x4be944, 0x4be950},
+        {0x4bfe98, 0x4c0298}, {0x518910, 0x518920}, {0x519a38, 0x52d1b4}, {0x55c980, 0x55c9b0},
+    };
+    if (chance(70))
+        for (size_t r = 0; r < sizeof written / sizeof written[0]; r++)
+            for (uint32_t at = written[r][0]; at < written[r][1]; at += 2)
+                if (chance(30)) wr16(at, (uint16_t)rnd());
+    /* (0x4a9500..0x4b1f60 holds handlers too: only what the set-ups store to) */
+    static const uint32_t stored[][2] = {
+        {0x4a95b4, 4}, {0x4a95bc, 4}, {0x4a9774, 4}, {0x4a977c, 4}, {0x4a9990, 4}, {0x4a9998, 4},   /* (the final boss's) */
+        {0x4a9528, 2}, {0x4a964c, 2}, {0x4a9ad0, 2}, {0x4a9ad2, 2}, {0x4a9ad4, 4}, {0x4a9ad8,
+        4}, {0x4a9aee, 4}, {0x4a9afc, 4}, {0x4a9b0a, 4}, {0x4a9b18, 4}, {0x4a9b26, 4},
+        {0x4a9b34, 4}, {0x4a9b42, 4}, {0x4a9b50, 4}, {0x4a9b5e, 4}, {0x4aa27c, 2}, {0x4ab450,
+        2}, {0x4ab674, 2}, {0x4ab676, 2}, {0x4ab678, 2}, {0x4ab67a, 2}, {0x4abba8, 2},
+        {0x4acab0, 2}, {0x4acab2, 2}, {0x4acb64, 2}, {0x4acb66, 2}, {0x4acccc, 2}, {0x4accce,
+        2}, {0x4accd0, 2}, {0x4b04c8, 2}, {0x4b0620, 1}, {0x4b063c, 2}, {0x4b063e, 2},
+        {0x4b08e4, 2}, {0x4b093c, 2}, {0x4b0a10, 2}, {0x4b0aa0, 2}, {0x4b0bb0, 2}, {0x4b0c60,
+        2}, {0x4b0c94, 2}, {0x4b0ca8, 2}, {0x4b0cac, 2}, {0x4b0cae, 2}, {0x4b0d80, 2},
+        {0x4b0dc8, 2}, {0x4b0e04, 4}, {0x4b0e08, 4}, {0x4b0e0c, 4}, {0x4b0e10, 4}, {0x4b0e14,
+        4}, {0x4b0e18, 4}, {0x4b0e1c, 4}, {0x4b0e20, 4}, {0x4b1048, 2}, {0x4b135a, 2},
+        {0x4b16b6, 2}, {0x4b1b28, 2}
+    };
+    if (chance(70))
+        for (size_t i = 0; i < sizeof stored / sizeof stored[0]; i++)
+            if (chance(30)) for (uint32_t k = 0; k < stored[i][1]; k++) wr8(stored[i][0] + k, (uint8_t)rnd());
+    wr32(0x46f440, 1 + below(2));
+    wr16(0x47009a, (uint16_t)edge16());
+    wr16(0x4701f2, (uint16_t)edge16());
+    wr32(0x46ec0c, below(0x10000));
+}
+/* The start-up's relocation (0x408ceb) run again: its two tables of the
+ * game data's pointers first moved back (the game data is not in the
+ * snapshot), so that it leaves them as they were for the other inputs. */
+static void in_init(void)
+{
+    in_level_setup();
+    static const struct { uint32_t add, at, n; } tables[] = {{0x2b6701, 0x2c3565, 0x130b}, {0x2ccdb9, 0x2d9d95, 0x1359}};
+    const uint32_t base = rd32(0x556ac8);
+    for (size_t t = 0; t < 2; t++)
+        for (uint32_t i = 0; i < tables[t].n; i++) {
+            const uint32_t at = base + tables[t].at + 8 * i;
+            wr32(at, rd32(at) - (base + tables[t].add));
+        }
+}
 /* The menu mode's set-up (0x44607a) and the ending (0x446195): the menu's
  * state, the logos and the ending's pictures among its five, no key for up to
  * `idle` frames (to let the waits run out; sometimes under 40, for the
@@ -793,6 +850,18 @@ static void free_slot(uint32_t count1, uint32_t count2, uint16_t cap, uint32_t f
 }
 /* Core_AddEntry8: the 25-entry cue table, full in a third of the calls;
  * otherwise some entry is free (the scan has no bound). */
+/* Core_PrefaultMemory: a stretch of the data (sometimes empty, sometimes
+ * not a whole number of dwords), 1..8 rounds, one of the sound sets' primes
+ * (the shell's warm-up callbacks). */
+static void in_prefault(void)
+{
+    static const uint32_t primes[] = {0x4011db, 0x401041, 0x401046, 0x401050, 0x401055, 0x40105a, 0x40105f};
+    const uint32_t from = 0x46e000 + below(0xf0000);
+    WR_REG(R_ESI, 4, from);
+    WR_REG(R_ECX, 4, chance(10) ? from : from + (chance(20) ? below(16) : 4 * below(0x4000) + below(4)));
+    WR_REG(R_EBX, 4, 1 + below(8));
+    wr32(0x46ffb0, primes[below(7)]);
+}
 static void in_cue(void)
 {
     const bool full = chance(30);
@@ -4739,6 +4808,13 @@ static const target k_targets[] = {
     {"Core_Cmd09_Menu", f_4443ae, in_menu, 1},
     {"Core_Cmd22_MenuSetUp", f_44607a, in_menu_setup, 1},
     {"Core_Cmd15_Ending", f_446195, in_ending, 1},
+    {"Core_Cmd07_Init", f_408ceb, in_init, 1},
+    {"Core_Level1Setup", f_409067, in_level_setup, 1},
+    {"Core_Level2Setup", f_409f77, in_level_setup, 1},
+    {"Core_Level3Setup", f_40a306, in_level_setup, 1},
+    {"Core_Level4Setup", f_40a5db, in_level_setup, 1},
+    {"Core_Level5Setup", f_40a919, in_level_setup, 1},
+    {"Core_Level6Setup", f_40ab7c, in_level_setup, 1},
     {"Core_SetRecordFields", f_430874, in_set_record_fields, 10},
     {"Input_KeyboardP1_Layout2", f_416ba8, in_bind_keys, 10},
     {"Input_KeyboardP1_Layout3", f_416baf, in_bind_keys, 10},
@@ -4748,6 +4824,7 @@ static const target k_targets[] = {
     {"Input_KeyboardP2_Layout4", f_416c14, in_bind_keys, 10},
     {"Core_InsertRank", f_444a7c, in_insert_rank, 100},
     {"Core_AddEntry8", f_4137f4, in_cue, 50},
+    {"Core_PrefaultMemory", f_408ef2, in_prefault, 2},
     {"Core_PlayerDistance", f_41b494, in_player_distance, 50},
     {"Enemy_SpawnBullets", f_41b563, in_spawn_bullets, 50},
     {"Sound_PlayFromList", f_44705b, in_sound_list, 50},
@@ -4926,6 +5003,8 @@ int fuzz_run(const char *list)
             t->setup();
             call(t);
         }
+        if (data_put_back) memcpy(&mem[DATA_LO], data_at_start, sizeof data_at_start);
+        data_put_back = false;
         printf("fuzz: %s: %lu calls\n", t->name, n);
         done++;
     }

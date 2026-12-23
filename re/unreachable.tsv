@@ -827,3 +827,16 @@
 445a5f	Menu_Start	superseded by menus.c
 445e84	Menu_PickFlash	superseded by menus.c
 445a04	Menu_LeavePicture	superseded by menus.c
+408f1e	Core_RelocateGameData	superseded by levelsetup.c
+4094b1	Level1_Layers	superseded by levelsetup.c
+409710	Level1_Maps	superseded by levelsetup.c
+4097b2	Level1_BlockRows	superseded by levelsetup.c
+40983e	Level_ClearState	superseded by levelsetup.c
+40a14b	Level2_Layers	superseded by levelsetup.c
+40a4b7	Level3_Layers	superseded by levelsetup.c
+40a78c	Level4_Layers	superseded by levelsetup.c
+40aab6	Level5_Layers	superseded by levelsetup.c
+40ad2d	Level6_Layers	superseded by levelsetup.c
+4311f8	FinalBoss_ClearA	superseded by levelsetup.c
+431a72	FinalBoss_ClearB	superseded by levelsetup.c
+4328a7	FinalBoss_ClearC	superseded by levelsetup.c

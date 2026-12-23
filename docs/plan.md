@@ -94,10 +94,10 @@ Three stages; the first two are done, the third is the way to plain C.
 
 ### Stage C tasks
 
-Where it stands (2026-12-22, default build): 273 functions hand-written (128
-game-state entries, 143 register-exact, 2 unchecked), 788 unreachable or
-superseded ones stubbed (`re/unreachable.tsv`), 49 generated functions still
-linked (~0.03 MB of compiled code).
+Where it stands (2026-12-23, default build): 287 functions hand-written (135
+game-state entries, 144 register-exact, 8 unchecked), 801 unreachable or
+superseded ones stubbed (`re/unreachable.tsv`), 22 generated functions still
+linked (~0.01 MB of compiled code).
 
 Order from here:
 
@@ -446,7 +446,11 @@ Order from here:
           `0x445e84`), the ending `0x446195`, the menu mode's set-up
           `0x44607a` (`menus.c`, game-state entries; `0x445a04` plain C now,
           stubbed)
-  - [ ] Start-up and per-level set-up commands
+  - [x] Start-up and per-level set-up commands (`levelsetup.c`: the
+        start-up's relocation `0x408ceb`, the prefault `0x408ef2`, the six
+        levels' set-ups as game-state entries, their helpers plain C now and
+        stubbed; the level commands `0x408d06`..`0x408ea0` unchecked
+        dispatchers, as they run a whole level)
 - [ ] **Coverage**: more recordings, since a check only covers what is played,
       and the comparison ends with the generated code. Done: the special
       ships 1-8 (astro-bot's ship goals, two long recordings; until then no
