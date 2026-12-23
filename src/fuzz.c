@@ -741,6 +741,27 @@ static void in_menu(void)
     }
     wr32(0x5188ec, 0); wr32(0x5188f0, 0);
 }
+/* The menu mode's set-up (0x44607a) and the ending (0x446195): the menu's
+ * state, the logos and the ending's pictures among its five, no key for up to
+ * `idle` frames (to let the waits run out; sometimes under 40, for the
+ * first picture), then random keys (fire and quit
+ * more often: fire skips a wait, either ends a text, quit a picture) for up
+ * to 300 frames, then quit. */
+static void in_menu_show(unsigned idle)
+{
+    in_menu();
+    static const uint32_t at[5] = {0x55b5f0, 0x55b5f4, 0x55b5f8, 0x55b614, 0x55b618};
+    for (uint32_t i = 0; i < 5; i++) wr32(at[i], MENU_PICTURES + 0x150000 * i);
+    memset(loop_goal, 0xff, sizeof loop_goal);
+    loop_idle = chance(15) ? below(40) : below(idle);             /* (sometimes keys on the first picture) */
+    loop_until = loop_idle + below(300);
+    static const uint8_t ends[] = {4, 5, 0x19};
+    loop_pref = ends;
+    loop_npref = 3;
+    loop_pref_pct = 50;
+}
+static void in_menu_setup(void) { in_menu_show(800); }
+static void in_ending(void) { in_menu_show(4500); }           /* (the whole ending: about 3 500 frames) */
 static void in_set_record_fields(void) { wr32(0x4a95d0, below(5)); }
 static void in_bind_keys(void) { rand_bytes(G_KEY_LAYOUTS, 24); }
 /* 444a7c: a high-score table of 8 (name, score) pairs, scores descending. */
@@ -4716,6 +4737,8 @@ static const target k_targets[] = {
     {"Menu_NameLoop", f_444b5f, in_name_loop, 5},
     {"Menu_KeyLoop", f_44590c, in_key_loop, 5},
     {"Core_Cmd09_Menu", f_4443ae, in_menu, 1},
+    {"Core_Cmd22_MenuSetUp", f_44607a, in_menu_setup, 1},
+    {"Core_Cmd15_Ending", f_446195, in_ending, 1},
     {"Core_SetRecordFields", f_430874, in_set_record_fields, 10},
     {"Input_KeyboardP1_Layout2", f_416ba8, in_bind_keys, 10},
     {"Input_KeyboardP1_Layout3", f_416baf, in_bind_keys, 10},

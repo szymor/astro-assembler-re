@@ -461,20 +461,27 @@ HAND_FN(44590c)
 
 /* ---- the menu command (0x4443ae) ------------------------------------------ */
 
-/* The slide-in's start (0x446608) of the picture ESI = `picture`, from EDX =
- * `edx`; `wide`: the attract screens' steps (0x23, 0x19, 27 frames), else
- * the menus' (0x20, 0x20, 21 frames). `call`: the CALL's address. */
-static void slide(uint32_t picture, uint32_t edx, bool wide, uint32_t call)
+/* The slide-in's start (0x446608) of the picture ESI = `picture`, with EBX =
+ * `ebx`, from EDX = `edx` (the glow's brightness, 16.16), its steps and
+ * frames (0x50f2b0, 0x50f2b4, 0x50f2a8); `slide`'s `wide`: the attract
+ * screens' (0x23, 0x19, 27 frames), else the menus' (0x20, 0x20, 21
+ * frames). `call`: the CALL's address. */
+static void slide_steps(uint32_t picture, uint32_t ebx, uint32_t edx, uint32_t step0, uint32_t step1,
+                        uint32_t frames, uint32_t call)
 {
     WR_REG(R_EAX, 4, 0);
-    WR_REG(R_EBX, 4, 0);
+    WR_REG(R_EBX, 4, ebx);
     WR_REG(R_EDX, 4, edx);
     WR_REG(R_ESI, 4, picture);
     wr32(0x46ff5cu, 0x96ab8b5du);
-    wr32(0x50f2b0u, wide ? 0x23 : 0x20);
-    wr32(0x50f2b4u, wide ? 0x19 : 0x20);
-    wr32(0x50f2a8u, wide ? 0x1b : 0x15);
+    wr32(0x50f2b0u, step0);
+    wr32(0x50f2b4u, step1);
+    wr32(0x50f2a8u, frames);
     core_call(f_446608, call + 5);
+}
+static void slide(uint32_t picture, uint32_t edx, bool wide, uint32_t call)
+{
+    slide_steps(picture, 0, edx, wide ? 0x23 : 0x20, wide ? 0x19 : 0x20, wide ? 0x1b : 0x15, call);
 }
 /* The text whose records the list `list` points to (0x4468c1) in the font
  * `font` (0x510998 or 0x5109b4), then revealed (0x445aca, the next CALL);
@@ -987,6 +994,72 @@ quit:                                                       /* 0x4459e5 */
     result = 1;
 leave_menu:
     wr32(0x556ae8u, result);
+    entry_regs_restore(&regs);
+    x86_ret();
+}
+
+/* ---- the menu mode's set-up (0x44607a) and the ending (0x446195) ---------- */
+
+/* The menu mode's set-up: three logos slid in and shown in turn, the quit
+ * key ending it (fire only skips a logo's wait). */
+HAND_FN(44607a)
+{
+    static const struct { uint32_t picture, ebx, edx, step1, frames, call, wait, wait_call; } k_logos[] = {
+        {0x55b5f0u, 0, 0xc00000u, 0x19, 0x1b, 0x4460bcu, 0xb4, 0x4460d9u},
+        {0x55b5f8u, 0x20000u, 0, 0x0f, 0x6b, 0x44611bu, 0xdc, 0x446134u},
+        {0x55b5f4u, 0, 0, 0x14, 0x22, 0x446176u, 0x32, 0x44618fu},
+    };
+    const entry_regs regs = entry_regs_save();
+    core_call(f_445a93, 0x44607fu);
+    for (size_t i = 0; i < sizeof k_logos / sizeof k_logos[0]; i++) {
+        slide_steps(rd32(k_logos[i].picture), k_logos[i].ebx, k_logos[i].edx, 0x23, k_logos[i].step1,
+                    k_logos[i].frames, k_logos[i].call);
+        if (reveal(k_logos[i].call + 5) == 1) break;
+        timed(k_logos[i].wait, k_logos[i].wait_call);
+    }
+    entry_regs_restore(&regs);
+    x86_ret();
+}
+
+/* The ending: both players' level set to 6, the music (0x401145 with
+ * 0x556b2c = 0x10), a picture, then six screens of the same picture with one
+ * or two texts (the second in the other font), each shown for a while; the
+ * quit key on a picture, or any key on a text, skips to the last picture,
+ * which leaves as the menu does. */
+HAND_FN(446195)
+{
+    /* The CALLs' addresses: the slide-in, the texts' (list[0] in the font
+     * 0x5109b4, list[1] in 0x510998; 0 for none), the wait. */
+    static const struct { uint32_t slide, list[2], text_call[2], wait, wait_call; } k_screens[] = {
+        {0x44625eu, {0x518478u, 0x518480u}, {0x446280u, 0x4462a1u}, 0x168, 0x4462bdu},
+        {0x4462ffu, {0, 0x518494u}, {0, 0x446321u}, 0x1a4, 0x44633du},
+        {0x44637fu, {0x5184a0u, 0x5184a8u}, {0x4463a1u, 0x4463c2u}, 0x12c, 0x4463deu},
+        {0x446420u, {0x5184b4u, 0x5184bcu}, {0x446442u, 0x446463u}, 0x12c, 0x44647fu},
+        {0x4464c1u, {0x5184ccu, 0x5184d4u}, {0x4464e3u, 0x446504u}, 0x1a4, 0x446520u},
+        {0x446562u, {0, 0x518500u}, {0, 0x446580u}, 0x168, 0x446598u},
+    };
+    const entry_regs regs = entry_regs_save();
+    wr32(0x4c1d9cu, 6);
+    wr32(0x4c1da0u, 6);
+    core_call(f_445a93, 0x4461aeu);
+    wr16(0x556b2cu, 0x10);
+    shell(0x401145u, 0x4461c6u);
+    slide(rd32(0x55b614u), 0xc00000u, true, 0x446203u);
+    if (reveal(0x446208u) != 1) timed(0x12c, 0x44621cu);
+    for (size_t i = 0; i < sizeof k_screens / sizeof k_screens[0]; i++) {
+        slide(rd32(0x55b618u), 0xc00000u, true, k_screens[i].slide);
+        if (reveal(k_screens[i].slide + 5) == 1) goto last;
+        for (unsigned t = 0; t < 2; t++)
+            if (k_screens[i].list[t] && page(k_screens[i].list[t], t ? 0x510998u : 0x5109b4u, k_screens[i].text_call[t]))
+                goto last;
+        timed(k_screens[i].wait, k_screens[i].wait_call);
+    }
+last:
+    slide(rd32(0x55b618u), 0xc00000u, true, 0x4465dau);
+    reveal(0x4465dfu);
+    timed(0x14, 0x4465eeu);
+    core_call(menu_leave_picture, 0x4465f8u);
+    shell(0x401104u, 0x446607u);
     entry_regs_restore(&regs);
     x86_ret();
 }

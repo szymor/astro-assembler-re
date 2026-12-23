@@ -826,3 +826,4 @@
 445987	Menu_KeyLines	superseded by menus.c
 445a5f	Menu_Start	superseded by menus.c
 445e84	Menu_PickFlash	superseded by menus.c
+445a04	Menu_LeavePicture	superseded by menus.c

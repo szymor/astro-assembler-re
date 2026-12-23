@@ -94,10 +94,10 @@ Three stages; the first two are done, the third is the way to plain C.
 
 ### Stage C tasks
 
-Where it stands (2026-12-22, default build): 271 functions hand-written (126
-game-state entries, 143 register-exact, 2 unchecked), 787 unreachable or
-superseded ones stubbed (`re/unreachable.tsv`), 52 generated functions still
-linked (~0.04 MB of compiled code).
+Where it stands (2026-12-22, default build): 273 functions hand-written (128
+game-state entries, 143 register-exact, 2 unchecked), 788 unreachable or
+superseded ones stubbed (`re/unreachable.tsv`), 49 generated functions still
+linked (~0.03 MB of compiled code).
 
 Order from here:
 
@@ -442,9 +442,10 @@ Order from here:
           together with the menu `0x4443ae` and its `0x445a5f`,
           `0x445e84`, since the screens jump back into the menu's loop;
           the menu is a game-state entry, the rest plain C now, stubbed)
-    - [ ] The commands: the menu `0x4443ae` (with `0x445a04`, `0x445a5f`,
+    - [x] The commands: the menu `0x4443ae` (with `0x445a04`, `0x445a5f`,
           `0x445e84`), the ending `0x446195`, the menu mode's set-up
-          `0x44607a`
+          `0x44607a` (`menus.c`, game-state entries; `0x445a04` plain C now,
+          stubbed)
   - [ ] Start-up and per-level set-up commands
 - [ ] **Coverage**: more recordings, since a check only covers what is played,
       and the comparison ends with the generated code. Done: the special
