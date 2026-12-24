@@ -518,6 +518,12 @@ Order from here:
           field's stay explicit (`rd16(PL_AT(p, speed))`); the set-up's store
           tables (`levelsetup.c`) and the fuzz inputs' raw addresses left as
           they are
+    - [x] The shots: the players' eleven lists and the enemies' four
+          (bullets, hazards, shapes, polygons) with their kinds, in 13 files.
+          The lists lie one after the other, which confirms the records'
+          sizes and counts. Checked also by comparing the compiled code with
+          that from before the change: the same but for the registers used
+          in `enemyshots.c` and two long statements split in `weapons.c`
 - [x] **Build without the recompiler**: the generated code moves to an
       optional reference build (kept as the oracle for checks); the default
       build needs neither the Ghidra export nor `recomp.py`. Done:

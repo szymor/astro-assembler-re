@@ -39,7 +39,6 @@
 #define G_BOX_B         0x47088eu
 #define G_EFFECTS_1     0x4accceu   /* word: effects in the slots, layers 0 and 1 */
 #define G_EFFECTS_2     0x4accd0u   /* word: the same, layer 2 */
-#define G_BLASTS        0x4b0ca8u   /* word: blasts */
 
 static void set16(unsigned r, uint32_t v) { WR_REG(r, 2, v & 0xffff); }
 static void set32(unsigned r, uint32_t v) { WR_REG(r, 4, v); }
@@ -60,31 +59,33 @@ enum { GUN, MISSILE, BOMB, SMALL, WAVE, STAR, HEAVY, BEAM, BLAST, BLAST_EDGE, SH
 static const struct {
     uint32_t count, base, stride, score;    /* score: the shot's owner field */
 } k_weapons[WEAPONS] = {
-    [GUN]        = {0x4b08e4, 0x51db34, 0x0c, 0x08},
-    [MISSILE]    = {0x4b093c, 0x51ddea, 0x26, 0x22},
-    [BOMB]       = {0x4b0a10, 0x51e058, 0x18, 0x14},
-    [SMALL]      = {0x4b0bb0, 0x51e4b0, 0x10, 0x0c},
-    [WAVE]       = {0x4b0aa0, 0x51e3c4, 0x0c, 0x08},
-    [STAR]       = {0x4b0c60, 0x51e6f4, 0x0c, 0x08},
-    [HEAVY]      = {0x4b0c94, 0x51ed82, 0x0e, 0x0a},
-    [BEAM]       = {0x4b0d80, 0x51f0ca, 0x1a, 0x16},
-    [BLAST]      = {G_BLASTS, 0x51ef10, 0x24, 0x20},
-    [BLAST_EDGE] = {G_BLASTS, 0x51ef10, 0x24, 0x20},
+    [GUN]        = {GUN_SHOTS_COUNT, GUN_SHOTS, sizeof(shot_record), offsetof(shot_record, owner)},
+    [MISSILE]    = {BOMBS_COUNT, BOMBS, sizeof(bomb_record), offsetof(bomb_record, owner)},
+    [BOMB]       = {SHIP1_SHOTS_COUNT, SHIP1_SHOTS, sizeof(ship1_record), offsetof(ship1_record, owner)},
+    [SMALL]      = {MISSILES_COUNT, MISSILES, sizeof(missile_record), offsetof(missile_record, owner)},
+    [WAVE]       = {SHIP2_SHOTS_COUNT, SHIP2_SHOTS, sizeof(shot_record), offsetof(shot_record, owner)},
+    [STAR]       = {SHIP3_SHOTS_COUNT, SHIP3_SHOTS, sizeof(shot_record), offsetof(shot_record, owner)},
+    [HEAVY]      = {BEAMS_COUNT, BEAMS, sizeof(beam_record), offsetof(beam_record, owner)},
+    [BEAM]       = {SATELLITES_COUNT, SATELLITES, sizeof(satellite_record), offsetof(satellite_record, owner)},
+    [BLAST]      = {CHARGES_COUNT, CHARGES, sizeof(charge_record), offsetof(charge_record, owner)},
+    [BLAST_EDGE] = {CHARGES_COUNT, CHARGES, sizeof(charge_record), offsetof(charge_record, owner)},
 };
 
 static box shot_box(int w, uint32_t s)
 {
     switch (w) {
-    case GUN:     return sized(rd16(s + 2) + 0x1au, rd16(s) - 0x2eu, 8, 0xe);
-    case MISSILE: return sized(rd16(s + 2) + 4u, sar(rd16(s + 4), 5) + 4u, 8, 0x12);
-    case BOMB:    return sized(rd16(s + 6) + 6u, rd16(s + 2) - 0x1au, 0xa, 0xc);
-    case SMALL:   return sized(sar(rd16(s + 2), 5) + 0x14u, sar(rd16(s + 4), 5) + 0x10u, 0xa, 8);
-    case WAVE:    return sized(rd16(s + 2) + 0x1eu, rd16(s) - 0x3cu, 0x16, 0x18);
-    case STAR:    return sized(rd16(s + 2) + 0x22u, rd16(s) - 0x34u, 0xa, 0x10);
-    case HEAVY:   return sized(rd16(s + 2) + 6u, rd16(s) - 0x20u, 0x14, 0x1c);
-    case BEAM:    return sized(rd16(s + 0xc) + 0xcu, rd16(s + 0xe) + 0xau, 0x20, 0x1c);
-    case BLAST:   return sized(rd16(s + 2) + rd16(s + 0xc), rd16(s + 4) + rd16(s + 0xe), rd16(s + 0x10), rd16(s + 0x12));
-    default:      return sized(rd16(s + 2) + rd16(s + 0x14), rd16(s + 4) + rd16(s + 0x16), rd16(s + 0x18), rd16(s + 0x1a));
+    case GUN:     return sized(GET(shot_record, s, x) + 0x1au, GET(shot_record, s, y) - 0x2eu, 8, 0xe);
+    case MISSILE: return sized(GET(bomb_record, s, x) + 4u, sar(GET(bomb_record, s, y), 5) + 4u, 8, 0x12);
+    case BOMB:    return sized(rd16(AT(ship1_record, s, x) + 2) + 6u, rd16(AT(ship1_record, s, y) + 2) - 0x1au, 0xa, 0xc);
+    case SMALL:   return sized(sar(GET(missile_record, s, x), 5) + 0x14u, sar(GET(missile_record, s, y), 5) + 0x10u, 0xa, 8);
+    case WAVE:    return sized(GET(shot_record, s, x) + 0x1eu, GET(shot_record, s, y) - 0x3cu, 0x16, 0x18);
+    case STAR:    return sized(GET(shot_record, s, x) + 0x22u, GET(shot_record, s, y) - 0x34u, 0xa, 0x10);
+    case HEAVY:   return sized(GET(beam_record, s, x) + 6u, GET(beam_record, s, y) - 0x20u, 0x14, 0x1c);
+    case BEAM:    return sized(GET(satellite_record, s, x) + 0xcu, GET(satellite_record, s, y) + 0xau, 0x20, 0x1c);
+    case BLAST:   return sized(GET(charge_record, s, x) + GET(charge_record, s, core_x), GET(charge_record, s, y) + GET(charge_record, s, core_y),
+                               GET(charge_record, s, core_w), GET(charge_record, s, core_h));
+    default:      return sized(GET(charge_record, s, x) + GET(charge_record, s, edge_x), GET(charge_record, s, y) + GET(charge_record, s, edge_y),
+                               GET(charge_record, s, edge_w), GET(charge_record, s, edge_h));
     }
 }
 
@@ -173,9 +174,9 @@ static const target
                   .damage = {8, 0, 30, 14, 25, 7, 35, 0, 0, 0, 10}, .layer = 2, .alive = ALWAYS, .blast_wear = 10, .boss = true},
     k_mover    = {.handlers = 0x470d94, .count = 0x4aa27c, .alive = ALWAYS, .blast_wear = 10},
     /* those that only stop beams and sweeping ships: their end is brought on (absorbed, below) */
-    k_shot     = {.handlers = 0x470898, .count = 0x4b1048},
-    k_hazard   = {.handlers = 0x4708c4, .count = 0x4b135a},
-    k_shape    = {.handlers = 0x4708f0, .count = 0x4b16b6};
+    k_shot     = {.handlers = 0x470898, .count = BULLETS_COUNT},
+    k_hazard   = {.handlers = 0x4708c4, .count = HAZARDS_COUNT},
+    k_shape    = {.handlers = 0x4708f0, .count = SHAPES_COUNT};
 
 /* None of them left. */
 static bool gone(const target *t, uint32_t e)
@@ -205,34 +206,34 @@ static void spark(int w, uint32_t s, int layer)
     unsigned shift = 0;                 /* x in 1/32 pixels */
     switch (w) {
     case GUN:
-        x = (uint16_t)(rd16(s + 2) - 0x22); y = (uint16_t)(rd16(s) - 0x6e);
+        x = (uint16_t)(GET(shot_record, s, x) - 0x22); y = (uint16_t)(GET(shot_record, s, y) - 0x6e);
         sound_at = 0x447439; volume = 0x3a2;
         break;
     case MISSILE: {
-        const uint32_t type = rd32(rd32(rd32(s + 0x22) + 0x4b0940u));
-        x = rd16(s + 2); y = (uint16_t)(sar(rd16(s + 4), 5) + rd16(s + 0xc) - 0x40); dx = 0x1c;
+        const uint32_t type = rd32(rd32(GET(bomb_record, s, owner) + 0x4b0940u));
+        x = GET(bomb_record, s, x); y = (uint16_t)(sar(GET(bomb_record, s, y), 5) + GET(bomb_record, s, h) - 0x40); dx = 0x1c;
         sound_at = 0x44740f; volume = type * 6 + 0x3ac;
         frames = rd32(type * 4 + 0x4ae508u);
         break;
     }
     case BOMB:
-        x = (uint16_t)(rd16(s + 6) - 0x34); y = (uint16_t)(rd16(s + 2) - 0x3e);
+        x = (uint16_t)(rd16(AT(ship1_record, s, x) + 2) - 0x34); y = (uint16_t)(rd16(AT(ship1_record, s, y) + 2) - 0x3e);
         frame = 0x4ae464; height = 0x2a; volume = 0x3a2;
         break;
     case SMALL:
-        x = rd16(s + 2); y = (uint16_t)(sar(rd16(s + 4), 5) - 0x23); dx = 0x16; shift = 5;
+        x = GET(missile_record, s, x); y = (uint16_t)(sar(GET(missile_record, s, y), 5) - 0x23); dx = 0x16; shift = 5;
         sound_at = 0x44740f; volume = 0x3bb; frames = 0x4ae53c;
         break;
     case WAVE:
-        x = (uint16_t)(rd16(s + 2) - 0x17); y = (uint16_t)(rd16(s) - 0x76);
+        x = (uint16_t)(GET(shot_record, s, x) - 0x17); y = (uint16_t)(GET(shot_record, s, y) - 0x76);
         frames = 0x4ae5c4;
         break;
     case STAR:
-        x = (uint16_t)(rd16(s + 2) - 0xd); y = (uint16_t)(rd16(s) - 0x5f);
+        x = (uint16_t)(GET(shot_record, s, x) - 0xd); y = (uint16_t)(GET(shot_record, s, y) - 0x5f);
         frame = 0x4ae43c; width = 0x35; height = 0x2d; last = 8;
         break;
     default: /* HEAVY */
-        x = (uint16_t)(rd16(s + 2) - 0x30); y = (uint16_t)(rd16(s) - 0x5a);
+        x = (uint16_t)(GET(beam_record, s, x) - 0x30); y = (uint16_t)(GET(beam_record, s, y) - 0x5a);
         frames = 0x4ae5d4; volume = 0x384;
         break;
     }
@@ -244,7 +245,7 @@ static void spark(int w, uint32_t s, int layer)
         wr16(slot + 4, 0);
         wr16(slot + 6, x);
         wr16(slot + 8, (uint16_t)(y * 0x1e));
-        if (w == GUN) frames = rd32(rd32(s + 8) + 0x4ae59cu);       /* by its owner */
+        if (w == GUN) frames = rd32(GET(shot_record, s, owner) + 0x4ae59cu);       /* by its owner */
         if (!frame) frame = rd32(frames + (core_random() & 0xcu));
         wr32(slot, frame);
         wr16(slot + 0xa, width);
@@ -264,23 +265,23 @@ static void spark(int w, uint32_t s, int layer)
  * used up bursts. True when that was the last. */
 static bool wear_blast(uint32_t s, uint16_t wear, int layer)
 {
-    const int left = s16(s) - (int16_t)wear;
-    wr16(s, (uint16_t)left);
+    const int left = (int16_t)GET(charge_record, s, power) - (int16_t)wear;
+    SET(charge_record, s, power, (uint16_t)left);
     if (left > 0) return false;
-    const uint32_t strength = rd32(s + 0x1c);                       /* (times 2) */
+    const uint32_t strength = GET(charge_record, s, strength);                       /* (times 2) */
     const uint32_t slot = free_slot200();
     if (slot) {
         copy_forward(slot, strength * 0xa + 0x4b0d30u, 0x14);
         wr16(slot + 0x10, (uint16_t)(0x800 + layer));
-        const uint16_t x = (uint16_t)(rd16(s + 2) + rd16(slot + 6));
+        const uint16_t x = (uint16_t)(GET(charge_record, s, x) + rd16(slot + 6));
         wr16(slot + 6, layer == 0 ? sar(x, 1) : (uint16_t)(x + rd16(G_SCROLL_X)));
-        wr16(slot + 8, (uint16_t)(rd16(slot + 8) + rd16(s + 4) * 0x1e));
+        wr16(slot + 8, (uint16_t)(rd16(slot + 8) + GET(charge_record, s, y) * 0x1e));
         effect_count(layer);
     }
-    sound_panned(0x447559, (uint32_t)(int32_t)s16(s + 2), strength * 0xc + 0x3a0);
-    wr16(s, 0);
-    wr16(G_BLASTS, (uint16_t)(rd16(G_BLASTS) - 1));
-    return !rd16(G_BLASTS);
+    sound_panned(0x447559, (uint32_t)(int32_t)s16(AT(charge_record, s, x)), strength * 0xc + 0x3a0);
+    SET(charge_record, s, power, 0);
+    wr16(CHARGES_COUNT, (uint16_t)(rd16(CHARGES_COUNT) - 1));
+    return !rd16(CHARGES_COUNT);
 }
 
 /* ---- a hit ------------------------------------------------------------------------------ */
@@ -290,15 +291,15 @@ static uint16_t damage(const target *t, int w, uint32_t s)
     if (!t->tables) return 0;
     switch (w) {
     case MISSILE:
-        return rd16(rd32(rd32(rd32(s + 0x22) + 0x4b0940u)) * 2 + t->tables);
+        return rd16(rd32(rd32(GET(bomb_record, s, owner) + 0x4b0940u)) * 2 + t->tables);
     case BEAM: {                                                    /* its first frame, near the top: less */
-        const bool starting = rd16(s + 2) <= 0x28 && rd16(s + 0x14) == rd16(s);
+        const bool starting = GET(satellite_record, s, phase) <= 0x28 && GET(satellite_record, s, turn) == GET(satellite_record, s, life);
         return rd16(t->tables + 0xa + (starting ? 0 : 2));
     }
     case BLAST:
-        return rd16(rd32(s + 0x1c) + t->tables + (t == &k_armoured ? 0xau : 0xeu));
+        return rd16(GET(charge_record, s, strength) + t->tables + (t == &k_armoured ? 0xau : 0xeu));
     case BLAST_EDGE:
-        return rd16(rd32(s + 0x1c) + t->tables + (t == &k_armoured ? 0xau : 0x16u));
+        return rd16(GET(charge_record, s, strength) + t->tables + (t == &k_armoured ? 0xau : 0x16u));
     default:
         return t->damage[w];
     }
@@ -308,8 +309,8 @@ static uint16_t damage(const target *t, int w, uint32_t s)
 static uint16_t armour_damage(int w, uint32_t s)
 {
     static const uint8_t fixed[WEAPONS] = {4, 0, 8, 4, 7, 4, 8, 0, 0, 0, 4};
-    if (w == MISSILE) return rd16(rd32(rd32(rd32(s + 0x22) + 0x4b0940u)) * 2 + 0x496ebau);
-    if (w == BLAST || w == BLAST_EDGE) return rd16(rd32(s + 0x1c) + 0x496ec4u);
+    if (w == MISSILE) return rd16(rd32(rd32(GET(bomb_record, s, owner) + 0x4b0940u)) * 2 + 0x496ebau);
+    if (w == BLAST || w == BLAST_EDGE) return rd16(GET(charge_record, s, strength) + 0x496ec4u);
     return fixed[w];
 }
 
@@ -322,10 +323,10 @@ static void shake_boss(const target *t, int w, uint32_t s, uint32_t e, blow *hit
     case HEAVY: loss = t->shake == SHAKE_ARM ? 0x23 : 0x32; hit->strength = 0x28; hit->frames = 0x10; break;
     case SHIP:  loss = 8; hit->strength = 0x28; hit->frames = 0x30; break;
     case BLAST:
-        if (rd16(s)) return;                                        /* only as it bursts */
+        if (GET(charge_record, s, power)) return;                                        /* only as it bursts */
         loss = 0x64;
-        hit->strength = rd16(rd32(s + 0x1c) + t->shake_tables);
-        hit->frames = rd16(rd32(s + 0x1c) + t->shake_tables + 8);
+        hit->strength = rd16(GET(charge_record, s, strength) + t->shake_tables);
+        hit->frames = rd16(GET(charge_record, s, strength) + t->shake_tables + 8);
         break;
     default: return;
     }
@@ -363,12 +364,13 @@ static void hit_target(const target *t, int w, uint32_t s, uint32_t e)
 static void absorbed(const target *t, uint32_t e)
 {
     if (t == &k_shape) {
-        const uint32_t type = rd32(rd16(e + 0x16) + 0x4b16b8u);
-        wr32(e + 0x1a, rd32(type + 0x18) + rd32(type + 0x1c));
-        wr16(e, 1);
+        const uint32_t type = rd32(GET(shape_record, e, kind) + SHAPE_KINDS);
+        SET(shape_record, e, picture, GET(shape_spec, type, loop) + GET(shape_spec, type, loop_step));
+        SET(shape_record, e, home, 1);
     } else {
-        const uint32_t type = t == &k_shot ? rd32(rd16(e + 0xa) + 0x4b1050u) : rd32(rd16(e + 0x16) + 0x4b1634u);
-        wr16(e, rd16(type + 1));
+        const uint32_t type = t == &k_shot ? rd32(GET(bullet_record, e, kind) + BULLET_KINDS)
+                                           : rd32(GET(hazard_record, e, kind) + HAZARD_KINDS);
+        SET(bullet_record, e, picture, GET(bullet_spec, type, loop));       /* (a hazard's are at the same place) */
     }
 }
 
@@ -516,26 +518,44 @@ static state whole(uint32_t e) { return !rd16(e) ? FREE : rd16(e) != 1 || F(6) ?
 static state bit_1(uint32_t e) { return !rd16(e) ? FREE : rd16(e) & 2 ? TESTED : SKIPPED; }
 
 /* Enemy shots, hazards and shapes, by their type records, until their end. */
-static uint32_t shot_type(uint32_t e) { return rd32(F(0xa) + 0x4b1050u); }
-static uint32_t hazard_type(uint32_t e) { return rd32(F(0x16) + 0x4b1634u); }
-static uint32_t shape_type(uint32_t e) { return rd32(F(0x16) + 0x4b16b8u); }
-static state shot_state(uint32_t e) { return !rd16(e) ? FREE : rd16(e) < rd16(shot_type(e) + 1) ? TESTED : SKIPPED; }
-static state hazard_state(uint32_t e) { return !rd16(e) ? FREE : rd16(e) < rd16(hazard_type(e) + 1) ? TESTED : SKIPPED; }
-static state shape_state(uint32_t e) { return !rd16(e) ? FREE : rd32(e + 0x1a) <= rd32(shape_type(e) + 0x18) ? TESTED : SKIPPED; }
+static uint32_t shot_type(uint32_t e) { return rd32(GET(bullet_record, e, kind) + BULLET_KINDS); }
+static uint32_t hazard_type(uint32_t e) { return rd32(GET(hazard_record, e, kind) + HAZARD_KINDS); }
+static uint32_t shape_type(uint32_t e) { return rd32(GET(shape_record, e, kind) + SHAPE_KINDS); }
+static state shot_state(uint32_t e)
+{
+    return !GET(bullet_record, e, picture) ? FREE :
+           GET(bullet_record, e, picture) < GET(bullet_spec, shot_type(e), loop) ? TESTED : SKIPPED;
+}
+static state hazard_state(uint32_t e)
+{
+    return !GET(hazard_record, e, picture) ? FREE :
+           GET(hazard_record, e, picture) < GET(hazard_spec, hazard_type(e), loop) ? TESTED : SKIPPED;
+}
+static state shape_state(uint32_t e)
+{
+    return !GET(shape_record, e, home) ? FREE :
+           GET(shape_record, e, picture) <= GET(shape_spec, shape_type(e), loop) ? TESTED : SKIPPED;
+}
 static box shot_target_box(uint32_t e)
 {
     const uint32_t ty = shot_type(e);
-    return sized(sar(F(4), 4) - scroll() + rd16(ty + 0x16), sar(F(2), 4) + (uint32_t)rd16(ty + 0x18), rd16(ty + 0x1a), rd16(ty + 0x1c));
+    return sized(sar(GET(bullet_record, e, x), 4) - scroll() + GET(bullet_spec, ty, box_x),
+                 sar(GET(bullet_record, e, y), 4) + (uint32_t)GET(bullet_spec, ty, box_y),
+                 GET(bullet_spec, ty, box_w), GET(bullet_spec, ty, box_h));
 }
 static box hazard_box(uint32_t e)
 {
     const uint32_t ty = hazard_type(e);
-    return sized(fix_rounded(e + 2) - scroll() - rd16(ty + 0x18), fix_rounded(e + 6) - rd16(ty + 0x1a), rd16(ty + 0x1c), rd16(ty + 0x1e));
+    return sized(fix_rounded(AT(hazard_record, e, x)) - scroll() - GET(hazard_spec, ty, box_x),
+                 fix_rounded(AT(hazard_record, e, y)) - GET(hazard_spec, ty, box_y),
+                 GET(hazard_spec, ty, box_w), GET(hazard_spec, ty, box_h));
 }
 static box shape_box(uint32_t e)
 {
     const uint32_t ty = shape_type(e);
-    return sized(fix_rounded(e + 2) - rd16(ty + 0x10), fix_rounded(e + 6) - rd16(ty + 0x12), rd16(ty + 0x14), rd16(ty + 0x16));
+    return sized(fix_rounded(AT(shape_record, e, x)) - GET(shape_spec, ty, box_x),
+                 fix_rounded(AT(shape_record, e, y)) - GET(shape_spec, ty, box_y),
+                 GET(shape_spec, ty, box_w), GET(shape_spec, ty, box_h));
 }
 
 static box pickup_box(uint32_t e) { return sized(F(2) - scroll() + 2, y30(e + 4) - 0x20, 0x28, 0xe); }
@@ -676,9 +696,9 @@ static void pass_final(void)
     static const list k_##addr = {t, count, base, stride, state, box};      \
     PASS(addr, pass(&k_##addr))
 
-LIST(434c32, &k_shot,     0x4b1048, 0x51f498, 0x0c, shot_state, shot_target_box)
-LIST(434cc7, &k_hazard,   0x4b135a, 0x51fb94, 0x18, hazard_state, hazard_box)
-LIST(434d5c, &k_shape,    0x4b16b6, 0x51fd6e, 0x1e, shape_state, shape_box)
+LIST(434c32, &k_shot,     BULLETS_COUNT, BULLETS, sizeof(bullet_record), shot_state, shot_target_box)
+LIST(434cc7, &k_hazard,   HAZARDS_COUNT, HAZARDS, sizeof(hazard_record), hazard_state, hazard_box)
+LIST(434d5c, &k_shape,    SHAPES_COUNT, SHAPES, sizeof(shape_record), shape_state, shape_box)
 LIST(434df0, &k_pickup,   0x471006, 0x51f3b8, 0x08, only_1, pickup_box)
 LIST(434e68, &k_object1,  0x4711b6, 0x528f14, 0x14, only_1, object1_box)
 LIST(434ee0, &k_object2,  0x496334, 0x52a908, 0x44, unless_6, object2_box)

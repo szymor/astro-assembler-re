@@ -33,22 +33,22 @@ HAND_FN(408cf1)
  */
 static void start_object28_r(regs32 *r)
 {
-    wr16(0x4b1b28u, inc16(rd16(0x4b1b28u)));
-    uint32_t e = 0x520220u;
-    do e += 0x1c; while (rd16(e) != 0);
-    wr16(e, 1);
-    wr32(e + 2, r->ecx);
-    wr32(e + 6, r->eax);
-    wr16(e + 0x12, 0);
-    wr16(e + 0x14, rd16(0x46ff42u));
-    wr16(e + 0x16, (uint16_t)r->ebx);
-    wr16(e + 0x18, (uint16_t)r->edx);
-    wr16(e + 0x1a, rd16(0x46ff44u));
+    wr16(POLYGONS_COUNT, inc16(rd16(POLYGONS_COUNT)));
+    uint32_t e = POLYGONS;
+    do e += sizeof(polygon_record); while (GET(polygon_record, e, live) != 0);
+    SET(polygon_record, e, live, 1);
+    SET(polygon_record, e, x, r->ecx);
+    SET(polygon_record, e, y, r->eax);
+    SET(polygon_record, e, fall, 0);
+    SET(polygon_record, e, fall_step, rd16(0x46ff42u));
+    SET(polygon_record, e, skip, (uint16_t)r->ebx);
+    SET(polygon_record, e, kind, (uint16_t)r->edx);
+    wr16(AT(polygon_record, e, scrolls), rd16(0x46ff44u));
     const uint32_t edi = add32(r->edi, rd32(G_ARENA_BASE));
     const uint32_t eax = (uint32_t)(int32_t)(int16_t)rd16(edi + 0x1f4f74u);
     const uint32_t ebx = (uint32_t)(int32_t)(int16_t)rd16(edi + 0x1f4f76u);
-    wr32(e + 0xe, eax);
-    wr32(e + 0xa, ebx);
+    SET(polygon_record, e, sine, eax);
+    SET(polygon_record, e, cosine, ebx);
     r->edi = edi;
     r->eax = eax;
     r->ebx = ebx;

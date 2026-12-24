@@ -38,22 +38,22 @@ static bool loop_count_r(regs32 *r, uint32_t counter_at, uint16_t *cx)
 HAND_FN(41bd40)
 {
     uint16_t cx;
-    if (loop_count(0x4b16b6, &cx)) {
-        uint32_t edi = 0x51fd6e;
+    if (loop_count(SHAPES_COUNT, &cx)) {
+        uint32_t edi = SHAPES;
         for (;;) {
-            edi = add32(edi, 0x1e);
-            cmp16(rd16(edi), 0);
+            edi = add32(edi, sizeof(shape_record));
+            cmp16(GET(shape_record, edi, home), 0);
             if (flag(R_ZF)) continue;
-            const uint32_t esi = rd32(rd16(edi + 0x16) + 0x4b16b8);
-            uint32_t eax = rd32(esi + 0x18);
+            const uint32_t esi = rd32(GET(shape_record, edi, kind) + SHAPE_KINDS);
+            uint32_t eax = GET(shape_spec, esi, loop);
             WR_REG(R_ESI, 4, esi);
             WR_REG(R_EAX, 4, eax);
-            cmp32(rd32(edi + 0x1a), eax);
+            cmp32(GET(shape_record, edi, picture), eax);
             if (!(cond_a())) {
-                eax = add32(eax, rd32(esi + 0x1c));
+                eax = add32(eax, GET(shape_spec, esi, loop_step));
                 WR_REG(R_EAX, 4, eax);
-                wr32(edi + 0x1a, eax);
-                wr16(edi, 1);
+                SET(shape_record, edi, picture, eax);
+                SET(shape_record, edi, home, 1);
             }
             cx = dec16(cx);
             if (flag(R_ZF)) break;
@@ -69,19 +69,19 @@ HAND_FN(41bd40)
 static void step_entries_a_r(regs32 *r)
 {
     uint16_t cx;
-    if (loop_count_r(r, 0x4b08e4, &cx)) {
-        uint32_t edi = 0x51db34;
+    if (loop_count_r(r, GUN_SHOTS_COUNT, &cx)) {
+        uint32_t edi = GUN_SHOTS;
         for (;;) {
-            edi = add32(edi, 0xc);
-            cmp16(rd16(edi), 0);
+            edi = add32(edi, sizeof(shot_record));
+            cmp16(GET(shot_record, edi, y), 0);
             if (flag(R_ZF)) continue;
-            cmp32(rd32(edi + 4), 0);
-            if (!flag(R_ZF)) wr32(edi + 4, sub32(rd32(edi + 4), 4));
-            const uint16_t life = sub16(rd16(edi), 0xa);
-            wr16(edi, life);
+            cmp32(GET(shot_record, edi, frame), 0);
+            if (!flag(R_ZF)) SET(shot_record, edi, frame, sub32(GET(shot_record, edi, frame), 4));
+            const uint16_t life = sub16(GET(shot_record, edi, y), 0xa);
+            SET(shot_record, edi, y, life);
             if (!(!flag(R_ZF) && cond_ge())) {
-                wr16(edi, 0);
-                wr16(0x4b08e4, dec16(rd16(0x4b08e4)));
+                SET(shot_record, edi, y, 0);
+                wr16(GUN_SHOTS_COUNT, dec16(rd16(GUN_SHOTS_COUNT)));
             }
             cx = dec16(cx);
             if (flag(R_ZF)) break;
@@ -98,22 +98,22 @@ HELPER_NOARGS(419446, step_entries_a, step_entries_a_r)
 static void step_entries_b_r(regs32 *r)
 {
     uint16_t cx;
-    if (loop_count_r(r, 0x4b0aa0, &cx)) {
-        uint32_t edi = 0x51e3c4;
+    if (loop_count_r(r, SHIP2_SHOTS_COUNT, &cx)) {
+        uint32_t edi = SHIP2_SHOTS;
         set_lo16(&r->eax, 0xc);
         set_lo16(&r->edx, 0);
         for (;;) {
-            edi = add32(edi, 0xc);
-            cmp16(rd16(edi), 0);
+            edi = add32(edi, sizeof(shot_record));
+            cmp16(GET(shot_record, edi, y), 0);
             if (flag(R_ZF)) continue;
-            wr16(edi, sub16(rd16(edi), 0xc));
+            SET(shot_record, edi, y, sub16(GET(shot_record, edi, y), 0xc));
             bool freed = flag(R_ZF);
             if (!freed && !flag(R_SF)) goto next;          /* still alive */
-            if (!freed) wr16(edi, 0);
-            wr16(0x4b0aa0, dec16(rd16(0x4b0aa0)));
+            if (!freed) SET(shot_record, edi, y, 0);
+            wr16(SHIP2_SHOTS_COUNT, dec16(rd16(SHIP2_SHOTS_COUNT)));
             if (flag(R_ZF)) break;
         next:
-            wr32(edi + 4, add32(rd32(edi + 4), 4));
+            SET(shot_record, edi, frame, add32(GET(shot_record, edi, frame), 4));
             cx = dec16(cx);
             if (flag(R_ZF)) break;
         }
@@ -128,19 +128,19 @@ HELPER_NOARGS(419971, step_entries_b, step_entries_b_r)
 static void step_entries_c_r(regs32 *r)
 {
     uint16_t cx;
-    if (loop_count_r(r, 0x4b0ca8, &cx)) {
-        uint32_t edi = 0x51ef10;
+    if (loop_count_r(r, CHARGES_COUNT, &cx)) {
+        uint32_t edi = CHARGES;
         set_lo16(&r->eax, 0xa);
         set_lo16(&r->edx, 0);
         for (;;) {
-            edi = add32(edi, 0x24);
-            cmp16(rd16(edi), 0);
+            edi = add32(edi, sizeof(charge_record));
+            cmp16(GET(charge_record, edi, power), 0);
             if (flag(R_ZF)) continue;
-            wr16(edi + 4, sub16(rd16(edi + 4), 0xa));
-            cmp16(rd16(edi + 4), 0xff7c);
+            SET(charge_record, edi, y, sub16(GET(charge_record, edi, y), 0xa));
+            cmp16(GET(charge_record, edi, y), 0xff7c);
             if (!cond_ge()) {
-                wr16(edi, 0);
-                wr16(0x4b0ca8, dec16(rd16(0x4b0ca8)));
+                SET(charge_record, edi, power, 0);
+                wr16(CHARGES_COUNT, dec16(rd16(CHARGES_COUNT)));
                 if (flag(R_ZF)) break;
             }
             cx = dec16(cx);
@@ -179,35 +179,35 @@ HAND_FN(41b944)
 {
     const uint32_t edi0 = EDI;
     uint32_t eax = EAX, ecx = ECX;
-    wr16(0x4b135a, inc16(rd16(0x4b135a)));
-    uint32_t esi = 0x51fb94;
+    wr16(HAZARDS_COUNT, inc16(rd16(HAZARDS_COUNT)));
+    uint32_t esi = HAZARDS;
     do {
-        esi = add32(esi, 0x18);
-        cmp16(rd16(esi), 0);
+        esi = add32(esi, sizeof(hazard_record));
+        cmp16(GET(hazard_record, esi, picture), 0);
     } while (!flag(R_ZF));
     WR_REG(R_ESI, 4, esi);
-    wr16(esi + 0x16, (uint16_t)EDX);
-    wr16(esi, 2);
+    SET(hazard_record, esi, kind, (uint16_t)EDX);
+    SET(hazard_record, esi, picture, 2);
     ecx <<= 15;
     eax <<= 15;
-    wr32(esi + 2, ecx);
-    wr32(esi + 6, eax);
+    SET(hazard_record, esi, x, ecx);
+    SET(hazard_record, esi, y, eax);
     uint16_t dx = rd16(0x46ff42);
-    wr16(esi + 0x14, dx);
+    SET(hazard_record, esi, speed, dx);
     uint16_t ax = rd16(edi0);
     uint16_t cx = rd16(edi0 + 2);
-    wr16(esi + 0xe, ax);
+    SET(hazard_record, esi, turn_left, ax);
     dx = (uint16_t)((int16_t)dx * (int16_t)cx);
-    wr16(esi + 0xc, dx);
+    SET(hazard_record, esi, turn, dx);
     ax = (uint16_t)((int16_t)ax * (int16_t)cx);
     ax = (uint16_t)((int16_t)ax >> 1);
     uint16_t bx = sub16((uint16_t)EBX, ax);
     if (flag(R_SF)) bx = add16(bx, 0xb40);
     cmp16(bx, 0xb40);
     if (!cond_l()) bx = sub16(bx, 0xb40);
-    wr16(esi + 0xa, bx);
+    SET(hazard_record, esi, angle, bx);
     const uint32_t edi = add32(edi0, 4);
-    wr32(esi + 0x10, edi);
+    SET(hazard_record, esi, turns, edi);
     set_lo16(&eax, ax); set_lo16(&ecx, cx);
     WR_REG(R_EAX, 4, eax); WR_REG(R_ECX, 4, ecx);
     WR_REG(R_EBX, 2, bx);

@@ -407,25 +407,25 @@ static bool bosses(void)
  * under its type's +1), once (the word goes to the end). */
 static bool hazards1(void)
 {
-    if (!list_start(0x4b135a, 0x51fb94)) return false;
+    if (!list_start(HAZARDS_COUNT, HAZARDS)) return false;
     do {
         scan(0x18);
         const uint32_t e = EDI;
-        const uint32_t t = rd32(rd16(e + 0x16) + 0x4b1634u);
+        const uint32_t t = rd32(GET(hazard_record, e, kind) + HAZARD_KINDS);
         set32(R_ESI, t);
-        set16(R_EAX, rd16(t + 1));
-        if (rd16(e) >= rd16(t + 1)) continue;
-        set32(R_EAX, (uint32_t)((int32_t)(rd32(e + 6) + 0x4000) >> 15));
-        set32(R_ECX, (uint32_t)((int32_t)(rd32(e + 2) + 0x4000) >> 15));
-        set16(R_EAX, (uint32_t)(r16(R_EAX) - rd16(t + 0x1a)));
-        set16(R_ECX, (uint32_t)(r16(R_ECX) - rd16(G_SCROLL_X) - rd16(t + 0x18)));
-        set16(R_EBX, (uint32_t)(r16(R_EAX) + rd16(t + 0x1e)));
-        set16(R_EDX, (uint32_t)(r16(R_ECX) + rd16(t + 0x1c)));
+        set16(R_EAX, GET(hazard_spec, t, loop));
+        if (GET(hazard_record, e, picture) >= GET(hazard_spec, t, loop)) continue;
+        set32(R_EAX, (uint32_t)((int32_t)(GET(hazard_record, e, y) + 0x4000) >> 15));
+        set32(R_ECX, (uint32_t)((int32_t)(GET(hazard_record, e, x) + 0x4000) >> 15));
+        set16(R_EAX, (uint32_t)(r16(R_EAX) - GET(hazard_spec, t, box_y)));
+        set16(R_ECX, (uint32_t)(r16(R_ECX) - rd16(G_SCROLL_X) - GET(hazard_spec, t, box_x)));
+        set16(R_EBX, (uint32_t)(r16(R_EAX) + GET(hazard_spec, t, box_h)));
+        set16(R_EDX, (uint32_t)(r16(R_ECX) + GET(hazard_spec, t, box_w)));
         if (!overlaps()) continue;
-        set16(R_EAX, rd16(t + 1));
-        wr16(e, rd16(t + 1));
-        set16(R_EDX, rd8(t + 0xd));
-        set16(R_ECX, 2u * rd8(t + 0xd));
+        set16(R_EAX, GET(hazard_spec, t, loop));
+        SET(hazard_record, e, picture, GET(hazard_spec, t, loop));
+        set16(R_EDX, GET(hazard_spec, t, damage));
+        set16(R_ECX, 2u * GET(hazard_spec, t, damage));
         if (hit_player()) return true;
     } while (list_next());
     return false;
@@ -436,29 +436,29 @@ static bool hazards1(void)
  * = 1) the sphere around the ship (it starts growing unless it waits). */
 static bool hazards2(void)
 {
-    if (!list_start(0x4b16b6, 0x51fd6e)) return false;
+    if (!list_start(SHAPES_COUNT, SHAPES)) return false;
     do {
         scan(0x1e);
         const uint32_t e = EDI;
-        const uint32_t t = rd32(rd16(e + 0x16) + 0x4b16b8u);
+        const uint32_t t = rd32(GET(shape_record, e, kind) + SHAPE_KINDS);
         set32(R_ESI, t);
-        set32(R_EAX, rd32(t + 0x18));
-        if (rd32(e + 0x1a) > rd32(t + 0x18)) continue;
-        set32(R_EAX, (uint32_t)((int32_t)(rd32(e + 6) + 0x4000) >> 15));
-        set32(R_ECX, (uint32_t)((int32_t)(rd32(e + 2) + 0x4000) >> 15));
-        set16(R_EAX, (uint32_t)(r16(R_EAX) - rd16(t + 0x12)));
-        set16(R_ECX, (uint32_t)(r16(R_ECX) - rd16(t + 0x10)));
-        set16(R_EBX, (uint32_t)(r16(R_EAX) + rd16(t + 0x16)));
-        set16(R_EDX, (uint32_t)(r16(R_ECX) + rd16(t + 0x14)));
+        set32(R_EAX, GET(shape_spec, t, loop));
+        if (GET(shape_record, e, picture) > GET(shape_spec, t, loop)) continue;
+        set32(R_EAX, (uint32_t)((int32_t)(GET(shape_record, e, y) + 0x4000) >> 15));
+        set32(R_ECX, (uint32_t)((int32_t)(GET(shape_record, e, x) + 0x4000) >> 15));
+        set16(R_EAX, (uint32_t)(r16(R_EAX) - GET(shape_spec, t, box_y)));
+        set16(R_ECX, (uint32_t)(r16(R_ECX) - GET(shape_spec, t, box_x)));
+        set16(R_EBX, (uint32_t)(r16(R_EAX) + GET(shape_spec, t, box_h)));
+        set16(R_EDX, (uint32_t)(r16(R_ECX) + GET(shape_spec, t, box_w)));
         if (!overlaps()) continue;
-        set32(R_EAX, rd32(t + 0x18) + rd32(t + 0x1c));
-        wr32(e + 0x1a, rd32(t + 0x18) + rd32(t + 0x1c));
-        wr16(e, 1);
-        if (!rd16(t + 0x26)) {
-            set16(R_EDX, rd16(t + 0xa));
-            set16(R_ECX, 2u * rd16(t + 0xa));
+        set32(R_EAX, GET(shape_spec, t, loop) + GET(shape_spec, t, loop_step));
+        SET(shape_record, e, picture, GET(shape_spec, t, loop) + GET(shape_spec, t, loop_step));
+        SET(shape_record, e, home, 1);
+        if (!GET(shape_spec, t, effect)) {
+            set16(R_EDX, GET(shape_spec, t, damage));
+            set16(R_ECX, 2u * GET(shape_spec, t, damage));
             if (hit_player()) return true;
-        } else if (rd16(t + 0x26) == 1) {
+        } else if (GET(shape_spec, t, effect) == 1) {
             sound(0x4474b3, 0x3b6);
             DIFF_POISON(R_ECX, 4);
             cue_ecx(0x4bbc18u, 0);
@@ -478,25 +478,25 @@ static bool hazards2(void)
  * the box halved, a ship inside one that is solid (+0x12 at least 0x14). */
 static bool shapes(void)
 {
-    const uint16_t n = rd16(0x4b1b28);
+    const uint16_t n = rd16(POLYGONS_COUNT);
     set16(R_EAX, n);
     if (!n) return false;
     box_halve();
     wr16(G_LOOP_LEFT, n);
-    uint32_t ebp = 0x520220;
+    uint32_t ebp = POLYGONS;
     set32(R_EBP, ebp);
     do {
-        do ebp += 0x1c; while (!rd32(ebp));
+        do ebp += sizeof(polygon_record); while (!rd32(AT(polygon_record, ebp, live)));
         set32(R_EBP, ebp);
-        if ((int16_t)rd16(ebp + 0x12) >= 0x14) {
-            const uint32_t esi = rd32(rd16(ebp + 0x18) + 0x4b1b7cu);
-            project_points(rd32(esi + 8), 4, ebp);
+        if ((int16_t)GET(polygon_record, ebp, fall) >= 0x14) {
+            const uint32_t esi = rd32(GET(polygon_record, ebp, kind) + POLYGON_KINDS);
+            project_points(GET(polygon_spec, esi, outline), 4, ebp);
             set32(R_ESI, 0x4b1b2a);
             if (cross(0, 2, 4, 6, 0x4338be) && cross(4, 6, 8, 0xa, 0x4338d5) && cross(8, 0xa, 0xc, 0xe, 0x4338ec)
                 && cross(0xc, 0xe, 0, 2, 0x433902)) {
                 set32(R_ESI, esi);
-                set16(R_EDX, rd16(esi + 2));
-                set16(R_ECX, 2u * rd16(esi + 2));
+                set16(R_EDX, GET(polygon_spec, esi, damage));
+                set16(R_ECX, 2u * GET(polygon_spec, esi, damage));
                 if (hit_player()) return true;
             }
             set32(R_ESI, esi);
@@ -581,28 +581,28 @@ static bool pixel_objects(unsigned p)
     const uint32_t mask = PL_GET(p, frame) * 0x90 + rd32(type * 4 + 0x470014u) + rd32(G_ARENA_BASE);
     set32(R_EAX, mask);
     wr32(0x46ff5cu, mask);
-    if (!list_start(0x4b1048, 0x51f498)) return false;
+    if (!list_start(BULLETS_COUNT, BULLETS)) return false;
     do {
         scan(0xc);
         const uint32_t e = EDI;
-        uint32_t t = rd32(rd16(e + 0xa) + 0x4b1050u);
+        uint32_t t = rd32(GET(bullet_record, e, kind) + BULLET_KINDS);
         set32(R_ESI, t);
-        set16(R_EAX, rd16(t + 1));
-        if (rd16(e) >= rd16(t + 1)) continue;
-        set16(R_EAX, (uint32_t)(((int16_t)rd16(e + 2) >> 4) + rd16(t + 0x18)));
-        set16(R_ECX, (uint32_t)(((int16_t)rd16(e + 4) >> 4) - rd16(G_SCROLL_X) + rd16(t + 0x16)));
-        set16(R_EBX, (uint32_t)(r16(R_EAX) + rd16(t + 0x1c)));
-        set16(R_EDX, (uint32_t)(r16(R_ECX) + rd16(t + 0x1a)));
+        set16(R_EAX, GET(bullet_spec, t, loop));
+        if (GET(bullet_record, e, picture) >= GET(bullet_spec, t, loop)) continue;
+        set16(R_EAX, (uint32_t)(((int16_t)GET(bullet_record, e, y) >> 4) + GET(bullet_spec, t, box_y)));
+        set16(R_ECX, (uint32_t)(((int16_t)GET(bullet_record, e, x) >> 4) - rd16(G_SCROLL_X) + GET(bullet_spec, t, box_x)));
+        set16(R_EBX, (uint32_t)(r16(R_EAX) + GET(bullet_spec, t, box_h)));
+        set16(R_EDX, (uint32_t)(r16(R_ECX) + GET(bullet_spec, t, box_w)));
         if (!overlaps()) continue;
-        const uint16_t strength = rd8(t + 0x11);
-        const bool touched = pixel_test((uint16_t)r16(R_EAX), (uint16_t)r16(R_ECX), (uint16_t)(2u * rd16(t + 0x1c)),
-                                        rd32(t + 0xd) + rd32(G_ARENA_BASE)) != 0;
+        const uint16_t strength = GET(bullet_spec, t, damage);
+        const bool touched = pixel_test((uint16_t)r16(R_EAX), (uint16_t)r16(R_ECX), (uint16_t)(2u * GET(bullet_spec, t, box_h)),
+                                        GET(bullet_spec, t, mask) + rd32(G_ARENA_BASE)) != 0;
         set16(R_EDX, strength);
         if (!touched) continue;
-        t = rd32(rd16(e + 0xa) + 0x4b1050u);
+        t = rd32(GET(bullet_record, e, kind) + BULLET_KINDS);
         set32(R_ESI, t);
-        set16(R_EAX, rd16(t + 1));
-        wr16(e, rd16(t + 1));
+        set16(R_EAX, GET(bullet_spec, t, loop));
+        SET(bullet_record, e, picture, GET(bullet_spec, t, loop));
         set16(R_ECX, 2u * strength);
         if (hit_player()) return true;
     } while (list_next());

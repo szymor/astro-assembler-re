@@ -209,29 +209,29 @@ static void project_points_r(regs32 *r)
     uint16_t cx = (uint16_t)r->ecx;
     uint32_t eax = r->eax, ebx = r->ebx, ecx = r->ecx, edx = r->edx;
     do {
-        uint16_t bx = add16(rd16(edi + 2), rd16(ebp + 0x12));
+        uint16_t bx = add16(rd16(edi + 2), GET(polygon_record, ebp, fall));
         if (!(!flag(R_ZF) && flag(R_SF) == flag(R_OF))) bx = 0;       /* not JG */
         ecx = (uint32_t)(int32_t)(int16_t)rd16(edi);
         ebx = (uint32_t)(int32_t)(int16_t)bx;
         edx = ecx;
         eax = ebx;
-        edx *= rd32(ebp + 0xa);
-        eax *= rd32(ebp + 0xa);
-        ecx *= rd32(ebp + 0xe);
-        ebx *= rd32(ebp + 0xe);
+        edx *= GET(polygon_record, ebp, cosine);
+        eax *= GET(polygon_record, ebp, cosine);
+        ecx *= GET(polygon_record, ebp, sine);
+        ebx *= GET(polygon_record, ebp, sine);
         eax = sub32(eax, ecx);
         edx = add32(edx, ebx);
         eax *= 0xd5;
         eax = add32(eax, 0x80);
         eax = sar32(eax, 8);
-        edx = add32(edx, rd32(ebp + 2));
-        eax = add32(eax, rd32(ebp + 6));
+        edx = add32(edx, GET(polygon_record, ebp, x));
+        eax = add32(eax, GET(polygon_record, ebp, y));
         edx = add32(edx, 0x1000);
         eax = add32(eax, 0x2000);
         edx = sar32(edx, 13);
         eax = sar32(eax, 14);
         uint16_t dx = (uint16_t)edx;
-        cmp8(rd8(ebp + 0x1a), 0);
+        cmp8(GET(polygon_record, ebp, scrolls), 0);
         if (!flag(R_ZF)) dx = (uint16_t)(dx - rd16(G_SCROLL_X));
         dx = (uint16_t)(dx + 1);
         dx = (uint16_t)((int16_t)dx >> 1);

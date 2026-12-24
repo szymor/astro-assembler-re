@@ -175,7 +175,9 @@ build, fuzz check, coverage and profiling builds) carries over.
   `copy_record`, `step_reach`); fields still unknown stay as addresses.
 - **Records as structs**: `state.h` declares the records' layouts as packed C
   structs with the original's offsets and widths, so far the players'
-  (`player_state`; `PL_GET(p, x)`, `PL_SET`, `PL_AT` for player 0 or 1). The
+  (`player_state`; `PL_GET(p, x)`, `PL_SET`, `PL_AT` for player 0 or 1) and
+  the shots' (`GET(missile_record, m, angle)`, `SET`, `AT`; with each list's
+  address, count and size: `MISSILES`, `MISSILES_COUNT`, `MISSILES_MAX`). The
   data stays in the emulated memory and the macros still go through `MEM_RD` /
   `MEM_WR`, so the differential check sees every access. An access of another
   width than the field's stays explicit (`rd16(PL_AT(p, speed))`).

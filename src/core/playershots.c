@@ -64,77 +64,77 @@ static void each(uint32_t count, uint32_t left, uint32_t first, uint32_t stride,
     } while (rd16(left));
 }
 
-/* The second weapon's bombs: the picture list (+0x18) at the frame (+0x1e),
- * the size at +0xa, +0xc; y in 64ths. */
+/* The second weapon's bombs: the picture list at the frame; y in 64ths. */
 static void second_bomb(uint32_t e)
 {
-    const uint32_t data = rd32(rd32(e + 0x18) + rd32(e + 0x1e)) + arena();
-    sprite_draw(data, sar(w(e, 2), 1), sar(w(e, 4), 6), w(e, 0xa), w(e, 0xc));
+    const uint32_t data = rd32(GET(bomb_record, e, pictures) + GET(bomb_record, e, frame)) + arena();
+    sprite_draw(data, sar(GET(bomb_record, e, x), 1), sar(GET(bomb_record, e, y), 6), GET(bomb_record, e, w), GET(bomb_record, e, h));
 }
-/* The main gun: the player's list (0x4b0904 by +8) at +4; y first. */
+/* The main gun: the player's list (0x4b0904 by owner) at the frame. */
 static void main_shot(uint32_t e)
 {
-    const uint32_t data = rd32(rd32(e + 4) + rd32(rd32(e + 8) + 0x4b0904u)) + arena();
-    sprite_remap(8, data, sar(w(e, 2), 1), (uint16_t)((w(e, 0) >> 1) - 0x1c), 0x1e, 0x1c);
+    const uint32_t data = rd32(GET(shot_record, e, frame) + rd32(GET(shot_record, e, owner) + 0x4b0904u)) + arena();
+    sprite_remap(8, data, sar(GET(shot_record, e, x), 1), (uint16_t)((GET(shot_record, e, y) >> 1) - 0x1c), 0x1e, 0x1c);
 }
-/* ALPHA's: 16.16 y and x; the picture +0x10 plus the frame's (0x4b0a90 by +0x12). */
+/* ALPHA's: 16.16 y and x; the picture plus the frame's (0x4b0a90). */
 static void ship1_shot(uint32_t e)
 {
-    const uint16_t y = (uint16_t)((uint16_t)((int32_t)rd32(e) >> 17) - 0x13);
-    const uint16_t x = (uint16_t)((int32_t)rd32(e + 4) >> 17);
-    const uint16_t picture = (uint16_t)(w(e, 0x10) + rd16(w(e, 0x12) + 0x4b0a90u));
+    const uint16_t y = (uint16_t)((uint16_t)((int32_t)GET(ship1_record, e, y) >> 17) - 0x13);
+    const uint16_t x = (uint16_t)((int32_t)GET(ship1_record, e, x) >> 17);
+    const uint16_t picture = (uint16_t)(GET(ship1_record, e, picture) + rd16(GET(ship1_record, e, frame) + 0x4b0a90u));
     sprite_draw(picture + 0x1d47a5u + arena(), x, y, 0xb, 0x13);
 }
-/* A missile: its picture by its angle (+6), turned a little, 20 to a picture. */
+/* A missile: its picture by its angle, turned a little, 20 to a picture. */
 static void missile(uint32_t e)
 {
-    uint16_t a = (uint16_t)(w(e, 6) + 0xa);
+    uint16_t a = (uint16_t)(GET(missile_record, e, angle) + 0xa);
     if ((int16_t)a >= 0x2d0) a = (uint16_t)(a - 0x2d0);
     const uint32_t data = rd32((uint32_t)(a / 20u) * 4 + 0x4b0bd0u) + arena();
-    sprite_draw(data, sar(w(e, 2), 6), sar(w(e, 4), 6), 0x16, 0x13);
+    sprite_draw(data, sar(GET(missile_record, e, x), 6), sar(GET(missile_record, e, y), 6), 0x16, 0x13);
 }
 static void ship2_shot(uint32_t e)
 {
-    const uint32_t data = rd32(rd32(e + 4) + 0x4b0ab0u) + arena();
-    sprite_remap(8, data, sar(w(e, 2), 1), (uint16_t)((w(e, 0) >> 1) - 0x2b), 0x29, 0x2b);
+    const uint32_t data = rd32(GET(shot_record, e, frame) + 0x4b0ab0u) + arena();
+    sprite_remap(8, data, sar(GET(shot_record, e, x), 1), (uint16_t)((GET(shot_record, e, y) >> 1) - 0x2b), 0x29, 0x2b);
 }
 static void ship3_shot(uint32_t e)
 {
-    const uint32_t data = rd32(rd32(e + 4) + 0x4b0c80u) + arena();
-    sprite_remap(0, data, sar(w(e, 2), 1), (uint16_t)(sar(w(e, 0), 1) - 0x26), 0x27, 0x26);
+    const uint32_t data = rd32(GET(shot_record, e, frame) + 0x4b0c80u) + arena();
+    sprite_remap(0, data, sar(GET(shot_record, e, x), 1), (uint16_t)(sar(GET(shot_record, e, y), 1) - 0x26), 0x27, 0x26);
 }
-/* Ship 5's beam: the picture by +4 + +6 (0x4b0c9c). */
+/* Ship 5's beam: the picture by `start` + `flicker` (0x4b0c9c). */
 static void ship5_beam(uint32_t e)
 {
-    const uint32_t data = rd16((uint16_t)(w(e, 4) + w(e, 6)) + 0x4b0c9cu) + 0x1d9aa3u + arena();
-    sprite_draw(data, sar(w(e, 2), 1), (uint16_t)(sar(w(e, 0), 1) - 0x18), 0x10, 0x18);
+    const uint32_t data = rd16((uint16_t)(GET(beam_record, e, start) + GET(beam_record, e, flicker)) + 0x4b0c9cu) + 0x1d9aa3u + arena();
+    sprite_draw(data, sar(GET(beam_record, e, x), 1), (uint16_t)(sar(GET(beam_record, e, y), 1) - 0x18), 0x10, 0x18);
 }
-/* A satellite (not one just launched, 0xbb8): the frame (+8) picks a word
+/* A satellite (not one just launched, 0xbb8): the frame picks a word
  * of 0x4b0da4 into the low half of the frame's dword, as the original. */
 static void satellite(uint32_t e)
 {
-    if (w(e, 0) == 0xbb8) return;
-    const uint32_t frame = rd32(e + 8);
+    if (GET(satellite_record, e, life) == 0xbb8) return;
+    const uint32_t frame = GET(satellite_record, e, frame);
     const uint32_t data = ((frame & 0xffff0000u) | rd16(frame + 0x4b0da4u)) + 0x1dbed0u + arena();
-    sprite_draw(data, (uint16_t)(sar(w(e, 0xc), 1) - 5), (uint16_t)(sar(w(e, 0xe), 1) - 4), 0x26, 0x1f);
+    sprite_draw(data, (uint16_t)(sar(GET(satellite_record, e, x), 1) - 5), (uint16_t)(sar(GET(satellite_record, e, y), 1) - 4), 0x26, 0x1f);
 }
-/* Ship 6's charge shot: the picture +6, its size in the bytes +0xa, +0xb. */
+/* Ship 6's charge shot. */
 static void ship6_shot(uint32_t e)
 {
-    sprite_remap(0, rd32(e + 6) + 0x1da2a3u + arena(), sar(w(e, 2), 1), sar(w(e, 4), 1), rd8(e + 0xa), rd8(e + 0xb));
+    sprite_remap(0, GET(charge_record, e, picture) + 0x1da2a3u + arena(), sar(GET(charge_record, e, x), 1),
+                 sar(GET(charge_record, e, y), 1), GET(charge_record, e, w), GET(charge_record, e, h));
 }
 
 /* Ship 7's waves, while above 10; counted in a register. */
 static void ship7_waves(void)
 {
-    uint16_t n = rd16(0x4b0dc8u);
+    uint16_t n = rd16(SHIP7_WAVES_COUNT);
     if (!n) return;
-    uint32_t e = 0x51f346u;
+    uint32_t e = SHIP7_WAVES;
     do {
-        e = next16(e, 0xe);
-        if ((int16_t)w(e, 0) > 0xa) {
-            const uint32_t data = rd32(rd32(e + 6) + 0x4b0dccu) + arena();
-            sprite_draw(data, sar((uint16_t)(w(e, 2) - rd16(G_DRIFT_X)), 1), sar(w(e, 4), 1), 0xc, 0x10);
+        e = next16(e, sizeof(wave_record));
+        if ((int16_t)GET(wave_record, e, life) > 0xa) {
+            const uint32_t data = rd32(GET(wave_record, e, frame) + 0x4b0dccu) + arena();
+            sprite_draw(data, sar((uint16_t)(GET(wave_record, e, x) - rd16(G_DRIFT_X)), 1), sar(GET(wave_record, e, y), 1), 0xc, 0x10);
         }
     } while (--n);
 }
@@ -180,30 +180,30 @@ static void puff(uint32_t s, uint16_t dir, uint16_t speed, uint32_t pictures, ui
 
 /* The mega bombs (0x4191e1), 0xc bytes from 0x51f39c (0x4b0e98): the first
  * dword is the bomb's frame, from 1. From frame 8 on, everything is killed
- * every frame, for the player at +8. By frame, the table at 0x4b0e9c says
- * whether two puffs go up at the bomb (+4, +6), or that the bomb is over
+ * every frame, for its owner. By frame, the table at 0x4b0e9c says
+ * whether two puffs go up at the bomb, or that the bomb is over
  * (-1); the one at 0x4b0f70 picks a sound cue (0x4b103c). */
 static void mega_bombs(void)
 {
-    const uint16_t n = rd16(0x4b0e98u);
+    const uint16_t n = rd16(MEGABOMBS_COUNT);
     if (!n) return;
     wr16(G_LEFT, n);
-    uint32_t e = 0x51f39cu;
+    uint32_t e = MEGABOMBS;
     do {
-        e = next32(e, 0xc);
-        const uint32_t frame = rd32(e);
+        e = next32(e, sizeof(megabomb_record));
+        const uint32_t frame = GET(megabomb_record, e, frame);
         if (frame >= 8) {
-            wr32(G_KILLER, rd32(rd32(e + 8) + 0x46ffecu));
+            wr32(G_KILLER, rd32(GET(megabomb_record, e, owner) + 0x46ffecu));
             core_call(f_4241f2, 0x419220u);
             kill_objects();
         }
         const uint32_t puffs = rd32(frame * 4 + 0x4b0e9cu);
         if (puffs == 0xffffffffu) {
-            wr32(e, 0);
-            wr16(0x4b0e98u, (uint16_t)(rd16(0x4b0e98u) - 1));
+            SET(megabomb_record, e, frame, 0);
+            wr16(MEGABOMBS_COUNT, (uint16_t)(rd16(MEGABOMBS_COUNT) - 1));
         } else {
             if (puffs) {
-                const uint16_t x = w(e, 4), y = w(e, 6);
+                const uint16_t x = GET(megabomb_record, e, x), y = GET(megabomb_record, e, y);
                 uint32_t s = free_slot50();
                 if (s) {
                     puff(s, 0, 0x20, 0x4abbacu, x, y);
@@ -213,7 +213,7 @@ static void mega_bombs(void)
             }
             const uint32_t cue = rd32(frame * 4 + 0x4b0f70u);
             if (cue) cue_add(rd32(cue + 0x4b103cu), 0);
-            wr32(e, rd32(e) + 1);
+            SET(megabomb_record, e, frame, GET(megabomb_record, e, frame) + 1);
         }
         wr16(G_LEFT, (uint16_t)(rd16(G_LEFT) - 1));
     } while (rd16(G_LEFT));
@@ -223,15 +223,15 @@ static void mega_bombs(void)
 HAND_FN(418593)
 {
     const entry_regs saved = entry_regs_save();
-    each(0x4b093cu, G_LEFT, 0x51ddeau, 0x26, false, second_bomb);
-    each(0x4b08e4u, G_LEFT, 0x51db34u, 0xc, false, main_shot);
-    each(0x4b0a10u, G_LEFT, 0x51e058u, 0x18, true, ship1_shot);
-    each(0x4b0bb0u, G_LEFT, 0x51e4b0u, 0x10, false, missile);
-    each(0x4b0aa0u, G_LEFT2, 0x51e3c4u, 0xc, false, ship2_shot);
-    each(0x4b0c60u, G_LEFT, 0x51e6f4u, 0xc, false, ship3_shot);
-    each(0x4b0c94u, G_LEFT, 0x51ed82u, 0xe, false, ship5_beam);
-    each(0x4b0d80u, G_LEFT, 0x51f0cau, 0x1a, false, satellite);
-    each(0x4b0ca8u, G_LEFT, 0x51ef10u, 0x24, false, ship6_shot);
+    each(BOMBS_COUNT, G_LEFT, BOMBS, sizeof(bomb_record), false, second_bomb);
+    each(GUN_SHOTS_COUNT, G_LEFT, GUN_SHOTS, sizeof(shot_record), false, main_shot);
+    each(SHIP1_SHOTS_COUNT, G_LEFT, SHIP1_SHOTS, sizeof(ship1_record), true, ship1_shot);
+    each(MISSILES_COUNT, G_LEFT, MISSILES, sizeof(missile_record), false, missile);
+    each(SHIP2_SHOTS_COUNT, G_LEFT2, SHIP2_SHOTS, sizeof(shot_record), false, ship2_shot);
+    each(SHIP3_SHOTS_COUNT, G_LEFT, SHIP3_SHOTS, sizeof(shot_record), false, ship3_shot);
+    each(BEAMS_COUNT, G_LEFT, BEAMS, sizeof(beam_record), false, ship5_beam);
+    each(SATELLITES_COUNT, G_LEFT, SATELLITES, sizeof(satellite_record), false, satellite);
+    each(CHARGES_COUNT, G_LEFT, CHARGES, sizeof(charge_record), false, ship6_shot);
     ship7_waves();
     mega_bombs();
     entry_regs_restore(&saved);

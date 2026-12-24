@@ -80,19 +80,19 @@ static bool waited(unsigned p, uint32_t f)
 static void spawn_main(uint16_t x, uint16_t y, uint32_t n)
 {
     sound_at(0x4471ce, (n - 1) * 0x19 + 0x339);
-    uint32_t e = 0x51db34u;
+    uint32_t e = GUN_SHOTS;
     uint32_t off = n == 1 ? 0x4b08eau : n == 2 ? 0x4b08eeu : 0x4b08f6u;
     do {
-        if (rd16(0x4b08e4u) == 0x3c) return;
-        e = free16(e, 0xc);
+        if (rd16(GUN_SHOTS_COUNT) == GUN_SHOTS_MAX) return;
+        e = free16(e, sizeof(shot_record));
         x = (uint16_t)(x + rd16(off));
         y = (uint16_t)(y + rd16(off + 2));
-        wr16(e, y);
-        wr16(e + 2, x);
-        wr32(e + 4, 0x14);
-        wr32(e + 8, rd32(G_SHOT_OWNER));
+        SET(shot_record, e, y, y);
+        SET(shot_record, e, x, x);
+        SET(shot_record, e, frame, 0x14);
+        SET(shot_record, e, owner, rd32(G_SHOT_OWNER));
         off += 4;
-        wr16(0x4b08e4u, (uint16_t)(rd16(0x4b08e4u) + 1));
+        wr16(GUN_SHOTS_COUNT, (uint16_t)(rd16(GUN_SHOTS_COUNT) + 1));
     } while (--n);
 }
 
@@ -115,20 +115,20 @@ static void spawn_second(uint16_t x, uint16_t y, uint32_t level)
     if (level <= 1) { x = (uint16_t)(x + 0x18); y = (uint16_t)(y + 8); n = 1; }
     else { x = (uint16_t)(x + 0x10); y = (uint16_t)(y + 0x12); n = 2; }
     y = (uint16_t)(y << 5);
-    uint32_t frame = 0, e = 0x51ddeau;
+    uint32_t frame = 0, e = BOMBS;
     do {
-        if (rd16(0x4b093cu) == 0x10) return;
-        e = free16(e, 0x26);
-        wr16(e, 1);
-        wr16(e + 2, x);
-        wr16(e + 4, y);
+        if (rd16(BOMBS_COUNT) == BOMBS_MAX) return;
+        e = free16(e, sizeof(bomb_record));
+        SET(bomb_record, e, live, 1);
+        SET(bomb_record, e, x, x);
+        SET(bomb_record, e, y, y);
         x = (uint16_t)(x + 0x10);
         const uint32_t from = rd32(level * 4 + 0x4b0948u);
         for (uint32_t i = 0; i < 0x18; i += 4) wr32(e + 6 + i, rd32(from + i));
-        wr32(e + 0x1e, frame);
-        wr32(e + 0x22, rd32(G_SHOT_OWNER));
+        SET(bomb_record, e, frame, frame);
+        SET(bomb_record, e, owner, rd32(G_SHOT_OWNER));
         frame += 8;
-        wr16(0x4b093cu, (uint16_t)(rd16(0x4b093cu) + 1));
+        wr16(BOMBS_COUNT, (uint16_t)(rd16(BOMBS_COUNT) + 1));
     } while (--n);
 }
 
@@ -163,20 +163,20 @@ static void spawn_ship1(int32_t x, int32_t y)
 {
     sound(0x447222, 0);
     uint32_t px = (uint32_t)(x + 8) << 16, py = (uint32_t)(y + 0x22) << 16;
-    uint32_t from = 0x4b0a18u, e = 0x51e058u;
+    uint32_t from = 0x4b0a18u, e = SHIP1_SHOTS;
     for (int n = 6; n; n--) {
-        if (rd16(0x4b0a10u) == 0x24) break;
-        e = free32(e, 0x18);
+        if (rd16(SHIP1_SHOTS_COUNT) == SHIP1_SHOTS_MAX) break;
+        e = free32(e, sizeof(ship1_record));
         px += rd32(from);
         py += rd32(from + 4);
-        wr32(e, py);
-        wr32(e + 4, px);
-        wr32(e + 8, rd32(from + 0xc));
-        wr32(e + 0xc, rd32(from + 8));
-        wr32(e + 0x10, rd32(from + 0x10));
-        wr32(e + 0x14, rd32(G_SHOT_OWNER));
+        SET(ship1_record, e, y, py);
+        SET(ship1_record, e, x, px);
+        SET(ship1_record, e, dy, rd32(from + 0xc));
+        SET(ship1_record, e, dx, rd32(from + 8));
+        wr32(AT(ship1_record, e, picture), rd32(from + 0x10));
+        SET(ship1_record, e, owner, rd32(G_SHOT_OWNER));
         from += 0x14;
-        wr16(0x4b0a10u, (uint16_t)(rd16(0x4b0a10u) + 1));
+        wr16(SHIP1_SHOTS_COUNT, (uint16_t)(rd16(SHIP1_SHOTS_COUNT) + 1));
     }
     cue(0x4bc4c5u);
 }
@@ -195,15 +195,15 @@ static void ship1_gun(unsigned p)
 static void spawn_ship2(uint16_t x, uint16_t y, uint32_t gun)
 {
     sound(0x447250, 0);
-    if (rd16(0x4b0aa0u) != 0x14) {
+    if (rd16(SHIP2_SHOTS_COUNT) != SHIP2_SHOTS_MAX) {
         x = (uint16_t)(x + rd16(gun + 0x4b0aa6u));
         y = (uint16_t)(y + 0x3c);
-        const uint32_t e = free16(0x51e3c4u, 0xc);
-        wr16(e, y);
-        wr16(e + 2, x);
-        wr32(e + 4, 0);
-        wr32(e + 8, rd32(G_SHOT_OWNER));
-        wr16(0x4b0aa0u, (uint16_t)(rd16(0x4b0aa0u) + 1));
+        const uint32_t e = free16(SHIP2_SHOTS, sizeof(shot_record));
+        SET(shot_record, e, y, y);
+        SET(shot_record, e, x, x);
+        SET(shot_record, e, frame, 0);
+        SET(shot_record, e, owner, rd32(G_SHOT_OWNER));
+        wr16(SHIP2_SHOTS_COUNT, (uint16_t)(rd16(SHIP2_SHOTS_COUNT) + 1));
     }
     cue(0x4bc4deu);
 }
@@ -226,19 +226,19 @@ static void spawn_missiles(uint16_t x, uint16_t y)
 {
     sound(0x447274, 0);
     const uint16_t mx = (uint16_t)((x + 8) << 5), my = (uint16_t)((y + 0xe) << 5);
-    uint32_t angle = 0x4b0bb2u, e = 0x51e4b0u;
+    uint32_t angle = 0x4b0bb2u, e = MISSILES;
     for (int n = 6; n; n--) {
-        if (rd16(0x4b0bb0u) == 0x24) break;
-        e = free16(e, 0x10);
-        wr16(e, 1);
-        wr16(e + 2, mx);
-        wr16(e + 4, my);
-        wr16(e + 6, rd16(angle));
-        wr16(e + 8, 0x200);
-        wr16(e + 0xa, 0x100);
-        wr32(e + 0xc, rd32(G_SHOT_OWNER));
+        if (rd16(MISSILES_COUNT) == MISSILES_MAX) break;
+        e = free16(e, sizeof(missile_record));
+        SET(missile_record, e, age, 1);
+        SET(missile_record, e, x, mx);
+        SET(missile_record, e, y, my);
+        SET(missile_record, e, angle, rd16(angle));
+        SET(missile_record, e, turn, 0x200);
+        SET(missile_record, e, speed, 0x100);
+        SET(missile_record, e, owner, rd32(G_SHOT_OWNER));
         angle += 2;
-        wr16(0x4b0bb0u, (uint16_t)(rd16(0x4b0bb0u) + 1));
+        wr16(MISSILES_COUNT, (uint16_t)(rd16(MISSILES_COUNT) + 1));
     }
 }
 
@@ -260,18 +260,18 @@ static void spawn_ship3(uint16_t x, uint16_t y)
     sound(0x4472a2, 0);
     x = (uint16_t)(x - 0x36);
     y = (uint16_t)(y + 0x42);
-    uint32_t off = 0x4b0c66u, e = 0x51e6f4u;
+    uint32_t off = 0x4b0c66u, e = SHIP3_SHOTS;
     for (int n = 7; n; n--) {
-        if (rd16(0x4b0c60u) == 0x8c) break;
-        e = free16(e, 0xc);
-        wr16(e, y);
-        wr16(e + 2, x);
-        wr32(e + 4, 0x10);
+        if (rd16(SHIP3_SHOTS_COUNT) == SHIP3_SHOTS_MAX) break;
+        e = free16(e, sizeof(shot_record));
+        SET(shot_record, e, y, y);
+        SET(shot_record, e, x, x);
+        SET(shot_record, e, frame, 0x10);
         x = (uint16_t)(x + rd16(off));
         y = (uint16_t)(y + rd16(off + 2));
-        wr32(e + 8, rd32(G_SHOT_OWNER));
+        SET(shot_record, e, owner, rd32(G_SHOT_OWNER));
         off += 4;
-        wr16(0x4b0c60u, (uint16_t)(rd16(0x4b0c60u) + 1));
+        wr16(SHIP3_SHOTS_COUNT, (uint16_t)(rd16(SHIP3_SHOTS_COUNT) + 1));
     }
     cue(0x4bc4ebu);
 }
@@ -290,15 +290,15 @@ static void ship3_gun(unsigned p)
 static void spawn_ship5(uint16_t x, uint16_t y)
 {
     sound(0x4472f0, 0);
-    if (rd16(0x4b0c94u) != 0x1e) {
-        wr16(0x4b0c94u, (uint16_t)(rd16(0x4b0c94u) + 1));
-        const uint32_t e = free16(0x51ed82u, 0xe);
-        wr16(e, (uint16_t)(y + 0x26));
-        wr16(e + 2, (uint16_t)(x + 0x10));
-        wr16(e + 4, 8);
-        wr16(e + 6, 0);
-        wr16(e + 8, 1);
-        wr32(e + 0xa, rd32(G_SHOT_OWNER));
+    if (rd16(BEAMS_COUNT) != BEAMS_MAX) {
+        wr16(BEAMS_COUNT, (uint16_t)(rd16(BEAMS_COUNT) + 1));
+        const uint32_t e = free16(BEAMS, sizeof(beam_record));
+        SET(beam_record, e, y, (uint16_t)(y + 0x26));
+        SET(beam_record, e, x, (uint16_t)(x + 0x10));
+        SET(beam_record, e, start, 8);
+        SET(beam_record, e, flicker, 0);
+        SET(beam_record, e, age, 1);
+        SET(beam_record, e, owner, rd32(G_SHOT_OWNER));
     }
     if (!(rd32(G_GAME_TIME) & 3)) cue(0x4bc4f8u);
 }
@@ -317,12 +317,12 @@ static void ship5_gun(unsigned p)
 static void spawn_ship6(uint16_t x, uint16_t y, uint32_t level)
 {
     sound_at(0x4472c6, level * 0x32 + 0x352);
-    wr16(0x4b0ca8u, (uint16_t)(rd16(0x4b0ca8u) + 1));
-    const uint32_t e = free16(0x51ef10u, 0x24);
+    wr16(CHARGES_COUNT, (uint16_t)(rd16(CHARGES_COUNT) + 1));
+    const uint32_t e = free16(CHARGES, sizeof(charge_record));
     for (uint32_t i = 0; i < 0x20; i += 4) wr32(e + i, rd32(0x4b0cb0u + level * 0x20 + i));
-    wr16(e + 2, (uint16_t)(rd16(e + 2) + x));
-    wr16(e + 4, (uint16_t)(rd16(e + 4) + y));
-    wr32(e + 0x20, rd32(G_SHOT_OWNER));
+    SET(charge_record, e, x, (uint16_t)(GET(charge_record, e, x) + x));
+    SET(charge_record, e, y, (uint16_t)(GET(charge_record, e, y) + y));
+    SET(charge_record, e, owner, rd32(G_SHOT_OWNER));
 }
 
 /* 0x41abf7 / 0x41acb0: ship 6 charges while fire is held and shoots on its
@@ -331,7 +331,7 @@ static void spawn_ship6(uint16_t x, uint16_t y, uint32_t level)
 static void ship6_charge(unsigned p)
 {
     if (!waited(p, PL_AT(0, charge_wait))) return;
-    if (rd16(0x4b0ca8u) == 0xc) return;
+    if (rd16(CHARGES_COUNT) == CHARGES_MAX) return;
     if (fire(p) & 1) PL_SET(p, charge, (uint16_t)(PL_GET(p, charge) + 1));
     if (fire(p) != 2 || !PL_GET(p, charge)) return;
     if (sphere_refuses(p)) return;
@@ -353,20 +353,20 @@ static void ship6_charge(unsigned p)
 static void spawn_satellites(uint16_t x, uint16_t y)
 {
     sound(0x447327, 0);
-    uint32_t angle = 0, e = 0x51f0cau;
+    uint32_t angle = 0, e = SATELLITES;
     for (int n = 4; n; n--) {
-        if (rd16(0x4b0d80u) == 0x18) break;
-        e = free16(e, 0x1a);
-        wr16(e, 0xbb8);
-        wr16(e + 0x14, 0xbb8);
-        wr16(e + 2, 0);
-        wr32(e + 4, angle);
-        wr32(e + 8, 0);
-        wr16(e + 0x10, x);
-        wr16(e + 0x12, y);
-        wr32(e + 0x16, rd32(G_SHOT_OWNER));
+        if (rd16(SATELLITES_COUNT) == SATELLITES_MAX) break;
+        e = free16(e, sizeof(satellite_record));
+        SET(satellite_record, e, life, 0xbb8);
+        SET(satellite_record, e, turn, 0xbb8);
+        SET(satellite_record, e, phase, 0);
+        SET(satellite_record, e, angle, angle);
+        SET(satellite_record, e, frame, 0);
+        SET(satellite_record, e, centre_x, x);
+        SET(satellite_record, e, centre_y, y);
+        SET(satellite_record, e, owner, rd32(G_SHOT_OWNER));
         angle += 0x2d0;
-        wr16(0x4b0d80u, (uint16_t)(rd16(0x4b0d80u) + 1));
+        wr16(SATELLITES_COUNT, (uint16_t)(rd16(SATELLITES_COUNT) + 1));
     }
 }
 
@@ -387,15 +387,15 @@ static void ship6_satellites(unsigned p)
  * the playfield; a sound placed by its x on the screen. */
 static void spawn_ship7(uint16_t x, uint16_t y)
 {
-    if (rd16(0x4b0dc8u) == 6) return;
-    const uint32_t e = free16(0x51f346u, 0xe);
+    if (rd16(SHIP7_WAVES_COUNT) == 6) return;
+    const uint32_t e = free16(SHIP7_WAVES, sizeof(wave_record));
     x = (uint16_t)(x + 0x14);
-    wr16(e, 0x82);
-    wr16(e + 2, (uint16_t)(x + rd16(G_SCROLL_X)));
-    wr16(e + 4, (uint16_t)(y + 0x1e));
-    wr32(e + 6, 0);
-    wr32(e + 0xa, rd32(G_SHOT_OWNER));
-    wr16(0x4b0dc8u, (uint16_t)(rd16(0x4b0dc8u) + 1));
+    SET(wave_record, e, life, 0x82);
+    SET(wave_record, e, x, (uint16_t)(x + rd16(G_SCROLL_X)));
+    SET(wave_record, e, y, (uint16_t)(y + 0x1e));
+    SET(wave_record, e, frame, 0);
+    SET(wave_record, e, owner, rd32(G_SHOT_OWNER));
+    wr16(SHIP7_WAVES_COUNT, (uint16_t)(rd16(SHIP7_WAVES_COUNT) + 1));
     sound(0x447670, (uint32_t)(int32_t)(int16_t)x);
     DIFF_POISON(R_EAX, 4);                         /* the pan, left in EAX */
 }
@@ -414,14 +414,14 @@ static void ship7_gun(unsigned p)
 /* Bomb_Spawn (0x41b337): a mega bomb (at most 2) into the list at 0x51f39c. */
 static void spawn_bomb(uint16_t x, uint16_t y)
 {
-    if (rd16(0x4b0e98u) == 2) return;
+    if (rd16(MEGABOMBS_COUNT) == 2) return;
     sound(0x4473c7, 0);
-    const uint32_t e = free32(0x51f39cu, 0xc);
-    wr32(e, 1);
-    wr16(e + 4, (uint16_t)((int16_t)(uint16_t)(x + 0x20) >> 1));
-    wr16(e + 6, (uint16_t)(y + 0x438));
-    wr32(e + 8, rd32(G_SHOT_OWNER));
-    wr16(0x4b0e98u, (uint16_t)(rd16(0x4b0e98u) + 1));
+    const uint32_t e = free32(MEGABOMBS, sizeof(megabomb_record));
+    SET(megabomb_record, e, frame, 1);
+    SET(megabomb_record, e, x, (uint16_t)((int16_t)(uint16_t)(x + 0x20) >> 1));
+    SET(megabomb_record, e, y, (uint16_t)(y + 0x438));
+    SET(megabomb_record, e, owner, rd32(G_SHOT_OWNER));
+    wr16(MEGABOMBS_COUNT, (uint16_t)(rd16(MEGABOMBS_COUNT) + 1));
 }
 
 /* Raiden_Fire (0x41b28f) / 0x41b2e3: a mega bomb every 0x8c frames while

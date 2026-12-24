@@ -65,42 +65,41 @@ static void slot_shot(uint32_t s, uint32_t sprite, uint16_t x, uint16_t y, uint8
 
 /* ---- the bombs (0x419589) ------------------------------------------------------ */
 
-#define G_BOMBS         0x51ddeau   /* records of 0x26 bytes from +0x26 */
-#define G_BOMB_COUNT    0x4b093cu   /* word */
 #define G_BOMB_ANIM     0x4b093eu   /* byte: frames per animation step */
 #define G_BOMB_SPRITES  0x4afea4u   /* dwords: the small shots' sprite records, by the bomb's +0x10 */
 
-/* Each bomb falls faster (its speed +6 grows by +8 and comes off its height
- * +4) until it is under its floor (+0xc, in 64ths); every +0x1c frames it
- * drops a small shot, and every G_BOMB_ANIM frames it animates (+0x1e by 4
- * up to +0x14, then from 0). */
+/* Each bomb climbs faster and faster until its picture is off the top of the
+ * screen; every `drop_every` frames it drops a small shot, and every
+ * G_BOMB_ANIM frames it animates (`frame` by 4 up to `frame_last`, then from
+ * 0). */
 static void bombs_step(void)
 {
-    const uint16_t n = rd16(G_BOMB_COUNT);
+    const uint16_t n = rd16(BOMBS_COUNT);
     if (!n) return;
     wr16(G_LOOP_LEFT, n);
-    uint32_t b = G_BOMBS;
+    uint32_t b = BOMBS;
     do {
-        b = next_live(b, 0x26);
-        const uint16_t speed = (uint16_t)(rd16(b + 6) + rd16(b + 8));
-        wr16(b + 6, speed);
-        wr16(b + 4, (uint16_t)(rd16(b + 4) - speed));
-        const int32_t floor = sx((uint32_t)(s16(b + 4) >> 6)) + s16(b + 0xc);   /* ADD; JLE */
-        if (floor <= 0 || !(uint16_t)floor) {
-            wr16(b, 0);
-            wr16(G_BOMB_COUNT, (uint16_t)(rd16(G_BOMB_COUNT) - 1));
+        b = next_live(b, sizeof(bomb_record));
+        const uint16_t speed = (uint16_t)(GET(bomb_record, b, speed) + GET(bomb_record, b, accel));
+        SET(bomb_record, b, speed, speed);
+        SET(bomb_record, b, y, (uint16_t)(GET(bomb_record, b, y) - speed));
+        const int32_t bottom = sx((uint32_t)(s16(AT(bomb_record, b, y)) >> 6)) + s16(AT(bomb_record, b, h));   /* ADD; JLE */
+        if (bottom <= 0 || !(uint16_t)bottom) {
+            SET(bomb_record, b, live, 0);
+            wr16(BOMBS_COUNT, (uint16_t)(rd16(BOMBS_COUNT) - 1));
         } else {
-            if (!rem8(rd8(G_GAME_TIME), rd8(b + 0x1c))) {
+            if (!rem8(rd8(G_GAME_TIME), rd8(AT(bomb_record, b, drop_every)))) {
                 const uint32_t s = free_slot200();
                 if (s) {
-                    const uint16_t x = (uint16_t)(sx(rd16(b + 2) - 8u) >> 1);
-                    const uint16_t y = (uint16_t)((sx((uint32_t)(rd16(b + 4) - rd16(b + 6))) >> 6) + rd16(b + 0xe));
-                    slot_shot(s, rd32(rd32(b + 0x10) + G_BOMB_SPRITES), x, (uint16_t)(y * 0x3c), 0x10);
+                    const uint16_t x = (uint16_t)(sx(GET(bomb_record, b, x) - 8u) >> 1);
+                    const int32_t top = sx((uint32_t)(GET(bomb_record, b, y) - GET(bomb_record, b, speed))) >> 6;
+                    const uint16_t y = (uint16_t)(top + GET(bomb_record, b, drop_y));
+                    slot_shot(s, rd32(GET(bomb_record, b, level) + G_BOMB_SPRITES), x, (uint16_t)(y * 0x3c), 0x10);
                 }
             }
             if (!rem8(rd8(G_GAME_TIME), rd8(G_BOMB_ANIM))) {
-                const uint32_t frame = rd32(b + 0x1e) + 4;
-                wr32(b + 0x1e, frame > rd32(b + 0x14) ? 0 : frame);
+                const uint32_t frame = GET(bomb_record, b, frame) + 4;
+                SET(bomb_record, b, frame, frame > GET(bomb_record, b, frame_last) ? 0 : frame);
             }
         }
         wr16(G_LOOP_LEFT, (uint16_t)(rd16(G_LOOP_LEFT) - 1));
@@ -109,8 +108,6 @@ static void bombs_step(void)
 
 /* ---- the homing missiles (0x419aa9) --------------------------------------------- */
 
-#define G_MISSILES      0x51e4b0u   /* records of 0x10 bytes from +0x10 */
-#define G_MISSILE_COUNT 0x4b0bb0u   /* word */
 #define G_TARGETS       0x5274a0u   /* the targets found this frame: x, y words (in 32nds) */
 #define G_TARGET_COUNT  0x470ff2u   /* word */
 #define G_TARGETS_LEFT  0x46ff3cu   /* word */
@@ -271,22 +268,22 @@ static uint32_t root(uint32_t d2)
 }
 
 /* Each missile ages and turns towards the nearest target (at most its turn
- * rate +9 a frame, angles in 0..0x2d0); off the playfield it is freed;
- * else it moves by its speed +0xa (accelerating to 0x300; +8 grows to
+ * rate (`turn`) a frame, angles in 0..0x2d0); off the playfield it is freed;
+ * else it moves by its speed (accelerating to 0x300; `turn` grows to
  * 0x2000) along its angle. Every other frame it leaves a trail (a freed
  * missile too, unless it was the last). On a target exactly at it the
  * missile neither turns nor is tested. */
 static void missiles_step(void)
 {
-    const uint16_t n = rd16(G_MISSILE_COUNT);
+    const uint16_t n = rd16(MISSILES_COUNT);
     if (!n) return;
     wr16(G_LOOP_LEFT, n);
     find_targets();
     const uint32_t arena = rd32(G_ARENA_BASE);
-    uint32_t m = G_MISSILES;
+    uint32_t m = MISSILES;
     do {
-        m = next_live(m, 0x10);
-        wr16(m, (uint16_t)(rd16(m) + 1));
+        m = next_live(m, sizeof(missile_record));
+        SET(missile_record, m, age, (uint16_t)(GET(missile_record, m, age) + 1));
         bool move = false;
         const uint16_t targets = rd16(G_TARGET_COUNT);
         if (targets) {
@@ -294,8 +291,8 @@ static void missiles_step(void)
             wr32(G_NEAREST, 0xffffffffu);
             uint32_t t = G_TARGETS;
             do {
-                const int32_t dx = (int8_t)((uint16_t)(rd16(t) - rd16(m + 2) + 0x80) >> 8);
-                const int32_t dy = (int8_t)((uint16_t)(rd16(m + 4) - rd16(t + 2) + 0x80) >> 8);
+                const int32_t dx = (int8_t)((uint16_t)(rd16(t) - GET(missile_record, m, x) + 0x80) >> 8);
+                const int32_t dy = (int8_t)((uint16_t)(GET(missile_record, m, y) - rd16(t + 2) + 0x80) >> 8);
                 const uint32_t d2 = (uint32_t)(dx * dx + dy * dy);
                 if (!d2) { move = true; break; }
                 const uint32_t d = root(d2);
@@ -309,51 +306,54 @@ static void missiles_step(void)
             } while (rd16(G_TARGETS_LEFT));
             if (!move) {
                 const uint16_t to = lookup_signed(rd32(G_NEAREST));   /* the angle to it */
-                const int16_t angle = (int16_t)rd16(m + 6);
+                const int16_t angle = (int16_t)GET(missile_record, m, angle);
                 int16_t turn = (int16_t)(to - (uint16_t)angle);
                 if (turn > 0x168) turn = (int16_t)(turn - 0x2d0);
                 else if (turn < -0x168) turn = (int16_t)(turn + 0x2d0);
-                const int16_t rate = rd8(m + 9);
+                const int16_t rate = rd8(AT(missile_record, m, turn) + 1);
                 if (turn > rate) turn = rate;
                 else if (turn < -rate) turn = (int16_t)-rate;
                 int16_t a = (int16_t)(turn + angle);
                 if (a >= 0x2d0) a = (int16_t)(a - 0x2d0);
                 else if (a < 0) a = (int16_t)(a + 0x2d0);
-                wr16(m + 6, (uint16_t)a);
+                SET(missile_record, m, angle, (uint16_t)a);
             }
         }
         if (!move) {
-            const int16_t x = (int16_t)rd16(m + 2), y = (int16_t)rd16(m + 4);
+            const int16_t x = (int16_t)GET(missile_record, m, x), y = (int16_t)GET(missile_record, m, y);
             if (x <= -0x580 || x >= 0x5000 || y <= -0x4c0 || y >= 0x3200) {
-                wr16(m, 0);
-                const uint16_t left = (uint16_t)(rd16(G_MISSILE_COUNT) - 1);
-                wr16(G_MISSILE_COUNT, left);
+                SET(missile_record, m, age, 0);
+                const uint16_t left = (uint16_t)(rd16(MISSILES_COUNT) - 1);
+                wr16(MISSILES_COUNT, left);
                 if (!left) return;
             } else {
                 move = true;
             }
         }
         if (move) {
-            const uint32_t sc = rd16(m + 6) * 4u + arena;
-            wr16(m + 4, (uint16_t)(rd16(m + 4) - (uint16_t)((uint32_t)(s16(m + 0xa) * s16(sc + G_SINES)) >> 16)));
-            wr16(m + 2, (uint16_t)(rd16(m + 2) + (uint16_t)((uint32_t)(s16(m + 0xa) * s16(sc + G_SINES + 2)) >> 16)));
-            if (rd16(m + 8) != 0x2000) {
-                const uint16_t v = (uint16_t)(rd16(m + 8) + 0x40);
-                wr16(m + 8, v > 0x2000 ? 0x2000 : v);
+            const uint32_t sc = GET(missile_record, m, angle) * 4u + arena;
+            const uint32_t speed = AT(missile_record, m, speed);
+            const uint16_t up = (uint16_t)((uint32_t)(s16(speed) * s16(sc + G_SINES)) >> 16);
+            SET(missile_record, m, y, (uint16_t)(GET(missile_record, m, y) - up));
+            const uint16_t across = (uint16_t)((uint32_t)(s16(speed) * s16(sc + G_SINES + 2)) >> 16);
+            SET(missile_record, m, x, (uint16_t)(GET(missile_record, m, x) + across));
+            if (GET(missile_record, m, turn) != 0x2000) {
+                const uint16_t v = (uint16_t)(GET(missile_record, m, turn) + 0x40);
+                SET(missile_record, m, turn, v > 0x2000 ? 0x2000 : v);
             }
-            if (rd16(m + 0xa) != 0x300) {
-                const uint16_t v = (uint16_t)(rd16(m + 0xa) + 0xc);
-                wr16(m + 0xa, v > 0x300 ? 0x300 : v);
+            if (GET(missile_record, m, speed) != 0x300) {
+                const uint16_t v = (uint16_t)(GET(missile_record, m, speed) + 0xc);
+                SET(missile_record, m, speed, v > 0x300 ? 0x300 : v);
             }
         }
         if (!(rd32(G_GAME_TIME) & 1)) {
             const uint32_t s = free_slot200();
             if (s) {
-                const uint32_t sc = rd16(m + 6) * 4u + arena;
+                const uint32_t sc = GET(missile_record, m, angle) * 4u + arena;
                 const uint32_t ox = (uint32_t)((s16(sc + G_SINES) * 0x500) >> 16);
                 const uint32_t oy = (uint32_t)((s16(sc + G_SINES + 2) * -0x600) >> 16);
-                const int16_t ty = (int16_t)(sx(ox + rd16(m + 4) - 0xff40u) >> 5);
-                const uint16_t tx = (uint16_t)(sx(oy + rd16(m + 2) - 0xff40u) >> 6);
+                const int16_t ty = (int16_t)(sx(ox + GET(missile_record, m, y) - 0xff40u) >> 5);
+                const uint16_t tx = (uint16_t)(sx(oy + GET(missile_record, m, x) - 0xff40u) >> 6);
                 slot_shot(s, G_TRAIL_SPRITE, tx, (uint16_t)(ty * 0x1e), 8);
             }
         }
@@ -363,41 +363,39 @@ static void missiles_step(void)
 
 /* ---- the satellites (0x41ada2) ---------------------------------------------------- */
 
-#define G_SATELLITES    0x51f0cau   /* records of 0x1a bytes from +0x1a */
-#define G_SAT_COUNT     0x4b0d80u   /* word */
 #define G_SAT_PLAYER    0x4b0d84u   /* dwords by the record's player offset (+0x16, 0 or 4): */
 #define G_SAT_CONTROLS  0x4b0d8cu   /* its ship type, its fire control, its placing handler */
 #define G_SAT_PLACE     0x4b0d94u   /* (puts the record at its ship) and its flag */
 #define G_SAT_FLAG      0x4b0d9cu
 #define G_SAT_RADII     0x1dfe2bu   /* in the arena: the circle's radius by phase (+2) */
 
-/* Each satellite circles its centre (+0x10, +0x12) at the radius of its
- * phase, its angle (+4) turning by 0x10 and its frame (+8) by 2; its phase
+/* Each satellite circles its centre at the radius of its
+ * phase, its angle turning by 0x10 and its frame by 2; its phase
  * grows by 2 to 0xc8, when it is freed, as it is off the screen. Ship 6's
- * own, while fire is held and they have lived 0x64 frames, count +0x14
+ * own, while fire is held and they have over 0x64 frames left, count `turn`
  * down; at phase 0x28 or less, the one whose turn it is (its life - 1 =
- * +0x14) goes back to the ship, and at 0x28 stays there and sets its flag. */
+ * `turn`) goes back to the ship, and at 0x28 stays there and sets its flag. */
 static void satellites_step(void)
 {
-    const uint16_t n = rd16(G_SAT_COUNT);
+    const uint16_t n = rd16(SATELLITES_COUNT);
     if (!n) return;
     wr16(G_LOOP_LEFT, n);
     const uint32_t arena = rd32(G_ARENA_BASE);
-    uint32_t e = G_SATELLITES;
+    uint32_t e = SATELLITES;
     do {
-        e = next_live(e, 0x1a);
-        uint16_t phase = rd16(e + 2);
+        e = next_live(e, sizeof(satellite_record));
+        uint16_t phase = GET(satellite_record, e, phase);
         const int32_t radius = (int16_t)rd16(phase + arena + G_SAT_RADII);
-        const uint32_t sc = rd32(e + 4) + G_SINES + arena;
-        uint16_t y = (uint16_t)(rd16(e + 0x12) - (uint16_t)((uint32_t)(s16(sc) * radius) >> 16));
-        uint16_t x = (uint16_t)((uint16_t)((uint32_t)(s16(sc + 2) * radius) >> 16) + rd16(e + 0x10));
+        const uint32_t sc = GET(satellite_record, e, angle) + G_SINES + arena;
+        uint16_t y = (uint16_t)(GET(satellite_record, e, centre_y) - (uint16_t)((uint32_t)(s16(sc) * radius) >> 16));
+        uint16_t x = (uint16_t)((uint16_t)((uint32_t)(s16(sc + 2) * radius) >> 16) + GET(satellite_record, e, centre_x));
         uint8_t flag = 0;
-        const uint16_t life = (uint16_t)(rd16(e) - 1);
-        const uint32_t who = rd32(e + 0x16);
+        const uint16_t life = (uint16_t)(GET(satellite_record, e, life) - 1);
+        const uint32_t who = GET(satellite_record, e, owner);
         bool placed = false, test = true;
         if (rd8(rd32(who + G_SAT_PLAYER)) == 6 && life > 0x64 && (rd16(rd32(who + G_SAT_CONTROLS)) & 1)) {
-            wr16(e + 0x14, (uint16_t)(rd16(e + 0x14) - 1));
-            if ((int16_t)phase <= 0x28 && life == rd16(e + 0x14)) {
+            SET(satellite_record, e, turn, (uint16_t)(GET(satellite_record, e, turn) - 1));
+            if ((int16_t)phase <= 0x28 && life == GET(satellite_record, e, turn)) {
                 WR_REG(R_EDI, 4, e);
                 core_callind(rd32(who + G_SAT_PLACE), 0x41ae41u);
                 placed = true;
@@ -410,24 +408,24 @@ static void satellites_step(void)
         } else {
             if (placed && phase == 0x28) flag = 1;
             else phase = (uint16_t)(phase + 2);
-            wr8(rd32(rd32(e + 0x16) + G_SAT_FLAG), flag);
-            wr16(e, life);
-            wr16(e + 0xc, x);
-            wr16(e + 0xe, y);
+            wr8(rd32(GET(satellite_record, e, owner) + G_SAT_FLAG), flag);
+            SET(satellite_record, e, life, life);
+            SET(satellite_record, e, x, x);
+            SET(satellite_record, e, y, y);
             if (phase == 0xc8) freed = true;
         }
         if (freed) {
-            wr16(e, 0);
-            const uint16_t left = (uint16_t)(rd16(G_SAT_COUNT) - 1);
-            wr16(G_SAT_COUNT, left);
+            SET(satellite_record, e, life, 0);
+            const uint16_t left = (uint16_t)(rd16(SATELLITES_COUNT) - 1);
+            wr16(SATELLITES_COUNT, left);
             if (!left) return;
         } else {
-            wr16(e + 2, phase);
-            uint32_t angle = rd32(e + 4) - 0x10;
+            SET(satellite_record, e, phase, phase);
+            uint32_t angle = GET(satellite_record, e, angle) - 0x10;
             if ((int32_t)angle < 0) angle += 0xb40;
-            wr32(e + 4, angle);
-            const uint32_t frame = rd32(e + 8) + 2;
-            wr32(e + 8, frame == 0x24 ? 0 : frame);
+            SET(satellite_record, e, angle, angle);
+            const uint32_t frame = GET(satellite_record, e, frame) + 2;
+            SET(satellite_record, e, frame, frame == 0x24 ? 0 : frame);
         }
         wr16(G_LOOP_LEFT, (uint16_t)(rd16(G_LOOP_LEFT) - 1));
     } while (rd16(G_LOOP_LEFT));
@@ -439,9 +437,9 @@ static void satellites_step(void)
 static void satellite_place(uint32_t ship)
 {
     WR_REG(R_EBX, 2, add16(rd16(ship), 4));
-    wr16(EDI + 0x10, (uint16_t)EBX);
+    SET(satellite_record, EDI, centre_x, (uint16_t)EBX);
     WR_REG(R_EBX, 2, add16(rd16(ship + 2), 0xc));
-    wr16(EDI + 0x12, (uint16_t)EBX);
+    SET(satellite_record, EDI, centre_y, (uint16_t)EBX);
     x86_ret();
 }
 HAND_FN(41aec5) { satellite_place(PL_AT(0, x)); }

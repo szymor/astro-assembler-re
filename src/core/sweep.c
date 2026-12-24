@@ -252,9 +252,9 @@ static void blast_turret(uint32_t e) { blast_final(final_turret_hit, e, e + 8, 0
 /* 0x4363d2: the blast at s hits. */
 static void blast_everything(uint32_t s)
 {
-    wr32(G_SCORE_AT, rd32(rd32(s + 0xa) + 0x46ffecu));
-    wr16(G_CENTRE_Y, (uint16_t)((rd16(s + 4) + 0x10) << 5));
-    wr16(G_CENTRE_X, (uint16_t)((on_screen(rd16(s + 2)) + 0xc) << 5));
+    wr32(G_SCORE_AT, rd32(GET(wave_record, s, owner) + 0x46ffecu));
+    wr16(G_CENTRE_Y, (uint16_t)((GET(wave_record, s, y) + 0x10) << 5));
+    wr16(G_CENTRE_X, (uint16_t)((on_screen(GET(wave_record, s, x)) + 0xc) << 5));
     blast_enemies(1);
     blast_enemies(2);
     blast_enemies(3);
@@ -285,7 +285,7 @@ static void blast_everything(uint32_t s)
 static void blast_explodes(uint32_t s)
 {
     static const piece_kind shock = {0x10d, 0x3e, 1, 1, 1, 1, 0x10};
-    const uint16_t x = (uint16_t)(rd16(s + 2) + 0xc), y = (uint16_t)(rd16(s + 4) + 0x10), fy = (uint16_t)(y * 0x1e);
+    const uint16_t x = (uint16_t)(GET(wave_record, s, x) + 0xc), y = (uint16_t)(GET(wave_record, s, y) + 0x10), fy = (uint16_t)(y * 0x1e);
     burst_at(x, y);
     burst_at_fine(x, fy);
     if (piece(0x4b0400, 0xc, (uint16_t)(x - 0x10d), (uint16_t)(fy - 0x744), &shock) && debris(x, fy, 1, &k_debris_wide)) {
@@ -299,11 +299,11 @@ static void blast_explodes(uint32_t s)
 HAND_FN(436399)
 {
     const entry_regs saved = entry_regs_save();
-    uint32_t s = 0x51f346;
-    for (uint16_t n = rd16(0x4b0dc8); n; n--) {
-        s = next_live(s, 0xe);
-        if (rd16(s) == 0xa) blast_explodes(s);
-        if (rd16(s) == 1) blast_everything(s);
+    uint32_t s = SHIP7_WAVES;
+    for (uint16_t n = rd16(SHIP7_WAVES_COUNT); n; n--) {
+        s = next_live(s, sizeof(wave_record));
+        if (GET(wave_record, s, life) == 0xa) blast_explodes(s);
+        if (GET(wave_record, s, life) == 1) blast_everything(s);
     }
     entry_regs_restore(&saved);
     x86_ret();

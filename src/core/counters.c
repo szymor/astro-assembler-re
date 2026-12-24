@@ -38,5 +38,5 @@ static void reload_entries(uint32_t count_at, uint32_t base, uint32_t stride, ui
     }
     x86_ret();
 }
-HAND_FN(41b710) { reload_entries(0x4b1048, 0x51f498, 0xc, 0xa, 0x4b1050); }
-HAND_FN(41b9b6) { reload_entries(0x4b135a, 0x51fb94, 0x18, 0x16, 0x4b1634); }
+HAND_FN(41b710) { reload_entries(BULLETS_COUNT, BULLETS, sizeof(bullet_record), 0xa, BULLET_KINDS); }
+HAND_FN(41b9b6) { reload_entries(HAZARDS_COUNT, HAZARDS, sizeof(hazard_record), 0x16, HAZARD_KINDS); }

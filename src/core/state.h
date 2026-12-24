@@ -165,3 +165,276 @@ _Static_assert(sizeof(player_state) == PLAYER_STRIDE, "PLAYER_STRIDE (game.h) is
 #define PL_GET(p, f)        GET(player_state, PLAYER(p), f)
 #define PL_SET(p, f, v)     SET(player_state, PLAYER(p), f, v)
 #define PL_AT(p, f)         AT(player_state, PLAYER(p), f)
+
+/* ---- the players' shots -------------------------------------------------------
+ * One list per weapon, one after the other in memory. A record is in use while
+ * its first field is not 0. The X constants: the record before the first (the
+ * original starts there and steps before it looks), the word that counts the
+ * records in use, and how many there can be. Positions are the ship's (half
+ * pixels) unless noted; `owner` is the player, 0 or 4. */
+#pragma pack(push, 1)
+
+/* The main gun's, ship 2's and ship 3's shots. */
+typedef struct {
+    uint16_t y, x;              /* up to y 0 */
+    uint32_t frame;             /* an offset into the pictures */
+    uint32_t owner;
+} shot_record;
+
+/* The second weapon's bombs; speed .. drop_every come from the level's record. */
+typedef struct {
+    uint16_t live;
+    uint16_t x, y;              /* y in 64ths of a pixel (signed) */
+    uint16_t speed, accel;      /* up the screen, and its growth per frame */
+    uint16_t w, h;              /* of the picture */
+    uint16_t drop_y;            /* 0x0e: where the small shots are dropped, */
+    uint32_t level;             /* 0x10: their sprite (an offset by level) */
+    uint32_t frame_last;
+    uint32_t pictures;          /* 0x18: the list `frame` is an offset into */
+    uint16_t drop_every;        /* 0x1c: frames between the drops (its low byte used) */
+    uint32_t frame;             /* 0x1e */
+    uint32_t owner;             /* 0x22 */
+} bomb_record;
+
+/* Ship 1's shots. */
+typedef struct {
+    uint32_t y, x;              /* 16.16 */
+    uint32_t dy, dx;
+    uint16_t picture, frame;    /* 0x10 */
+    uint32_t owner;
+} ship1_record;
+
+/* Ship 2's homing missiles. */
+typedef struct {
+    uint16_t age;               /* from 1 */
+    uint16_t x, y;              /* in 64ths of a pixel */
+    uint16_t angle;             /* 0..0x2cf */
+    uint16_t turn;              /* 8.8: the most it turns a frame */
+    uint16_t speed;
+    uint32_t owner;
+} missile_record;
+
+/* Ship 5's beam segments. */
+typedef struct {
+    uint16_t y, x;
+    uint16_t start;             /* 8 down to 0: the pictures as it leaves the ship */
+    uint16_t flicker;           /* 0 or 2 */
+    uint16_t age;
+    uint32_t owner;
+} beam_record;
+
+/* Ship 6's charge shots, copied from the strength's record. */
+typedef struct {
+    uint16_t power;             /* what it can still wear down */
+    uint16_t x, y;
+    uint32_t picture;           /* 0x06 */
+    uint8_t w, h;
+    uint16_t core_x, core_y, core_w, core_h;    /* 0x0c: the box it hits hard with, from x, y */
+    uint16_t edge_x, edge_y, edge_w, edge_h;    /* 0x14: and the one it grazes with */
+    uint32_t strength;          /* 0x1c: 0..3, times 2 */
+    uint32_t owner;
+} charge_record;
+
+/* Ship 6's satellites. */
+typedef struct {
+    uint16_t life;
+    uint16_t phase;             /* 0..0xc8: picks the circle's radius */
+    uint32_t angle;             /* 0..0xb3f, an offset into the sines */
+    uint32_t frame;             /* 0x08 */
+    uint16_t x, y;              /* 0x0c */
+    uint16_t centre_x, centre_y;
+    uint16_t turn;              /* 0x14: its turn to go back to the ship (compared with `life`) */
+    uint32_t owner;
+} satellite_record;
+
+/* Ship 7's waves. */
+typedef struct {
+    uint16_t life;              /* explodes at 10 */
+    uint16_t x, y;              /* x on the playfield */
+    uint32_t frame;
+    uint32_t owner;
+} wave_record;
+
+/* Ship 9's mega bombs. */
+typedef struct {
+    uint32_t frame;             /* from 1 */
+    uint16_t x, y;
+    uint32_t owner;
+} megabomb_record;
+
+/* ---- the enemies' shots -------------------------------------------------------
+ * The same kind of lists. Each record's `kind` is an offset into its table of
+ * pointers to the kinds (X_KINDS). */
+
+typedef struct {
+    uint16_t picture;           /* an offset into the kind's list, from 2 */
+    uint16_t y, x;              /* times 16 */
+    uint16_t dy, dx;            /* subtracted */
+    uint16_t kind;
+} bullet_record;
+
+typedef struct {
+    uint8_t every;              /* frames per picture */
+    uint16_t loop;              /* the pictures go back to 2 here; from here on it is spent */
+    uint16_t end;               /* and is over here */
+    uint32_t pictures, sprites;
+    uint32_t mask;              /* 0x0d: for the test against the ship's pixels */
+    uint8_t damage;
+    uint16_t w, h;              /* 0x12 */
+    uint16_t box_x, box_y, box_w, box_h;
+} bullet_spec;
+
+/* Textures that turn along a list of steps. */
+typedef struct {
+    uint16_t picture;           /* as a bullet's */
+    uint32_t x, y;              /* 17.15 (on the playfield) and 17.15 */
+    uint16_t angle;             /* 0..0xb3f */
+    uint16_t turn, turn_left;   /* per frame, and for how long */
+    uint32_t turns;             /* 0x10: the next (frames, turn) pair */
+    uint16_t speed;
+    uint16_t kind;
+} hazard_record;
+
+typedef struct {
+    uint8_t every;
+    uint16_t loop, end;
+    uint32_t pictures, sprites;
+    uint8_t damage;             /* 0x0d */
+    uint16_t centre_x, centre_y;
+    uint16_t w, h;              /* 0x12 */
+    uint16_t size;              /* of the texture */
+    uint16_t box_x, box_y, box_w, box_h;    /* x and y subtracted */
+} hazard_spec;
+
+/* Sprites that speed up and home in for a while. */
+typedef struct {
+    uint16_t home;              /* frames left to home in, down to 1 */
+    uint32_t x, y;              /* 17.15, on the screen */
+    uint16_t angle;             /* 0..0xb3f */
+    uint16_t turn_max, turn_less;   /* the most it turns a frame, and what that loses */
+    uint16_t speed, accel, speed_max;
+    uint16_t kind;              /* 0x16 */
+    uint16_t less_every;        /* every so many frames */
+    uint32_t picture;           /* 0x1a: an offset into the kind's list */
+} shape_record;
+
+typedef struct {
+    uint32_t pictures, sprites;
+    uint16_t angle_half;        /* half the angle a picture covers */
+    uint16_t damage;
+    uint16_t w, h;
+    uint16_t box_x, box_y, box_w, box_h;    /* 0x10: x and y subtracted */
+    uint32_t loop;              /* 0x18: the last picture (they start again); past it, it is spent */
+    uint32_t loop_step;         /* from there to its end pictures */
+    uint16_t every;             /* 0x20: frames per picture */
+    uint32_t end;               /* 0x22 */
+    uint16_t effect;            /* 0: a hit, 1: the sphere around the ship */
+} shape_spec;
+
+/* Polygons that fall over the screen. */
+typedef struct {
+    uint16_t live;
+    uint32_t x, y;              /* the offsets of the projection */
+    uint32_t cosine, sine;      /* 0x0a: its factors */
+    uint16_t fall, fall_step;   /* 0x12: added to the points' y, and its step */
+    uint16_t skip;              /* not drawn in frames with one of these bits */
+    uint16_t kind;              /* 0x18 */
+    uint8_t scrolls;            /* moves with the view */
+    uint8_t blend;              /* under 8: filled, else 8 + the colour table */
+} polygon_record;
+
+typedef struct {
+    uint16_t count;             /* polygons */
+    uint16_t damage;
+    uint32_t list;              /* each: the number of points, the points, the colour */
+    uint32_t outline;           /* four points: what it hits with */
+} polygon_spec;
+
+#pragma pack(pop)
+
+_Static_assert(sizeof(shot_record) == 0xc, "shot_record is 0xc bytes");
+_Static_assert(sizeof(bomb_record) == 0x26, "bomb_record is 0x26 bytes");
+_Static_assert(sizeof(ship1_record) == 0x18, "ship1_record is 0x18 bytes");
+_Static_assert(sizeof(missile_record) == 0x10, "missile_record is 0x10 bytes");
+_Static_assert(sizeof(beam_record) == 0xe, "beam_record is 0xe bytes");
+_Static_assert(sizeof(charge_record) == 0x24, "charge_record is 0x24 bytes");
+_Static_assert(sizeof(satellite_record) == 0x1a, "satellite_record is 0x1a bytes");
+_Static_assert(sizeof(wave_record) == 0xe, "wave_record is 0xe bytes");
+_Static_assert(sizeof(megabomb_record) == 0xc, "megabomb_record is 0xc bytes");
+_Static_assert(sizeof(bullet_record) == 0xc, "bullet_record is 0xc bytes");
+_Static_assert(sizeof(hazard_record) == 0x18, "hazard_record is 0x18 bytes");
+_Static_assert(sizeof(shape_record) == 0x1e, "shape_record is 0x1e bytes");
+_Static_assert(sizeof(polygon_record) == 0x1c, "polygon_record is 0x1c bytes");
+_Static_assert(sizeof(bullet_spec) == 0x1e, "bullet_spec is 0x1e bytes");
+_Static_assert(sizeof(hazard_spec) == 0x20, "hazard_spec is 0x20 bytes");
+_Static_assert(sizeof(shape_spec) == 0x28, "shape_spec is 0x28 bytes");
+_Static_assert(sizeof(polygon_spec) == 0xc, "polygon_spec is 0xc bytes");
+LAYOUT_AT(bomb_record, level, 0x10);
+LAYOUT_AT(bomb_record, pictures, 0x18);
+LAYOUT_AT(bomb_record, frame, 0x1e);
+LAYOUT_AT(charge_record, core_x, 0x0c);
+LAYOUT_AT(charge_record, strength, 0x1c);
+LAYOUT_AT(satellite_record, x, 0x0c);
+LAYOUT_AT(satellite_record, turn, 0x14);
+LAYOUT_AT(bullet_spec, mask, 0x0d);
+LAYOUT_AT(bullet_spec, w, 0x12);
+LAYOUT_AT(bullet_spec, box_x, 0x16);
+LAYOUT_AT(hazard_record, turns, 0x10);
+LAYOUT_AT(hazard_spec, centre_x, 0x0e);
+LAYOUT_AT(hazard_spec, box_x, 0x18);
+LAYOUT_AT(shape_record, speed, 0x10);
+LAYOUT_AT(shape_record, kind, 0x16);
+LAYOUT_AT(shape_record, picture, 0x1a);
+LAYOUT_AT(shape_spec, box_x, 0x10);
+LAYOUT_AT(shape_spec, loop, 0x18);
+LAYOUT_AT(shape_spec, end, 0x22);
+LAYOUT_AT(polygon_record, cosine, 0x0a);
+LAYOUT_AT(polygon_record, fall, 0x12);
+LAYOUT_AT(polygon_record, scrolls, 0x1a);
+
+#define GUN_SHOTS           0x51db34u   /* @place shot_record 51db40 60: the main gun */
+#define GUN_SHOTS_COUNT     0x4b08e4u
+#define GUN_SHOTS_MAX       0x3c
+#define BOMBS               0x51ddeau   /* @place bomb_record 51de10 16: the second weapon */
+#define BOMBS_COUNT         0x4b093cu
+#define BOMBS_MAX           0x10
+#define SHIP1_SHOTS         0x51e058u   /* @place ship1_record 51e070 36 */
+#define SHIP1_SHOTS_COUNT   0x4b0a10u
+#define SHIP1_SHOTS_MAX     0x24
+#define SHIP2_SHOTS         0x51e3c4u   /* @place shot_record 51e3d0 20 */
+#define SHIP2_SHOTS_COUNT   0x4b0aa0u
+#define SHIP2_SHOTS_MAX     0x14
+#define MISSILES            0x51e4b0u   /* @place missile_record 51e4c0 36: ship 2 */
+#define MISSILES_COUNT      0x4b0bb0u
+#define MISSILES_MAX        0x24
+#define SHIP3_SHOTS         0x51e6f4u   /* @place shot_record 51e700 140 */
+#define SHIP3_SHOTS_COUNT   0x4b0c60u
+#define SHIP3_SHOTS_MAX     0x8c
+#define BEAMS               0x51ed82u   /* @place beam_record 51ed90 30: ship 5 */
+#define BEAMS_COUNT         0x4b0c94u
+#define BEAMS_MAX           0x1e
+#define CHARGES             0x51ef10u   /* @place charge_record 51ef34 12: ship 6 */
+#define CHARGES_COUNT       0x4b0ca8u
+#define CHARGES_MAX         0xc
+#define SATELLITES          0x51f0cau   /* @place satellite_record 51f0e4 24: ship 6 */
+#define SATELLITES_COUNT    0x4b0d80u
+#define SATELLITES_MAX      0x18
+#define SHIP7_WAVES         0x51f346u   /* @place wave_record 51f354 6: ship 7 */
+#define SHIP7_WAVES_COUNT   0x4b0dc8u
+#define SHIP7_WAVES_MAX     0x6
+#define MEGABOMBS           0x51f39cu   /* @place megabomb_record 51f3a8 2: ship 9 */
+#define MEGABOMBS_COUNT     0x4b0e98u
+#define MEGABOMBS_MAX       0x2
+#define BULLETS             0x51f498u   /* @place bullet_record 51f4a4 150: the enemies' */
+#define BULLETS_COUNT       0x4b1048u
+#define HAZARDS             0x51fb94u   /* @place hazard_record 51fbac 20 */
+#define HAZARDS_COUNT       0x4b135au
+#define SHAPES              0x51fd6eu   /* @place shape_record 51fd8c 40 */
+#define SHAPES_COUNT        0x4b16b6u
+#define POLYGONS            0x520220u   /* @place polygon_record 52023c 80 */
+#define POLYGONS_COUNT      0x4b1b28u
+
+#define BULLET_KINDS        0x4b1050u   /* the tables of pointers to the kinds */
+#define HAZARD_KINDS        0x4b1634u
+#define SHAPE_KINDS         0x4b16b8u
+#define POLYGON_KINDS       0x4b1b7cu

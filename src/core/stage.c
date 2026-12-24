@@ -124,11 +124,11 @@ HAND_FN(41b740)
  * (rounded to 32, mod 0x5a00, as an offset into the sine/cosine pairs). */
 static void spawn_shot_r(regs32 *r)
 {
-    do { r->esi = add32(r->esi, 0xc); cmp16(rd16(r->esi), 0); } while (!flag(R_ZF));
-    wr16(r->esi + 0xa, (uint16_t)r->edi);
-    wr16(r->esi, 2);
+    do { r->esi = add32(r->esi, sizeof(bullet_record)); cmp16(GET(bullet_record, r->esi, picture), 0); } while (!flag(R_ZF));
+    SET(bullet_record, r->esi, kind, (uint16_t)r->edi);
+    SET(bullet_record, r->esi, picture, 2);
     r->eax = rd32(G_SHOT_FROM);
-    wr32(r->esi + 2, r->eax);
+    wr32(AT(bullet_record, r->esi, y), r->eax);
     uint16_t bp = add16((uint16_t)r->ebp, 0x10);
     bp &= 0xffe0;
     cmp16(bp, 0x5a00);
@@ -139,11 +139,11 @@ static void spawn_shot_r(regs32 *r)
     int64_t p = (int64_t)(int16_t)rd16(r->ebp + 0x1f4f74u) * (int32_t)rd32(G_SHOT_SPEED);
     p = (int64_t)(int32_t)(uint32_t)p * (int32_t)rd32(0x4b104cu);
     r->edx = sar32((uint32_t)((uint64_t)p >> 32) + 0x100u, 9);
-    wr16(r->esi + 6, (uint16_t)r->edx);
+    SET(bullet_record, r->esi, dy, (uint16_t)r->edx);
     p = (int64_t)(int16_t)rd16(r->ebp + 0x1f4f76u) * (int32_t)rd32(G_SHOT_SPEED);
     r->edx = (uint32_t)((uint64_t)p >> 32);
     r->eax = sar32(add32((uint32_t)p, 0x200), 0xa);
-    wr16(r->esi + 8, (uint16_t)r->eax);
+    SET(bullet_record, r->esi, dx, (uint16_t)r->eax);
 }
 
 static void spawn_angle_r(regs32 *r)                                /* 0x41b568 */
@@ -156,9 +156,9 @@ static void spawn_angle_r(regs32 *r)                                /* 0x41b568 
         if (slot) {
             wr32(slot, r->esi);
             wr16(slot + 4, 0);
-            const uint32_t sprite = rd32(r->edi + 0x4b1050u);
-            uint16_t cx = (uint16_t)(0x1b - rd16(sprite + 0x14));
-            const uint16_t sbx = (uint16_t)(0x20 - rd16(sprite + 0x12));
+            const uint32_t sprite = rd32(r->edi + BULLET_KINDS);
+            uint16_t cx = (uint16_t)(0x1b - GET(bullet_spec, sprite, h));
+            const uint16_t sbx = (uint16_t)(0x20 - GET(bullet_spec, sprite, w));
             cx = (uint16_t)(cx * 0x1e);
             wr16(slot + 6, (uint16_t)(((int16_t)rd16(G_SHOT_FROM + 2) >> 4) - sbx));
             r->eax = (uint32_t)(((int32_t)(int16_t)rd16(G_SHOT_FROM) * 0x1e) >> 4);
@@ -181,14 +181,14 @@ static void spawn_angle_r(regs32 *r)                                /* 0x41b568 
     bx = (uint16_t)((uint16_t)r->ebx << 5);                         /* SHL BX, 5 */
     set_lo16(&r->ebx, bx);
     r->ebp = bx;
-    r->esi = 0x51f498u;
-    wr16(0x4b1048u, (uint16_t)(rd16(0x4b1048u) + 1));
+    r->esi = BULLETS;
+    wr16(BULLETS_COUNT, (uint16_t)(rd16(BULLETS_COUNT) + 1));
     spawn_shot_r(r);
     cmp16(rd16(G_SHOT_SPREAD), 0);
     if (!flag(R_ZF)) {
         uint16_t cx = bx;
         do {
-            wr16(0x4b1048u, (uint16_t)(rd16(0x4b1048u) + 2));
+            wr16(BULLETS_COUNT, (uint16_t)(rd16(BULLETS_COUNT) + 2));
             set_lo16(&r->edx, 0x5a00);
             bx = (uint16_t)(bx + rd16(G_SHOT_STEP));
             cx = sub16(cx, rd16(G_SHOT_STEP));
@@ -263,21 +263,21 @@ void hazard_spawn(uint16_t x16, uint16_t y16, uint16_t angle, uint16_t type)
             wr8(slot + 0x1f, 8);
             wr16(0x4b04c8u, (uint16_t)(rd16(0x4b04c8u) + 1));
         }
-        wr16(0x4b16b6u, (uint16_t)(rd16(0x4b16b6u) + 1));
-        uint32_t h = 0x51fd6eu;
-        do h += 0x1e; while (rd16(h));
-        wr32(h + 2, x << 15);
-        wr32(h + 6, y << 15);
-        wr16(h + 0xa, angle);
-        wr16(h + 0xc, rd16(0x46ff46u));
-        wr16(h + 0xe, rd16(0x46ff44u));
-        wr16(h + 0x10, rd16(0x46ff42u));
-        wr16(h + 0x12, rd16(0x46ff40u));
-        wr16(h + 0x14, rd16(0x46ff3eu));
-        wr16(h + 0x16, type);
-        wr16(h + 0x18, rd16(0x46ff3cu));
-        wr32(h + 0x1a, 0);
-        wr16(h, rd16(0x46ff48u));
+        wr16(SHAPES_COUNT, (uint16_t)(rd16(SHAPES_COUNT) + 1));
+        uint32_t h = SHAPES;
+        do h += sizeof(shape_record); while (GET(shape_record, h, home));
+        SET(shape_record, h, x, x << 15);
+        SET(shape_record, h, y, y << 15);
+        SET(shape_record, h, angle, angle);
+        SET(shape_record, h, turn_max, rd16(0x46ff46u));
+        SET(shape_record, h, turn_less, rd16(0x46ff44u));
+        SET(shape_record, h, speed, rd16(0x46ff42u));
+        SET(shape_record, h, accel, rd16(0x46ff40u));
+        SET(shape_record, h, speed_max, rd16(0x46ff3eu));
+        SET(shape_record, h, kind, type);
+        SET(shape_record, h, less_every, rd16(0x46ff3cu));
+        SET(shape_record, h, picture, 0);
+        SET(shape_record, h, home, rd16(0x46ff48u));
     }
     DIFF_POISON(R_EAX, 4);
     DIFF_POISON(R_ECX, 4);

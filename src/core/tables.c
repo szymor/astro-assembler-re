@@ -15,23 +15,23 @@
  */
 static void clear_finished_a_r(regs32 *r)
 {
-    uint16_t cx = rd16(0x4b0c60u);
+    uint16_t cx = rd16(SHIP3_SHOTS_COUNT);
     test16(cx);
     if (flag(R_ZF)) { set_lo16(&r->ecx, cx); return; }
-    uint32_t edi = 0x51e6f4u;
+    uint32_t edi = SHIP3_SHOTS;
     for (;;) {
-        do { edi = add32(edi, 0xc); cmp16(rd16(edi), 0); } while (flag(R_ZF));
+        do { edi = add32(edi, sizeof(shot_record)); cmp16(GET(shot_record, edi, y), 0); } while (flag(R_ZF));
         test32(rd32(G_GAME_TIME), 1);
         if (flag(R_ZF)) {
-            cmp32(rd32(edi + 4), 0);
-            if (!flag(R_ZF)) wr32(edi + 4, sub32(rd32(edi + 4), 4));
+            cmp32(GET(shot_record, edi, frame), 0);
+            if (!flag(R_ZF)) SET(shot_record, edi, frame, sub32(GET(shot_record, edi, frame), 4));
         }
-        const uint16_t w = sub16(rd16(edi), 0xa);
-        wr16(edi, w);
+        const uint16_t w = sub16(GET(shot_record, edi, y), 0xa);
+        SET(shot_record, edi, y, w);
         bool counted = flag(R_ZF);
         if (!counted && !flag(R_SF)) goto next;       /* JNS: still positive */
-        if (!counted) wr16(edi, 0);
-        wr16(0x4b0c60u, dec16(rd16(0x4b0c60u)));
+        if (!counted) SET(shot_record, edi, y, 0);
+        wr16(SHIP3_SHOTS_COUNT, dec16(rd16(SHIP3_SHOTS_COUNT)));
         if (flag(R_ZF)) break;
     next:
         cx = dec16(cx);
@@ -52,35 +52,35 @@ HELPER_NOARGS(41a93d, clear_finished_a, clear_finished_a_r)
  */
 static void clear_finished_b_r(regs32 *r)
 {
-    uint32_t ecx = rd16(0x4b0dc8u);
+    uint32_t ecx = rd16(SHIP7_WAVES_COUNT);
     test16((uint16_t)ecx);
     if (flag(R_ZF)) { r->ecx = ecx; return; }
-    uint32_t edi = 0x51f346u;
+    uint32_t edi = SHIP7_WAVES;
     for (;;) {
-        do { edi = add32(edi, 0xe); cmp16(rd16(edi), 0); } while (flag(R_ZF));
+        do { edi = add32(edi, sizeof(wave_record)); cmp16(GET(wave_record, edi, life), 0); } while (flag(R_ZF));
         bool free_it;
-        wr16(edi, dec16(rd16(edi)));
+        SET(wave_record, edi, life, dec16(GET(wave_record, edi, life)));
         free_it = flag(R_ZF);
         if (!free_it) {
-            cmp16(rd16(edi), 0xa);
+            cmp16(GET(wave_record, edi, life), 0xa);
             if (!cond_le()) {
-                wr16(edi + 4, sub16(rd16(edi + 4), 2));
-                cmp16(rd16(edi + 4), 0xff74);
+                SET(wave_record, edi, y, sub16(GET(wave_record, edi, y), 2));
+                cmp16(GET(wave_record, edi, y), 0xff74);
                 if (cond_l()) {
                     free_it = true;
                 } else {
                     test32(rd32(G_GAME_TIME), 1);
                     if (flag(R_ZF)) {
-                        wr32(edi + 6, add32(rd32(edi + 6), 4));
-                        cmp32(rd32(edi + 6), 0x38);
-                        if (!cond_l()) wr32(edi + 6, sub32(rd32(edi + 6), 0x38));
+                        SET(wave_record, edi, frame, add32(GET(wave_record, edi, frame), 4));
+                        cmp32(GET(wave_record, edi, frame), 0x38);
+                        if (!cond_l()) SET(wave_record, edi, frame, sub32(GET(wave_record, edi, frame), 0x38));
                     }
                 }
             }
         }
         if (free_it) {
-            wr16(edi, 0);
-            wr16(0x4b0dc8u, dec16(rd16(0x4b0dc8u)));
+            SET(wave_record, edi, life, 0);
+            wr16(SHIP7_WAVES_COUNT, dec16(rd16(SHIP7_WAVES_COUNT)));
         }
         ecx = dec32(ecx);
         if (flag(R_ZF)) break;
@@ -213,33 +213,33 @@ static uint16_t div_ax_by_byte(uint16_t ax, uint8_t d) { return (uint16_t)((ax %
  */
 static void step_entries24_r(regs32 *r)
 {
-    uint16_t cx = rd16(0x4b0a10u);
+    uint16_t cx = rd16(SHIP1_SHOTS_COUNT);
     test16(cx);
     if (flag(R_ZF)) { set_lo16(&r->ecx, cx); return; }
-    uint32_t edi = 0x51e058u, eax = r->eax, esi = r->esi;
+    uint32_t edi = SHIP1_SHOTS, eax = r->eax, esi = r->esi;
     for (;;) {
-        do { edi = add32(edi, 0x18); cmp32(rd32(edi), 0); } while (flag(R_ZF));
-        eax = rd32(edi + 8);
-        wr32(edi, add32(rd32(edi), eax));
+        do { edi = add32(edi, sizeof(ship1_record)); cmp32(GET(ship1_record, edi, y), 0); } while (flag(R_ZF));
+        eax = GET(ship1_record, edi, dy);
+        SET(ship1_record, edi, y, add32(GET(ship1_record, edi, y), eax));
         bool ended = flag(R_ZF);
         if (!ended) {
             if (flag(R_SF)) ended = true;
-            else { cmp32(rd32(edi), 0x1b60000u); if (flag(R_CF) == 0) ended = true; }
-            if (ended) wr32(edi, 0);
+            else { cmp32(GET(ship1_record, edi, y), 0x1b60000u); if (flag(R_CF) == 0) ended = true; }
+            if (ended) SET(ship1_record, edi, y, 0);
         }
         if (ended) {
-            wr16(0x4b0a10u, dec16(rd16(0x4b0a10u)));
+            wr16(SHIP1_SHOTS_COUNT, dec16(rd16(SHIP1_SHOTS_COUNT)));
             if (flag(R_ZF)) break;
         }
-        eax = rd32(edi + 0xc);
-        wr32(edi + 4, add32(rd32(edi + 4), eax));
+        eax = GET(ship1_record, edi, dx);
+        SET(ship1_record, edi, x, add32(GET(ship1_record, edi, x), eax));
         eax = (eax & 0xffff0000u) | div_ax_by_byte(rd8(G_GAME_TIME), rd8(0x4b0a16u));
         test8((uint8_t)(eax >> 8));
         if (flag(R_ZF)) {
-            uint16_t si = add16(rd16(edi + 0x12), 2);
+            uint16_t si = add16(GET(ship1_record, edi, frame), 2);
             cmp16(si, 0x10);
             if (flag(R_ZF)) { si = 0; test16(0); }
-            wr16(edi + 0x12, si);
+            SET(ship1_record, edi, frame, si);
             esi = (esi & 0xffff0000u) | si;
         }
         cx = dec16(cx);
@@ -259,34 +259,34 @@ HELPER_NOARGS(419819, step_entries24, step_entries24_r)
  */
 static void step_entries14_r(regs32 *r)
 {
-    uint16_t cx = rd16(0x4b0c94u);
+    uint16_t cx = rd16(BEAMS_COUNT);
     test16(cx);
     if (flag(R_ZF)) { set_lo16(&r->ecx, cx); return; }
-    uint32_t edi = 0x51ed82u, eax = r->eax;
+    uint32_t edi = BEAMS, eax = r->eax;
     for (;;) {
-        do { edi = add32(edi, 0xe); cmp16(rd16(edi), 0); } while (flag(R_ZF));
-        wr16(edi, sub16(rd16(edi), 8));
+        do { edi = add32(edi, sizeof(beam_record)); cmp16(GET(beam_record, edi, y), 0); } while (flag(R_ZF));
+        SET(beam_record, edi, y, sub16(GET(beam_record, edi, y), 8));
         bool dead = flag(R_ZF);
-        if (!dead && flag(R_SF)) { wr16(edi, 0); dead = true; }
+        if (!dead && flag(R_SF)) { SET(beam_record, edi, y, 0); dead = true; }
         if (dead) {
-            wr16(0x4b0c94u, dec16(rd16(0x4b0c94u)));
+            wr16(BEAMS_COUNT, dec16(rd16(BEAMS_COUNT)));
             if (flag(R_ZF)) break;                      /* none left: return */
             goto next;
         }
-        wr16(edi + 8, inc16(rd16(edi + 8)));
-        eax = (eax & 0xffff0000u) | rd8(edi + 8);
-        cmp16(rd16(edi + 4), 0);
+        SET(beam_record, edi, age, inc16(GET(beam_record, edi, age)));
+        eax = (eax & 0xffff0000u) | rd8(AT(beam_record, edi, age));
+        cmp16(GET(beam_record, edi, start), 0);
         if (!flag(R_ZF)) {
             eax = (eax & 0xffff0000u) | div_ax_by_byte((uint16_t)eax, rd8(0x4b0c9au));
             test8((uint8_t)(eax >> 8));
-            if (flag(R_ZF)) wr16(edi + 4, sub16(rd16(edi + 4), 4));
-            eax = (eax & 0xffff0000u) | rd8(edi + 8);
+            if (flag(R_ZF)) SET(beam_record, edi, start, sub16(GET(beam_record, edi, start), 4));
+            eax = (eax & 0xffff0000u) | rd8(AT(beam_record, edi, age));
         }
         eax = (eax & 0xffff0000u) | div_ax_by_byte((uint16_t)eax, rd8(0x4b0c9bu));
         test8((uint8_t)(eax >> 8));
         if (flag(R_ZF)) {
-            const uint16_t v = (uint16_t)(rd16(edi + 6) ^ 2);
-            wr16(edi + 6, v);
+            const uint16_t v = (uint16_t)(GET(beam_record, edi, flicker) ^ 2);
+            SET(beam_record, edi, flicker, v);
             test16(v);
         }
     next:
