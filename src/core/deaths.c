@@ -60,12 +60,12 @@ static const piece_kind
 
 point enemy_centre(unsigned enemy_class, uint32_t e)
 {
-    const uint16_t x = rd16(e + 2), y = rd16(e + 4);
+    const uint16_t x = GET(enemy2_record, e, x), y = GET(enemy2_record, e, y);  /* (2 to 5, 10: the same place) */
     switch (enemy_class) {
     case 2:  return (point){(uint16_t)(2 * x), (uint16_t)(2 * y)};                        /* (of the screen) */
     case 3:  return (point){x, y};
-    case 4:  return (point){(uint16_t)(sar(x, 5) + rd16(e + 0x24)), (uint16_t)(2 * y + rd16(e + 0x26))};
-    case 5:  return (point){(uint16_t)(x + rd16(e + 0x20)), (uint16_t)(y + rd16(e + 0x22))};
+    case 4:  return (point){(uint16_t)(sar(x, 5) + GET(enemy4_record, e, kind.w)), (uint16_t)(2 * y + GET(enemy4_record, e, kind.h))};
+    case 5:  return (point){(uint16_t)(x + GET(enemy5_record, e, kind.w)), (uint16_t)(y + GET(enemy5_record, e, kind.h))};
     case 6:  return (point){(uint16_t)(2 * rd16(e + 0xe) + rd16(G_SCROLL_X) + rd16(e + 0x3c)), (uint16_t)(2 * rd16(e + 0x10) + rd16(e + 0x3e))};
     case 7:  return (point){(uint16_t)(2 * rd16(e + 0xa) + rd16(e + 0x44) + rd16(e + 0x3a)), (uint16_t)(2 * rd16(e + 0xc) + rd16(e + 0x46))};
     case 8:  return (point){(uint16_t)(rd16(e + 0xe) + rd16(e + 0x60)), (uint16_t)(rd16(e + 0x12) + rd16(e + 0x62))};
@@ -120,7 +120,7 @@ static void explode(const explosion_kind *k, uint32_t e)
     if (layer) burst_at_fine(c.x, fy);
     burst_layer(layer);
     burst(k->burst);
-    if (!layer) puff(rd16(e + 2), (uint16_t)(rd16(e + 4) * 0x3c), &smoke);
+    if (!layer) puff(GET(enemy2_record, e, x), (uint16_t)(GET(enemy2_record, e, y) * 0x3c), &smoke);
     else if (!k->ring) puff(c.x, fy, &smoke);
     else (void)(ring(RING_CLOSE, k->ring, c.x, fy, 1, k->ring_wait) && puff(c.x, fy, &smoke) && debris(c.x, fy, 1, k->debris));
     uint32_t pan = layer ? pan_of(c.x) : (uint32_t)(int32_t)(int16_t)c.x;
@@ -139,7 +139,7 @@ static void enemy1_explodes(uint32_t e)                             /* 0x438c62 
 {
     static const puff_kind smoke = {0x58, 0x19, 1, 1, 0, 0xc0};
     cue_add(0x4bc054, 0);
-    const uint16_t x = sar(rd16(e + 6) + 0x360u, 5), fy = (uint16_t)(rd16(e + 4) * 0x1e + 0x348);
+    const uint16_t x = sar(GET(enemy1_record, e, x) + 0x360u, 5), fy = (uint16_t)(GET(enemy1_record, e, y) * 0x1e + 0x348);
     burst_at_fine(x, fy);
     (void)(flash_and_scraps(0x4ae23c, x, fy, 0x4b0258, 0x4b02a8) && puff(x, fy, &smoke));
     sound_panned(0x44750c, pan_of(x), 0x3e8);
@@ -152,13 +152,13 @@ static void enemy5_explodes(uint32_t e)                             /* 0x43a186 
     const point c = enemy_centre(5, e);
     const uint16_t fy = (uint16_t)(c.y * 0x1e);
     (void)(flash_and_scraps(0x4ae240, c.x, fy, 0x4b01c0, 0x4b020c) && puff(c.x, fy, &smoke));
-    sound_panned(0x44750c, pan_of(rd16(e + 2)), 0x3e8);
+    sound_panned(0x44750c, pan_of(GET(enemy5_record, e, x)), 0x3e8);
 }
 
 static void enemy3_explodes(uint32_t e)                             /* 0x439784: the largest of class 3 */
 {
     cue_add(0x4bc16a, 8);
-    const uint16_t x = rd16(e + 2), y = rd16(e + 4), fy = (uint16_t)(y * 0x1e);
+    const uint16_t x = GET(enemy3_record, e, x), y = GET(enemy3_record, e, y), fy = (uint16_t)(y * 0x1e);
     burst_at(x, y);
     burst_at_fine(x, fy);
     burst_layer(1);
@@ -257,11 +257,16 @@ static const struct {
     uint8_t flash_from;
     uint8_t points, handler;    /* dwords */
 } k_class[11] = {
-    [1]  = {0x4711e8, 0x0c, false, 0xc, 0x2a, 0x2e},
-    [2]  = {0x47125a, 0x56, true,  0xc, 0x86, 0x8a},
-    [3]  = {0x479608, 0x22, true,  0xc, 0x5e, 0x62},
-    [4]  = {0x494010, 0x08, false, 0xc, 0x30, 0x34},
-    [5]  = {0x494560, 0x3c, false, 0xc, 0x2c, 0x30},
+    [1]  = {ENEMIES1_COUNT, offsetof(enemy1_record, flash), false, 0xc,
+            offsetof(enemy1_record, kind.points), offsetof(enemy1_record, kind.death)},
+    [2]  = {ENEMIES2_COUNT, offsetof(enemy2_record, flash), true, 0xc,
+            offsetof(enemy2_record, kind.points), offsetof(enemy2_record, kind.death)},
+    [3]  = {ENEMIES3_COUNT, offsetof(enemy3_record, flash), true, 0xc,
+            offsetof(enemy3_record, kind.points), offsetof(enemy3_record, kind.death)},
+    [4]  = {ENEMIES4_COUNT, offsetof(enemy4_record, flash), false, 0xc,
+            offsetof(enemy4_record, kind.points), offsetof(enemy4_record, kind.death)},
+    [5]  = {ENEMIES5_COUNT, offsetof(enemy5_record, flash), false, 0xc,
+            offsetof(enemy5_record, kind.points), offsetof(enemy5_record, kind.death)},
     [6]  = {0x49512c, 0x12, false, 0xe, 0x6a, 0x6e},
     [7]  = {0x495bb8, 0x0e, false, 6,   0x60, 0x64},
     [8]  = {0x495588, 0x14, true,  6,   0x6c, 0x70},

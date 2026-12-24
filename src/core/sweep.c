@@ -61,11 +61,11 @@ static const struct {
     hit_func hit;
     uint8_t factor;
 } k_enemies[11] = {
-    [1]  = {0x4711e8, 0x527530, 0x38, 0,    enemy1_hit,  3},
-    [2]  = {0x47125a, 0x527816, 0x9a, 6,    enemy2_hit,  4},
-    [3]  = {0x479608, 0x527d88, 0x98, 6,    enemy3_hit,  0x1e},
-    [4]  = {0x494010, 0x5289be, 0x42, 0,    enemy4_hit,  3},
-    [5]  = {0x494560, 0x528fb2, 0x3e, 0x14, enemy5_hit,  3},
+    [1]  = {ENEMIES1_COUNT, ENEMIES1, sizeof(enemy1_record), 0,    enemy1_hit,  3},
+    [2]  = {ENEMIES2_COUNT, ENEMIES2, sizeof(enemy2_record), offsetof(enemy2_record, state),    enemy2_hit,  4},
+    [3]  = {ENEMIES3_COUNT, ENEMIES3, sizeof(enemy3_record), offsetof(enemy3_record, far),    enemy3_hit,  0x1e},
+    [4]  = {ENEMIES4_COUNT, ENEMIES4, sizeof(enemy4_record), 0,    enemy4_hit,  3},
+    [5]  = {ENEMIES5_COUNT, ENEMIES5, sizeof(enemy5_record), offsetof(enemy5_record, wait), enemy5_hit,  3},
     [6]  = {0x49512c, 0x529542, 0xbe, 0,    enemy6_hit,  0x1e},
     [7]  = {0x495bb8, 0x529fa0, 0x74, 0,    enemy7_hit,  0x1e},
     [8]  = {0x495588, 0x529842, 0xb6, 0,    enemy8_hit,  0x1e},
@@ -81,8 +81,8 @@ static void blast_enemies(unsigned c)
         if (k_enemies[c].absent && rd16(e + k_enemies[c].absent)) continue;
         const uint16_t scroll = rd16(G_SCROLL_X);
         if (c == 1) {                                               /* (its x is in 1/32 pixels) */
-            const reach r = blast_reach((uint16_t)(rd16(e + 6) - ((scroll - rd16(e + 0x1e)) << 5)),
-                                        (uint16_t)((rd16(e + 4) + rd16(e + 0x20)) << 5));
+            const reach r = blast_reach((uint16_t)(GET(enemy1_record, e, x) - ((scroll - GET(enemy1_record, e, kind.w)) << 5)),
+                                        (uint16_t)((GET(enemy1_record, e, y) + GET(enemy1_record, e, kind.h)) << 5));
             const blow b = {.damage = (uint16_t)(r.strength * 3)};
             if (r.strength) enemy1_hit(e, &b);
             continue;

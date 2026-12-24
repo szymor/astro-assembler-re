@@ -438,3 +438,170 @@ LAYOUT_AT(polygon_record, scrolls, 0x1a);
 #define HAZARD_KINDS        0x4b1634u
 #define SHAPE_KINDS         0x4b16b8u
 #define POLYGON_KINDS       0x4b1b7cu
+
+/* ---- the enemies ----------------------------------------------------------------
+ * A list per class, as the shots'. The first field is the health; a record is
+ * free when it is 0 (a hit that takes it there or below kills). Positions on
+ * the playfield are in half pixels unless noted. What a class's records of
+ * one type share is copied into each from a template (`kind`). */
+#pragma pack(push, 1)
+
+/* The template of a sprite enemy. */
+typedef struct {
+    uint32_t frames;            /* the table of its pictures (offsets; words in class 1, else dwords) */
+    uint32_t sprites;           /* what they are offsets from, in the arena */
+    uint16_t w, h;
+    uint16_t box_x, box_y, box_w, box_h;    /* what can be hit, from its position */
+    uint32_t points, death;     /* the score, the handler that explodes it */
+    uint16_t gun_x, gun_y;      /* where its bullets start, from its position */
+    uint16_t bullet;            /* their kind (an offset into BULLET_KINDS) */
+} sprite_kind;
+
+/* The template of a 3D model. */
+typedef struct {
+    uint32_t faces;             /* the face lists, by flash state */
+    uint32_t vertices;
+    uint16_t vertex_count, face_count;
+    uint32_t corners[6];        /* two points (3D) around it, projected with it */
+    uint16_t box_x, box_y, box_w, box_h;    /* x and y subtracted */
+    uint32_t points, death;
+    uint16_t gun_x, gun_y;      /* subtracted */
+    uint16_t bullet;
+} model_kind;
+
+/* An angle and what is added to it every frame (Core_StepAngles: three). */
+typedef struct { uint16_t angle, step; } turning;
+
+/* A sound at a frame (0: none). */
+typedef struct { uint32_t frame, sound, option; } sound_cue;
+
+/* Class 1. */
+typedef struct {
+    uint16_t health;
+    uint8_t state;              /* an offset into the class's handler table */
+    uint8_t pad_03;
+    uint16_t y, x;              /* x in 1/32 */
+    uint16_t dy, dx;
+    uint16_t flash;             /* the hit flash: frames left, times 2 */
+    uint16_t fire_delay, fire_wait;
+    uint16_t pad_12;
+    uint16_t accel;
+    sprite_kind kind;           /* 0x16 */
+} enemy1_record;
+
+/* Class 2: a 3D model in a formation. */
+typedef struct {
+    uint16_t health;
+    uint16_t x, y;              /* on the screen, in pixels */
+    uint16_t state;             /* 0 holds, 1 arrives, 2 leaves */
+    uint16_t stay;              /* frames until it leaves */
+    uint32_t pos[3];            /* 0x0a: the model's x, z, y; */
+    uint32_t dest[3];           /* where it arrives; */
+    uint32_t arrive[3], leave[3];   /* its steps (subtracted) */
+    turning spin[3];            /* 0x3a */
+    uint16_t fire_wait;         /* 0x46 */
+    uint16_t fire_delay, fire_least;    /* the delay shortens to the least, */
+    uint16_t fire_every;        /* a frame every so many */
+    uint16_t left, top, right, bottom;  /* 0x4e: the template's corners on the screen */
+    uint32_t flash;             /* 0x56 */
+    model_kind kind;            /* 0x5a */
+    uint16_t wait;              /* 0x94: frames before it appears */
+    uint16_t shot_step, shot_pairs;     /* its fan: the angle between, pairs beyond the first */
+} enemy2_record;
+
+/* Class 3: a 3D model on a path. */
+typedef struct {
+    uint16_t health;
+    uint16_t x, y;              /* on the playfield */
+    uint16_t far;               /* 1: drawn with the far ones, cannot be hit */
+    uint16_t time;              /* frames on the path (signed: not started below 0) */
+    uint16_t swap1, swap2;      /* when it changes between near and far */
+    uint32_t offset_x, offset_y, offset_z;  /* 0x0e: added to the path's points */
+    uint32_t path;              /* 0x1a: in the arena: 0x12-byte points, 0x80000000 ends */
+    uint32_t angles;            /* in the arena: three words per frame, 0x8000 ends */
+    uint32_t flash;             /* 0x22 */
+    uint16_t fire_wait, fire_delay;
+    uint16_t left, top, right, bottom;  /* 0x2a */
+    model_kind kind;            /* 0x32 */
+    turning spin[3];            /* 0x6c: all 0: `angles` instead */
+    uint16_t shot_step, shot_pairs;     /* 0x78 */
+    uint32_t sound_time;        /* frames counted for the cues (0: none) */
+    sound_cue cues[2];          /* 0x80 */
+} enemy3_record;
+
+/* Class 4: comes down, bobs along a list of steps and goes up again. */
+typedef struct {
+    uint16_t health;
+    uint16_t x, y;              /* x in 1/32, y in pixels */
+    uint16_t dx;
+    uint16_t flash;
+    uint16_t enter;             /* frames coming down at 2 a frame before the bob */
+    uint16_t frame, frame_max;  /* 0x0c: times 2 */
+    uint16_t grow_at;           /* the place in the bob where the frames start to grow, */
+    uint16_t bob;               /* 0x12: and its place */
+    uint16_t pad_14;
+    uint16_t fire_wait, fire_delay;
+    uint16_t wait;              /* 0x1a: frames before it appears */
+    sprite_kind kind;           /* 0x1c */
+    uint16_t pad_3e;
+    uint16_t frame_every;       /* 0x40 */
+} enemy4_record;
+
+/* Class 5: files of ships in waves. */
+typedef struct {
+    uint16_t health;
+    uint16_t x, y;
+    uint16_t dy;
+    uint8_t wave, wave_pos;     /* 0x08: the pattern of x steps (an offset into its table), the place in it */
+    uint16_t fire_delay, fire_wait;
+    uint16_t frame, frame_step; /* 0x0e: an offset into the pictures */
+    uint16_t frame_every;
+    uint16_t wait;              /* 0x14: frames before it appears */
+    uint16_t type;              /* the script's */
+    sprite_kind kind;           /* 0x18 */
+    uint16_t frame_wrap;        /* 0x3a */
+    uint16_t flash;
+} enemy5_record;
+
+#pragma pack(pop)
+
+_Static_assert(sizeof(sprite_kind) == 0x22, "sprite_kind is 0x22 bytes");
+_Static_assert(sizeof(model_kind) == 0x3a, "model_kind is 0x3a bytes");
+_Static_assert(sizeof(enemy1_record) == 0x38, "enemy1_record is 0x38 bytes");
+_Static_assert(sizeof(enemy2_record) == 0x9a, "enemy2_record is 0x9a bytes");
+_Static_assert(sizeof(enemy3_record) == 0x98, "enemy3_record is 0x98 bytes");
+_Static_assert(sizeof(enemy4_record) == 0x42, "enemy4_record is 0x42 bytes");
+_Static_assert(sizeof(enemy5_record) == 0x3e, "enemy5_record is 0x3e bytes");
+LAYOUT_AT(enemy1_record, accel, 0x14);
+LAYOUT_AT(enemy1_record, kind, 0x16);
+LAYOUT_AT(enemy1_record, kind.points, 0x2a);
+LAYOUT_AT(enemy2_record, spin, 0x3a);
+LAYOUT_AT(enemy2_record, left, 0x4e);
+LAYOUT_AT(enemy2_record, flash, 0x56);
+LAYOUT_AT(enemy2_record, kind, 0x5a);
+LAYOUT_AT(enemy2_record, kind.points, 0x86);
+LAYOUT_AT(enemy2_record, wait, 0x94);
+LAYOUT_AT(enemy3_record, path, 0x1a);
+LAYOUT_AT(enemy3_record, flash, 0x22);
+LAYOUT_AT(enemy3_record, kind, 0x32);
+LAYOUT_AT(enemy3_record, kind.points, 0x5e);
+LAYOUT_AT(enemy3_record, spin, 0x6c);
+LAYOUT_AT(enemy3_record, cues, 0x80);
+LAYOUT_AT(enemy4_record, bob, 0x12);
+LAYOUT_AT(enemy4_record, kind, 0x1c);
+LAYOUT_AT(enemy4_record, frame_every, 0x40);
+LAYOUT_AT(enemy5_record, frame, 0x0e);
+LAYOUT_AT(enemy5_record, wait, 0x14);
+LAYOUT_AT(enemy5_record, kind, 0x18);
+LAYOUT_AT(enemy5_record, flash, 0x3c);
+
+#define ENEMIES1            0x527530u   /* @place enemy1_record 527568 15 */
+#define ENEMIES1_COUNT      0x4711e8u
+#define ENEMIES2            0x527816u   /* @place enemy2_record 5278b0 8 */
+#define ENEMIES2_COUNT      0x47125au
+#define ENEMIES3            0x527d88u   /* @place enemy3_record 527e20 20 */
+#define ENEMIES3_COUNT      0x479608u
+#define ENEMIES4            0x5289beu   /* @place enemy4_record 528a00 20 */
+#define ENEMIES4_COUNT      0x494010u
+#define ENEMIES5            0x528fb2u   /* @place enemy5_record 528ff0 25 */
+#define ENEMIES5_COUNT      0x494560u

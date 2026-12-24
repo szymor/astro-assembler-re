@@ -141,21 +141,21 @@ static void find_targets(void)
     uint32_t r;
     g_target = G_TARGETS;
     wr16(G_TARGET_COUNT, 0);
-    r = 0x527530;                                    /* class 1 */
-    for (uint16_t n = rd16(0x4711e8); n; n--) {
-        r = next_live(r, 0x38);
-        target(sx(rd16(r + 6) + ((rd16(r + 0x1e) - 0x16u) << 5) - (scroll << 5)),
-               sx((rd16(r + 4) + rd16(r + 0x20) - 0x13u) << 5));
+    r = ENEMIES1;                                    /* class 1 */
+    for (uint16_t n = rd16(ENEMIES1_COUNT); n; n--) {
+        r = next_live(r, sizeof(enemy1_record));
+        target(sx(GET(enemy1_record, r, x) + ((GET(enemy1_record, r, kind.w) - 0x16u) << 5) - (scroll << 5)),
+               sx((GET(enemy1_record, r, y) + GET(enemy1_record, r, kind.h) - 0x13u) << 5));
     }
-    r = 0x527816;                                    /* class 2 */
-    for (uint16_t n = rd16(0x47125a); n; n--) {
-        r = next_live(r, 0x9a);
-        if (!rd16(r + 6)) target((s16(r + 2) - 0xb) << 6, (s16(r + 4) - 9) << 6);
+    r = ENEMIES2;                                    /* class 2 */
+    for (uint16_t n = rd16(ENEMIES2_COUNT); n; n--) {
+        r = next_live(r, sizeof(enemy2_record));
+        if (!GET(enemy2_record, r, state)) target((s16(AT(enemy2_record, r, x)) - 0xb) << 6, (s16(AT(enemy2_record, r, y)) - 9) << 6);
     }
-    r = 0x527d88;                                    /* class 3 */
-    for (uint16_t n = rd16(0x479608); n; n--) {
-        r = next_live(r, 0x98);
-        if (!rd16(r + 6)) target(sx(rd16(r + 2) - 0x16u - scroll) << 5, (s16(r + 4) - 0x13) << 5);
+    r = ENEMIES3;                                    /* class 3 */
+    for (uint16_t n = rd16(ENEMIES3_COUNT); n; n--) {
+        r = next_live(r, sizeof(enemy3_record));
+        if (!GET(enemy3_record, r, far)) target(sx(GET(enemy3_record, r, x) - 0x16u - scroll) << 5, (s16(AT(enemy3_record, r, y)) - 0x13) << 5);
     }
     r = 0x51f3b8;                                    /* capsules (state 1) */
     for (uint16_t n = rd16(0x471006); n; n--) {
@@ -163,21 +163,23 @@ static void find_targets(void)
         if (rd16(r + 4) & 0x8000) continue;
         target((s16(r + 2) - (int32_t)(scroll - 2)) << 5, (int32_t)((rd16(r + 4) << 6) / 0x3c - 0x540));
     }
-    r = 0x5289be;                                    /* class 4 */
-    for (uint16_t n = rd16(0x494010); n; n--) {
-        r = next_live(r, 0x42);
-        target_box((uint32_t)(s16(r + 2) >> 5) - scroll + rd16(r + 0x24), (uint32_t)(2 * s16(r + 4)) + rd16(r + 0x26));
+    r = ENEMIES4;                                    /* class 4 */
+    for (uint16_t n = rd16(ENEMIES4_COUNT); n; n--) {
+        r = next_live(r, sizeof(enemy4_record));
+        target_box((uint32_t)(s16(AT(enemy4_record, r, x)) >> 5) - scroll + GET(enemy4_record, r, kind.w),
+                   (uint32_t)(2 * s16(AT(enemy4_record, r, y))) + GET(enemy4_record, r, kind.h));
     }
     r = 0x528f14;                                    /* items (state 1) */
     for (uint16_t n = rd16(0x4711b6); n; n--) {
         r = next_one(r, 0x14);
         target((s16(r + 2) - (int32_t)(scroll - 2)) << 5, (int32_t)((rd16(r + 4) << 6) / 0x3c - 0x580));
     }
-    r = 0x528fb2;                                    /* class 5 */
-    for (uint16_t n = rd16(0x494560); n; n--) {
-        r = next_live(r, 0x3e);
-        if (rd16(r + 0x14)) continue;
-        target(sx((rd16(r + 2) + rd16(r + 0x20) - 0x16u - scroll) << 5), sx((rd16(r + 4) + rd16(r + 0x22) - 0x13u) << 5));
+    r = ENEMIES5;                                    /* class 5 */
+    for (uint16_t n = rd16(ENEMIES5_COUNT); n; n--) {
+        r = next_live(r, sizeof(enemy5_record));
+        if (GET(enemy5_record, r, wait)) continue;
+        target(sx((GET(enemy5_record, r, x) + GET(enemy5_record, r, kind.w) - 0x16u - scroll) << 5),
+               sx((GET(enemy5_record, r, y) + GET(enemy5_record, r, kind.h) - 0x13u) << 5));
     }
     r = 0x52b2bc;                                    /* ten parts of each big enemy */
     for (uint16_t n = rd16(0x497908); n; n--) {

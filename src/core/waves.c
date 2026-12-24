@@ -68,55 +68,55 @@ static uint16_t any_player_x(void)
 /* Kind 2, class 1 (0x41f76b). */
 static void fill_enemy1(uint32_t e, uint32_t s)
 {
-    copy(e, s, 0x16);
-    copy(e + 0x16, template_of(0x4711f8u, s + 0x16), 0x22);
+    copy(e, s, offsetof(enemy1_record, kind));
+    copy(AT(enemy1_record, e, kind), template_of(0x4711f8u, s + 0x16), sizeof(sprite_kind));
 }
 
 /* Kind 0x18, class 3 (0x421222). */
 static void fill_enemy3(uint32_t e, uint32_t s)
 {
-    wr16(e, rd16(s));
-    wr16(e + 2, OFF_SCREEN);
-    wr16(e + 4, OFF_SCREEN);
-    copy(e + 6, s + 2, 0x1c);
-    wr32(e + 0x22, 0);
-    wr32(e + 0x26, rd32(s + 0x1e));
-    for (uint32_t f = 0x2a; f <= 0x30; f += 2) wr16(e + f, OFF_SCREEN);
-    copy(e + 0x32, template_of(0x479624u, s + 0x22), 0x3a);
-    copy(e + 0x6c, s + 0x24, 0x2c);
+    SET(enemy3_record, e, health, rd16(s));
+    SET(enemy3_record, e, x, OFF_SCREEN);
+    SET(enemy3_record, e, y, OFF_SCREEN);
+    copy(AT(enemy3_record, e, far), s + 2, 0x1c);
+    SET(enemy3_record, e, flash, 0);
+    wr32(AT(enemy3_record, e, fire_wait), rd32(s + 0x1e));
+    for (uint32_t f = 0; f <= 6; f += 2) wr16(AT(enemy3_record, e, left) + f, OFF_SCREEN);      /* .. bottom */
+    copy(AT(enemy3_record, e, kind), template_of(0x479624u, s + 0x22), sizeof(model_kind));
+    copy(AT(enemy3_record, e, spin), s + 0x24, 0x2c);           /* and all that follows */
 }
 
-/* Kind 8, class 4 (0x41fb60). One with no speed of its own (+4) is thrown
+/* Kind 8, class 4 (0x41fb60). One with no y of its own is thrown
  * from above the screen towards the nearer player. */
 static void fill_enemy4(uint32_t e, uint32_t s)
 {
     copy(e, s, 8);
-    wr16(e + 8, 0);
-    wr16(e + 0xa, rd16(s + 8));
-    wr16(e + 0xc, 2);
-    wr32(e + 0xe, rd32(s + 0xa));
-    wr16(e + 0x12, 0);
-    copy(e + 0x14, s + 0xe, 8);
-    copy(e + 0x1c, template_of(0x494014u, s + 0x16), 0x26);
-    if (rd32(e + 4)) return;
+    SET(enemy4_record, e, flash, 0);
+    SET(enemy4_record, e, enter, rd16(s + 8));
+    SET(enemy4_record, e, frame, 2);
+    wr32(AT(enemy4_record, e, frame_max), rd32(s + 0xa));
+    SET(enemy4_record, e, bob, 0);
+    copy(AT(enemy4_record, e, pad_14), s + 0xe, 8);             /* .. wait */
+    copy(AT(enemy4_record, e, kind), template_of(0x494014u, s + 0x16), 0x26);        /* and the rest */
+    if (rd32(AT(enemy4_record, e, y))) return;
 
     const uint16_t x = rd16(s + 2);
-    pick_nearer_player(0, lo(((int16_t)x >> 5) + rd16(e + 0x24) - rd16(G_SCROLL_X)));
-    int16_t y = (int16_t)-(int16_t)rd16(e + 0x26);
+    pick_nearer_player(0, lo(((int16_t)x >> 5) + GET(enemy4_record, e, kind.w) - rd16(G_SCROLL_X)));
+    int16_t y = (int16_t)-(int16_t)GET(enemy4_record, e, kind.h);
     int16_t speed = (int16_t)(((int16_t)rd16(G_TARGET_Y) >> 2) - 0x4b);
     if (speed < 0) {
         y = (int16_t)(y + speed);
         speed = 0;
     }
     if (y <= -0x3c) y = -0x3c;
-    wr16(e + 4, lo((uint16_t)y));
-    wr16(e + 0xa, (uint16_t)speed);
+    SET(enemy4_record, e, y, lo((uint16_t)y));
+    SET(enemy4_record, e, enter, (uint16_t)speed);
     const int16_t frames = (int16_t)(speed + 0x51);
-    const int16_t dx = (int16_t)(lo((uint32_t)lo(rd16(G_TARGET_X) + rd16(G_SCROLL_X) + 0x20u - rd16(e + 0x24)) << 5) - x);
+    const int16_t dx = (int16_t)(lo((uint32_t)lo(rd16(G_TARGET_X) + rd16(G_SCROLL_X) + 0x20u - GET(enemy4_record, e, kind.w)) << 5) - x);
     int16_t vx = (int16_t)(dx / frames);
     if (vx >= 0x40) vx = 0x40;
     else if (vx < -0x40) vx = -0x40;
-    wr16(e + 6, (uint16_t)vx);
+    SET(enemy4_record, e, dx, (uint16_t)vx);
 }
 
 /* Kind 0xe, the armoured objects (0x41fdd8). */
@@ -332,8 +332,8 @@ typedef struct {
 } record_kind;
 
 static const record_kind k_records[] = {
-    {0x02, 0x18, 0, true, false, 0, 0x38, 0x4711e8, 0x527530, fill_enemy1},
-    {0x08, 0x18, 0, true, false, 0, 0x42, 0x494010, 0x5289be, fill_enemy4},
+    {0x02, 0x18, 0, true, false, 0, 0x38, ENEMIES1_COUNT, ENEMIES1, fill_enemy1},
+    {0x08, 0x18, 0, true, false, 0, 0x42, ENEMIES4_COUNT, ENEMIES4, fill_enemy4},
     {0x0e, 0x12, 0, false, false, 0, 0x4c, 0x496eb8, 0x52b224, fill_armoured},
     {0x11, 0x30, 0, true, false, 0, 0xbe, 0x49512c, 0x529542, fill_enemy6},
     {0x12, 0x20, 0, true, false, 0, 0x74, 0x495bb8, 0x529fa0, fill_enemy7},
@@ -341,7 +341,7 @@ static const record_kind k_records[] = {
     {0x14, 0x16, 0, false, false, 0, 0x52, 0x496650, 0x52aba2, fill_object2},
     {0x16, 0x22, 0, true, false, 0, 0x4e, 0x495db4, 0x52a27e, fill_enemy9},
     {0x17, 0x16, 0, false, false, 0, 0x54, 0x4967fc, 0x52aed4, fill_object3},
-    {0x18, 0x50, 0, true, false, 0, 0x98, 0x479608, 0x527d88, fill_enemy3},
+    {0x18, 0x50, 0, true, false, 0, 0x98, ENEMIES3_COUNT, ENEMIES3, fill_enemy3},
     {0x19, 0x3a, 0, true, false, 0, 0xb6, 0x495588, 0x529842, fill_enemy8},
     {0x1a, 0x26, 0, true, false, 0, 0x52, 0x496090, 0x52a70e, fill_class10},
     {0x1b, 0x04, 100, true, true, 0, 0x46, 0x4aa27c, 0x51bfa2, fill_mover},
@@ -430,43 +430,43 @@ static uint32_t spawn_enemy2(uint32_t s)
 {
     if (rd16(G_SPEED_LIST_ON)) return s + 0x28;
     uint16_t n = rd16(s + 2);
-    count_up(0x47125au, n);
+    count_up(ENEMIES2_COUNT, n);
     uint32_t place = rd32(s + 6);
     const uint16_t seed = rd16(G_RANDOM_SEED);
     uint32_t from = 0x47125cu + (seed & 3) * 0x60u, away = 0x4713dcu + (seed >> 2 & 3) * 0x60u;
     uint16_t turn1 = 0, turn2 = 0, wait = 0, stay = rd16(s + 4);
-    uint32_t e = 0x527816u;
+    uint32_t e = ENEMIES2;
     do {
-        do e += 0x9a; while (rd16(e));
-        wr16(e, rd16(s));
-        wr16(e + 2, OFF_SCREEN);
-        wr16(e + 4, OFF_SCREEN);
-        wr16(e + 6, 1);
-        wr16(e + 8, stay);
-        copy(e + 0xa, from, 0xc);
-        copy(e + 0x16, place, 0xc);
+        do e += sizeof(enemy2_record); while (GET(enemy2_record, e, health));
+        SET(enemy2_record, e, health, rd16(s));
+        SET(enemy2_record, e, x, OFF_SCREEN);
+        SET(enemy2_record, e, y, OFF_SCREEN);
+        SET(enemy2_record, e, state, 1);
+        SET(enemy2_record, e, stay, stay);
+        copy(AT(enemy2_record, e, pos), from, 0xc);
+        copy(AT(enemy2_record, e, dest), place, 0xc);
         wr32(0x46ff6cu, rd32(s + 0x18));
-        plan_move(e + 0x16, e + 0xa, e + 0x22);
+        plan_move(AT(enemy2_record, e, dest), AT(enemy2_record, e, pos), AT(enemy2_record, e, arrive));
         wr32(0x46ff6cu, rd32(s + 0x1c));
         uint32_t kept[3];
-        for (uint32_t i = 0; i < 3; i++) kept[i] = rd32(e + 0x16 + 4 * i);
-        plan_move(away, e + 0x16, e + 0x2e);
-        for (uint32_t i = 0; i < 3; i++) wr32(e + 0x16 + 4 * i, kept[i]);
-        wr16(e + 0x3a, turn1);
-        wr16(e + 0x3c, rd16(s + 0xa));
-        wr16(e + 0x3e, turn2);
-        wr16(e + 0x40, rd16(s + 0xc));
-        wr16(e + 0x42, 0);
-        wr16(e + 0x44, rd16(s + 0xe));
+        for (uint32_t i = 0; i < 3; i++) kept[i] = rd32(AT(enemy2_record, e, dest) + 4 * i);
+        plan_move(away, AT(enemy2_record, e, dest), AT(enemy2_record, e, leave));
+        for (uint32_t i = 0; i < 3; i++) wr32(AT(enemy2_record, e, dest) + 4 * i, kept[i]);
+        SET(enemy2_record, e, spin[0].angle, turn1);
+        SET(enemy2_record, e, spin[0].step, rd16(s + 0xa));
+        SET(enemy2_record, e, spin[1].angle, turn2);
+        SET(enemy2_record, e, spin[1].step, rd16(s + 0xc));
+        SET(enemy2_record, e, spin[2].angle, 0);
+        SET(enemy2_record, e, spin[2].step, rd16(s + 0xe));
         turn1 = lo(turn1 + 0xb4u);
         turn2 = lo(turn2 + 0x5au);
-        wr16(e + 0x46, rd16(s + 0x26));
-        copy(e + 0x48, s + 0x10, 6);
-        for (uint32_t f = 0x4e; f <= 0x54; f += 2) wr16(e + f, OFF_SCREEN);
-        wr32(e + 0x56, 0);
-        copy(e + 0x5a, template_of(0x471a48u, s + 0x16), 0x3a);
-        wr16(e + 0x94, wait);
-        wr32(e + 0x96, rd32(s + 0x22));
+        SET(enemy2_record, e, fire_wait, rd16(s + 0x26));
+        copy(AT(enemy2_record, e, fire_delay), s + 0x10, 6);
+        for (uint32_t f = 0; f <= 6; f += 2) wr16(AT(enemy2_record, e, left) + f, OFF_SCREEN);
+        SET(enemy2_record, e, flash, 0);
+        copy(AT(enemy2_record, e, kind), template_of(0x471a48u, s + 0x16), sizeof(model_kind));
+        SET(enemy2_record, e, wait, wait);
+        wr32(AT(enemy2_record, e, shot_step), rd32(s + 0x22));
         from += 0xc;
         away += 0xc;
         place += 0xc;
@@ -502,8 +502,8 @@ static uint32_t spawn_carrier(uint32_t s)
     return s + rd16(s + 4);
 }
 
-/* Kind 0xd, class 5 (0x41fd11): files of ships, each ship's y (+c) and delay
- * (+14) a step behind the one before. */
+/* Kind 0xd, class 5 (0x41fd11): files of ships, each ship's shots and delay
+ * a step behind the one before. */
 static uint32_t spawn_enemy5(uint32_t s)
 {
     if (rd16(s)) {
@@ -514,18 +514,18 @@ static uint32_t spawn_enemy5(uint32_t s)
     const uint16_t type = rd16(s + 6);
     s += 8;
     if (rd16(G_SPEED_LIST_ON)) return s + lo(0x1cu * files);
-    uint32_t e = 0x528fb2u;
+    uint32_t e = ENEMIES5;
     do {
         uint16_t n = rd16(s), behind = 0;
-        count_up(0x494560u, n);
+        count_up(ENEMIES5_COUNT, n);
         do {
-            do e += 0x3e; while (rd16(e));
-            copy(e, s + 2, 0x14);
-            wr16(e + 0x14, lo(behind + rd16(s + 0x1a)));
-            wr16(e + 0x16, type);
-            copy(e + 0x18, template_of(0x494588u, s + 0x18), 0x24);
-            wr16(e + 0x3c, 0);
-            count_up(e + 0xc, behind);
+            do e += sizeof(enemy5_record); while (GET(enemy5_record, e, health));
+            copy(e, s + 2, offsetof(enemy5_record, wait));
+            SET(enemy5_record, e, wait, lo(behind + rd16(s + 0x1a)));
+            SET(enemy5_record, e, type, type);
+            copy(AT(enemy5_record, e, kind), template_of(0x494588u, s + 0x18), 0x24);     /* and frame_wrap */
+            SET(enemy5_record, e, flash, 0);
+            count_up(AT(enemy5_record, e, fire_wait), behind);
             behind = lo(behind + rd16(s + 0x16));
         } while (--n);
         s += 0x1c;

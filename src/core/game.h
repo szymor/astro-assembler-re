@@ -115,14 +115,3 @@ static inline uint32_t boss2_arm(unsigned arm, uint32_t field) { return 0x497d58
 #define BOSS3_PARTS        5
 /* Path records of its parts; the reach records follow (REACH_FROM_PATH). */
 static const uint32_t k_boss3_part_path[BOSS3_PARTS] = {0x4985fcu, 0x498686u, 0x4986feu, 0x498776u, 0x4987eeu};
-
-/* ---- enemies ------------------------------------------------------------------
- * The nine enemy classes, in the order the collision routines check them:
- * each a table of `stride`-byte entries (first word non-zero = in use, the
- * first entry at `first`) and a count of entries in use. */
-typedef struct { uint32_t first, stride, count; } enemy_class;
-static const enemy_class k_enemy_class[9] = {
-    {0x527568u, 0x38u, 0x4711e8u}, {0x5278b0u, 0x9au, 0x47125au}, {0x527e20u, 0x98u, 0x479608u},
-    {0x528a00u, 0x42u, 0x494010u}, {0x528ff0u, 0x3eu, 0x494560u}, {0x529600u, 0xbeu, 0x49512cu},
-    {0x52a014u, 0x74u, 0x495bb8u}, {0x5298f8u, 0xb6u, 0x495588u}, {0x52a2ccu, 0x4eu, 0x495db4u},
-};

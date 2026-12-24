@@ -524,6 +524,13 @@ Order from here:
           sizes and counts. Checked also by comparing the compiled code with
           that from before the change: the same but for the registers used
           in `enemyshots.c` and two long statements split in `weapons.c`
+    - [x] The enemy classes 1 to 5 (`enemy1_record` to `enemy5_record`), in
+          9 files, with the blocks they share: the templates a wave copies
+          into each record (`sprite_kind`, `model_kind`), `turning`,
+          `sound_cue`. The tables adjoin (class 5's but for 2 bytes), which
+          confirms sizes and counts. Compiled code: the same but for the
+          registers used in one function of `enemies.c`
+    - [ ] The enemy classes 6 to 10
 - [x] **Build without the recompiler**: the generated code moves to an
       optional reference build (kept as the oracle for checks); the default
       build needs neither the Ghidra export nor `recomp.py`. Done:

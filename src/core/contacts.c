@@ -214,11 +214,11 @@ static bool enemies(const enemy_list *k)
     return false;
 }
 
-static const enemy_list k_class1 = {0x4711e8, 0x527530, 0x38, 0, f_4342e0, 1, 0x432a1e, 6, 0xc};
-static const enemy_list k_class2 = {0x47125a, 0x527816, 0x9a, 6, f_43430a, 2, 0x432a92, 8, 0x10};
-static const enemy_list k_class3 = {0x479608, 0x527d88, 0x98, 6, f_434338, 3, 0x432b06, 6, 0xc};
-static const enemy_list k_class4 = {0x494010, 0x5289be, 0x42, 0, f_43435e, 4, 0x432b70, 6, 0xc};
-static const enemy_list k_class5 = {0x494560, 0x528fb2, 0x3e, 0x14, f_43438b, 5, 0x432be1, 6, 0xc};
+static const enemy_list k_class1 = {ENEMIES1_COUNT, ENEMIES1, sizeof(enemy1_record), 0, f_4342e0, 1, 0x432a1e, 6, 0xc};
+static const enemy_list k_class2 = {ENEMIES2_COUNT, ENEMIES2, sizeof(enemy2_record), offsetof(enemy2_record, state), f_43430a, 2, 0x432a92, 8, 0x10};
+static const enemy_list k_class3 = {ENEMIES3_COUNT, ENEMIES3, sizeof(enemy3_record), offsetof(enemy3_record, far), f_434338, 3, 0x432b06, 6, 0xc};
+static const enemy_list k_class4 = {ENEMIES4_COUNT, ENEMIES4, sizeof(enemy4_record), 0, f_43435e, 4, 0x432b70, 6, 0xc};
+static const enemy_list k_class5 = {ENEMIES5_COUNT, ENEMIES5, sizeof(enemy5_record), offsetof(enemy5_record, wait), f_43438b, 5, 0x432be1, 6, 0xc};
 static const enemy_list k_class6 = {0x49512c, 0x529542, 0xbe, 0, f_4343d4, 6, 0x432eea, 0xc, 0x18};
 static const enemy_list k_class7 = {0x495bb8, 0x529fa0, 0x74, 0, f_4343f9, 7, 0x432f54, 0xc, 0x18};
 static const enemy_list k_class8 = {0x495588, 0x529842, 0xb6, 0, f_434429, 8, 0x432fc1, 0xc, 0x18};

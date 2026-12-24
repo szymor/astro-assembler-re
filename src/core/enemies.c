@@ -1,6 +1,6 @@
 /*
  * The enemy classes (stage C, docs/plan.md), in plain C, one class at a time.
- * Each class has a table of records (k_enemy_class in game.h); every frame
+ * Each class has a table of records (state.h); every frame
  * its driver (called from 0x4244a8 with the others) moves each live record,
  * runs its state handler from the class's handler table, and draws it. The
  * drivers are the entries (HAND_STATE in replaced.h); they leave the
@@ -45,37 +45,25 @@ static void pick_target(uint16_t ax, uint16_t bx)
     DIFF_POISON(R_EBX, 2);
 }
 
-/* ---- class 1 (table 0x527568, 0x38 bytes) --------------------------------------
- *   +0  word  in use            +2  byte  state (offset in the handler table)
- *   +4  word  y                 +6  word  x
- *   +8  word  y speed           +a  word  x speed
- *   +c  word  hit flash (frames x 2)
- *   +e  word  fire delay        +10 word  frames to the next shot
- *   +14 word  acceleration      +16 dword frame table (words, by x speed)
- *   +1a dword sprites (arena offset)
- *   +1e word  width             +20 word  height
- *   +2a dword score             +2e dword death handler
- *   +32 word  gun x             +34 word  gun y        +36 word  bullet type */
-#define E1_COUNT    0x4711e8u
+/* ---- class 1 (table 0x527568, 0x38 bytes) -------------------------------------- */
 #define E1_HANDLERS 0x4711ecu
-#define E1_BEFORE   0x527530u   /* the record before the first */
-#define E1_STRIDE   0x38u
 
 /* 0x424636: the target, then the move; a record that leaves the playfield
  * (x beyond 0x6400 or left of minus its width, y beyond 400) is freed. */
 static void e1_move(uint32_t e)
 {
-    pick_target((uint16_t)(rd16(e + 4) + rd16(e + 0x20)),
-                (uint16_t)((s16(e + 6) >> 5) + rd16(e + 0x1e) - rd16(G_SCROLL_X)));
-    const int16_t x = (int16_t)(rd16(e + 6) + rd16(e + 0xa)), y = (int16_t)(rd16(e + 4) + rd16(e + 8));
-    const int16_t left = (int16_t)-(int16_t)(rd16(e + 0x1e) << 6);
+    pick_target((uint16_t)(GET(enemy1_record, e, y) + GET(enemy1_record, e, kind.h)),
+                (uint16_t)((s16(AT(enemy1_record, e, x)) >> 5) + GET(enemy1_record, e, kind.w) - rd16(G_SCROLL_X)));
+    const int16_t x = (int16_t)(GET(enemy1_record, e, x) + GET(enemy1_record, e, dx)),
+                  y = (int16_t)(GET(enemy1_record, e, y) + GET(enemy1_record, e, dy));
+    const int16_t left = (int16_t)-(int16_t)(GET(enemy1_record, e, kind.w) << 6);
     if (x < 0x6400 && x > left && y < 0x190) {
-        wr16(e + 6, (uint16_t)x);
-        wr16(e + 4, (uint16_t)y);
+        SET(enemy1_record, e, x, (uint16_t)x);
+        SET(enemy1_record, e, y, (uint16_t)y);
         return;
     }
-    wr16(e, 0);
-    wr16(E1_COUNT, (uint16_t)(rd16(E1_COUNT) - 1));
+    SET(enemy1_record, e, health, 0);
+    wr16(ENEMIES1_COUNT, (uint16_t)(rd16(ENEMIES1_COUNT) - 1));
 }
 
 /* 0x42469a: the gun. Core_PlayerDistance from the gun; if the target is in
@@ -85,7 +73,8 @@ static void e1_move(uint32_t e)
 static void e1_fire(uint32_t e)
 {
     uint32_t dist;
-    const bool aimed = player_distance((uint16_t)(rd16(e + 4) + rd16(e + 0x34)), (uint16_t)((s16(e + 6) >> 5) + rd16(e + 0x32)), &dist);
+    const bool aimed = player_distance((uint16_t)(GET(enemy1_record, e, y) + GET(enemy1_record, e, kind.gun_y)),
+                                           (uint16_t)((s16(AT(enemy1_record, e, x)) >> 5) + GET(enemy1_record, e, kind.gun_x)), &dist);
     if (!aimed || dist < 0x320000u) return;
     const uint16_t d = (uint16_t)(dist >> 20);
     uint16_t speed = d;
@@ -93,14 +82,14 @@ static void e1_fire(uint32_t e)
     if (speed > rd16(G_SHOT_MAX)) speed = rd16(G_SHOT_MAX);
     wr32(G_SHOT_SPEED, speed);
     uint16_t step = d < 2 ? 2 : d > 4 ? 4 : d;
-    const int16_t left = s16(e + 0x10);
-    wr16(e + 0x10, (uint16_t)(left - step));
+    const int16_t left = s16(AT(enemy1_record, e, fire_wait));
+    SET(enemy1_record, e, fire_wait, (uint16_t)(left - step));
     if (left > (int16_t)step) return;               /* SUB; JG */
-    wr16(e + 0x10, rd16(e + 0xe));
+    SET(enemy1_record, e, fire_wait, GET(enemy1_record, e, fire_delay));
     wr16(G_SHOT_SPREAD, 0);
     wr16(G_SHOT_ANGLE, 0);
     wr32(G_SHOT_EFFECT, 0);
-    spawn_bullets(dist, rd16(e + 0x36));
+    spawn_bullets(dist, GET(enemy1_record, e, kind.bullet));
     DIFF_POISON(R_EDI, 4);                         /* left set in the original, with EBP */
     DIFF_POISON(R_EBP, 4);
 }
@@ -108,7 +97,7 @@ static void e1_fire(uint32_t e)
 /* Where the target is across the screen from the record: negative if left. */
 static int16_t e1_target_side(uint32_t e)
 {
-    return (int16_t)(rd16(G_TARGET_X) + rd16(G_SCROLL_X) + 0x20 - rd16(e + 0x1e) - (s16(e + 6) >> 5));
+    return (int16_t)(rd16(G_TARGET_X) + rd16(G_SCROLL_X) + 0x20 - GET(enemy1_record, e, kind.w) - (s16(AT(enemy1_record, e, x)) >> 5));
 }
 
 /* 0x424567: fires, and steers across towards the target (x speed within
@@ -116,13 +105,13 @@ static int16_t e1_target_side(uint32_t e)
 static void e1_steer(uint32_t e)
 {
     e1_fire(e);
-    const uint16_t acc = rd16(e + 0x14);
+    const uint16_t acc = GET(enemy1_record, e, accel);
     if (e1_target_side(e) < 0) {
-        wr16(e + 0xa, (uint16_t)(rd16(e + 0xa) - acc));
-        if (s16(e + 0xa) < -0x40) wr16(e + 0xa, 0xffc0);
+        SET(enemy1_record, e, dx, (uint16_t)(GET(enemy1_record, e, dx) - acc));
+        if (s16(AT(enemy1_record, e, dx)) < -0x40) SET(enemy1_record, e, dx, 0xffc0);
     } else {
-        wr16(e + 0xa, (uint16_t)(rd16(e + 0xa) + acc));
-        if (s16(e + 0xa) > 0x40) wr16(e + 0xa, 0x40);
+        SET(enemy1_record, e, dx, (uint16_t)(GET(enemy1_record, e, dx) + acc));
+        if (s16(AT(enemy1_record, e, dx)) > 0x40) SET(enemy1_record, e, dx, 0x40);
     }
 }
 
@@ -130,34 +119,34 @@ static void e1_steer(uint32_t e)
  * then turns towards it and speeds up across (within +-0x60), firing. */
 static void e1_swoop(uint32_t e)
 {
-    if (rd16(e + 0xa)) {
+    if (GET(enemy1_record, e, dx)) {
         e1_fire(e);
-        wr16(e + 0xa, (uint16_t)(rd16(e + 0xa) + rd16(e + 0x14)));
-        if (s16(e + 0xa) <= -0x60) wr16(e + 0xa, 0xffa0);
-        else if (s16(e + 0xa) > 0x60) wr16(e + 0xa, 0x60);
+        SET(enemy1_record, e, dx, (uint16_t)(GET(enemy1_record, e, dx) + GET(enemy1_record, e, accel)));
+        if (s16(AT(enemy1_record, e, dx)) <= -0x60) SET(enemy1_record, e, dx, 0xffa0);
+        else if (s16(AT(enemy1_record, e, dx)) > 0x60) SET(enemy1_record, e, dx, 0x60);
         return;
     }
     const uint16_t ty = rd16(G_TARGET_Y);
     const int16_t reach = (int16_t)((int16_t)(uint16_t)(ty << 2) / 6);   /* CWD; IDIV CX */
-    if ((int16_t)(ty - rd16(e + 4)) > reach) return;
-    if (e1_target_side(e) >= 0) wr16(e + 0x14, (uint16_t)-(int16_t)rd16(e + 0x14));
-    wr16(e + 0xa, rd16(e + 0x14));
+    if ((int16_t)(ty - GET(enemy1_record, e, y)) > reach) return;
+    if (e1_target_side(e) >= 0) SET(enemy1_record, e, accel, (uint16_t)-(int16_t)GET(enemy1_record, e, accel));
+    SET(enemy1_record, e, dx, GET(enemy1_record, e, accel));
 }
 
 /* 0x424730: the frame by x speed ((speed + 0x40) / 26, 0..4); while a hit
  * flashes, every other frame of its pattern as a silhouette. */
 static void e1_draw(uint32_t e)
 {
-    const int16_t q = (int16_t)(int16_t)(rd16(e + 0xa) + 0x40) / 26;   /* IDIV BL: AL */
+    const int16_t q = (int16_t)(int16_t)(GET(enemy1_record, e, dx) + 0x40) / 26;   /* IDIV BL: AL */
     uint8_t frame = (uint8_t)q;
     if (frame & 0x80) frame = 0;
     if (frame > 4) frame = 4;
-    const uint32_t data = rd16(rd32(e + 0x16) + frame * 2u) + rd32(e + 0x1a) + rd32(G_ARENA_BASE);
-    const uint16_t y = (uint16_t)(s16(e + 4) >> 1);
-    const uint16_t x = (uint16_t)((int16_t)((s16(e + 6) >> 5) - rd16(G_SCROLL_X)) >> 1);
-    const uint16_t w = rd16(e + 0x1e), h = rd16(e + 0x20), flash = rd16(e + 0xc);
+    const uint32_t data = rd16(GET(enemy1_record, e, kind.frames) + frame * 2u) + GET(enemy1_record, e, kind.sprites) + rd32(G_ARENA_BASE);
+    const uint16_t y = (uint16_t)(s16(AT(enemy1_record, e, y)) >> 1);
+    const uint16_t x = (uint16_t)((int16_t)((s16(AT(enemy1_record, e, x)) >> 5) - rd16(G_SCROLL_X)) >> 1);
+    const uint16_t w = GET(enemy1_record, e, kind.w), h = GET(enemy1_record, e, kind.h), flash = GET(enemy1_record, e, flash);
     if (flash) {
-        wr16(e + 0xc, (uint16_t)(flash - 2));
+        SET(enemy1_record, e, flash, (uint16_t)(flash - 2));
         if (rd16(flash + G_FLASH_TABLE)) {
             wr32(G_SILHOUETTE, 0xababababu);
             sprite_silhouette(data, x, y, w, h);
@@ -172,7 +161,7 @@ static void e1_draw(uint32_t e)
  * EBP it leaves). */
 static uint32_t e1_state(uint32_t e)
 {
-    const uint32_t handler = rd32(rd8(e + 2) + E1_HANDLERS);
+    const uint32_t handler = rd32(GET(enemy1_record, e, state) + E1_HANDLERS);
     wr32(G_HANDLER, handler);
     switch (handler) {
     case 0x42469au: e1_fire(e); return e;
@@ -190,14 +179,14 @@ static uint32_t e1_state(uint32_t e)
 HAND_FN(424512)
 {
     const entry_regs saved = entry_regs_save();
-    const uint16_t n = rd16(E1_COUNT);
+    const uint16_t n = rd16(ENEMIES1_COUNT);
     if (n) {
         wr16(G_LOOP_LEFT, n);
-        uint32_t e = E1_BEFORE;
+        uint32_t e = ENEMIES1;
         do {
-            do e += E1_STRIDE; while (!rd16(e));
+            do e += sizeof(enemy1_record); while (!GET(enemy1_record, e, health));
             e1_move(e);
-            if (rd16(e)) {
+            if (GET(enemy1_record, e, health)) {
                 const uint32_t at = e;
                 e1_draw(e1_state(e));
                 e = at;
@@ -210,25 +199,8 @@ HAND_FN(424512)
 }
 
 /* ---- class 2 (table 0x5278b0, 0x9a bytes): a 3D model -------------------------
- *   +0  word  in use            +2  word  screen x (its origin, projected)
- *   +4  word  screen y          +6  word  state: 0 holds, 1 arrives, 2 leaves
- *   +8  word  frames to leaving +a  dword x, +e z, +12 y (the model's origin, 3D)
- *   +16 dword, +1a, +1e: where it arrives (state 1 ends there)
- *   +22 dword, +26, +2a: its step while arriving; +2e, +32, +36: while leaving
- *   +3a       angles and their steps (Core_StepAngles)
- *   +46 word  frames to the next shot  +48 word fire delay (shortens to +4a,
- *             a frame every +4c game frames)
- *   +4e word, +50, +52, +54: two more projected points (its box; a record
- *             whose box leaves the screen while leaving is freed)
- *   +56 dword hit flash         +5a dword face lists, by flash state
- *   +5e dword vertices          +62 word  vertex count     +64 word face count
- *   +66 .. +7a: the two box points (3D)
- *   +8e word  gun x, +90 gun y  +92 word  bullet type
- *   +94 word  frames before it appears
- *   +96 word, +98: the shot's spread (0x46ff40, 0x46ff42) */
-#define E2_COUNT    0x47125au
-#define E2_BEFORE   0x527816u
-#define E2_STRIDE   0x9au
+ * Its origin and the template's two corners are projected with its vertices: a
+ * record whose corners leave the screen while leaving is freed. */
 #define G_VERTS     0x4b5d94u   /* the rotated vertices */
 #define G_SCREEN_XY 0x4b7504u   /* per vertex: projected x, y words */
 #define G_DEPTHS    0x4b7cd4u
@@ -243,26 +215,28 @@ HAND_FN(424512)
  * (by hit flash) are drawn around the screen's centre (160, 100). */
 static void e2_model(uint32_t e)
 {
-    const uint32_t n = rd16(e + 0x62);
+    const uint32_t n = GET(enemy2_record, e, kind.vertex_count);
     wr16(G_LOOP_LEFT, (uint16_t)n);
-    rotate_vertices(rd32(e + 0x5e), G_VERTS, e + 0x3a);
+    rotate_vertices(GET(enemy2_record, e, kind.vertices), G_VERTS, AT(enemy2_record, e, spin));
     uint32_t at = G_VERTS + n * 12;
     for (int i = 0; i < 3; i++, at += 4) wr32(at, 0);
-    for (uint32_t f = 0x66; f <= 0x7a; f += 4, at += 4) wr32(at, rd32(e + f));
-    add_vectors(G_VERTS, n + 3, rd32(e + 0xa), rd32(e + 0x12), rd32(e + 0xe));
+    for (int i = 0; i < 6; i++, at += 4) wr32(at, GET(enemy2_record, e, kind.corners[i]));
+    add_vectors(G_VERTS, n + 3, GET(enemy2_record, e, pos[0]), GET(enemy2_record, e, pos[2]), GET(enemy2_record, e, pos[1]));
     normalise_vectors(G_VERTS, n + 3, G_SCREEN_XY, G_DEPTHS);
-    static const uint8_t field[6] = {0x2, 0x4, 0x4e, 0x50, 0x52, 0x54};
+    static const uint8_t field[6] = {
+        offsetof(enemy2_record, x), offsetof(enemy2_record, y), offsetof(enemy2_record, left),
+        offsetof(enemy2_record, top), offsetof(enemy2_record, right), offsetof(enemy2_record, bottom)};
     for (int i = 0; i < 6; i++)
         wr16(e + field[i], (uint16_t)((s16(G_SCREEN_XY + n * 4 + 2 * i) >> 2) + (i & 1 ? 0x64 : 0xa0)));
-    step_angles(e + 0x3a);
-    uint32_t state = rd32(e + 0x56);
+    step_angles(AT(enemy2_record, e, spin));
+    uint32_t state = GET(enemy2_record, e, flash);
     if (state) {
-        wr32(e + 0x56, state - 2);
+        SET(enemy2_record, e, flash, state - 2);
         state = rd16(state + G_FLASH_TABLE);
     }
-    const uint32_t faces = rd32(rd32(e + 0x5a) + state * 4);
+    const uint32_t faces = rd32(GET(enemy2_record, e, kind.faces) + state * 4);
     wr32(G_FACE_VERTS, G_VERTS);
-    wr16(G_LOOP_LEFT, rd16(e + 0x64));
+    wr16(G_LOOP_LEFT, GET(enemy2_record, e, kind.face_count));
     wr16(G_VIEW_X, 0xa0);
     wr16(G_VIEW_Y, 0x64);
     draw_faces(faces);
@@ -271,37 +245,40 @@ static void e2_model(uint32_t e)
 /* 0x4249a8: waits to appear; arrives (state 1) by its step until it is
  * where it should be; leaves (state 2) by its step until its box is off the
  * screen, then is freed; else (state 0, and while arriving) its gun: as
- * class 1's, the fire delay shortening with time; and after +8 frames it
+ * class 1's, the fire delay shortening with time; and after `stay` frames it
  * leaves. */
 static void e2_update(uint32_t e)
 {
-    if (rd16(e + 0x94)) {
-        wr16(e + 0x94, (uint16_t)(rd16(e + 0x94) - 1));
+    if (GET(enemy2_record, e, wait)) {
+        SET(enemy2_record, e, wait, (uint16_t)(GET(enemy2_record, e, wait) - 1));
         return;
     }
-    const uint16_t state = rd16(e + 6);
+    const uint16_t state = GET(enemy2_record, e, state);
     if (state == 1) {
-        for (int i = 0; i < 3; i++) wr32(e + 0xa + 4 * i, rd32(e + 0xa + 4 * i) - rd32(e + 0x22 + 4 * i));
-        if (!(((((rd32(e + 0xa) ^ rd32(e + 0x16)) | rd32(e + 0xe)) ^ rd32(e + 0x1a)) | rd32(e + 0x12)) ^ rd32(e + 0x1e))) {
-            wr16(e + 6, 0);
+        for (int i = 0; i < 3; i++) SET(enemy2_record, e, pos[i], GET(enemy2_record, e, pos[i]) - GET(enemy2_record, e, arrive[i]));
+        if (!(((((GET(enemy2_record, e, pos[0]) ^ GET(enemy2_record, e, dest[0])) | GET(enemy2_record, e, pos[1])) ^ GET(enemy2_record, e, dest[1]))
+               | GET(enemy2_record, e, pos[2])) ^ GET(enemy2_record, e, dest[2]))) {
+            SET(enemy2_record, e, state, 0);
             return;
         }
     } else if (state) {
-        if (s16(e + 0x4e) >= 0x140 || s16(e + 0x50) >= 0xc8 || s16(e + 0x52) < 0 || s16(e + 0x54) < 0) {
-            wr16(e, 0);
-            wr16(E2_COUNT, (uint16_t)(rd16(E2_COUNT) - 1));
+        if (s16(AT(enemy2_record, e, left)) >= 0x140 || s16(AT(enemy2_record, e, top)) >= 0xc8
+            || s16(AT(enemy2_record, e, right)) < 0 || s16(AT(enemy2_record, e, bottom)) < 0) {
+            SET(enemy2_record, e, health, 0);
+            wr16(ENEMIES2_COUNT, (uint16_t)(rd16(ENEMIES2_COUNT) - 1));
             return;
         }
-        for (int i = 0; i < 3; i++) wr32(e + 0xa + 4 * i, rd32(e + 0xa + 4 * i) - rd32(e + 0x2e + 4 * i));
+        for (int i = 0; i < 3; i++) SET(enemy2_record, e, pos[i], GET(enemy2_record, e, pos[i]) - GET(enemy2_record, e, leave[i]));
         return;
     }
-    if (rd16(e + 0x48) != rd16(e + 0x4a)) {
-        const uint16_t d = rd16(e + 0x4c);
+    if (GET(enemy2_record, e, fire_delay) != GET(enemy2_record, e, fire_least)) {
+        const uint16_t d = GET(enemy2_record, e, fire_every);
         if (!d) rt_divide_error();
-        if (!(rd16(G_GAME_TIME) % d)) wr16(e + 0x48, (uint16_t)(rd16(e + 0x48) - 1));
+        if (!(rd16(G_GAME_TIME) % d)) SET(enemy2_record, e, fire_delay, (uint16_t)(GET(enemy2_record, e, fire_delay) - 1));
     }
     uint32_t dist;
-    const bool aimed = player_distance((uint16_t)(rd16(e + 4) * 2 - rd16(e + 0x90)), (uint16_t)(rd16(e + 2) * 2 + rd16(G_SCROLL_X) - rd16(e + 0x8e)), &dist);
+    const bool aimed = player_distance((uint16_t)(GET(enemy2_record, e, y) * 2 - GET(enemy2_record, e, kind.gun_y)),
+                                           (uint16_t)(GET(enemy2_record, e, x) * 2 + rd16(G_SCROLL_X) - GET(enemy2_record, e, kind.gun_x)), &dist);
     if (aimed && dist >= 0x300000u) {
         const uint16_t d = (uint16_t)(dist >> 20);
         uint16_t speed = d;
@@ -309,22 +286,22 @@ static void e2_update(uint32_t e)
         if (speed > rd16(G_SHOT_MAX)) speed = rd16(G_SHOT_MAX);
         wr32(G_SHOT_SPEED, speed);
         const uint16_t step = d < 2 ? 2 : d > 4 ? 4 : d;
-        const int16_t left = s16(e + 0x46);
-        wr16(e + 0x46, (uint16_t)(left - step));
+        const int16_t left = s16(AT(enemy2_record, e, fire_wait));
+        SET(enemy2_record, e, fire_wait, (uint16_t)(left - step));
         if (left <= (int16_t)step) {
-            wr16(e + 0x46, rd16(e + 0x48));
-            wr16(0x46ff40u, rd16(e + 0x96));
-            wr16(G_SHOT_SPREAD, rd16(e + 0x98));
+            SET(enemy2_record, e, fire_wait, GET(enemy2_record, e, fire_delay));
+            wr16(0x46ff40u, GET(enemy2_record, e, shot_step));
+            wr16(G_SHOT_SPREAD, GET(enemy2_record, e, shot_pairs));
             wr16(G_SHOT_ANGLE, 0);
             wr32(G_SHOT_EFFECT, 0);
-            spawn_bullets(dist, rd16(e + 0x92));
+            spawn_bullets(dist, GET(enemy2_record, e, kind.bullet));
             DIFF_POISON(R_EDI, 4);                         /* left set in the original, with EBP */
             DIFF_POISON(R_EBP, 4);
         }
     }
-    if (rd16(e + 8)) {
-        wr16(e + 8, (uint16_t)(rd16(e + 8) - 1));
-        if (!rd16(e + 8)) wr16(e + 6, 2);
+    if (GET(enemy2_record, e, stay)) {
+        SET(enemy2_record, e, stay, (uint16_t)(GET(enemy2_record, e, stay) - 1));
+        if (!GET(enemy2_record, e, stay)) SET(enemy2_record, e, state, 2);
     }
 }
 
@@ -334,13 +311,13 @@ static void e2_update(uint32_t e)
  * word, which the driver saves around it. */
 static void e2_drive(bool second)
 {
-    const uint16_t n = rd16(E2_COUNT);
+    const uint16_t n = rd16(ENEMIES2_COUNT);
     if (!n) return;
     wr16(G_LOOP_LEFT, n);
-    uint32_t e = E2_BEFORE;
+    uint32_t e = ENEMIES2;
     do {
-        do e += E2_STRIDE; while (!rd16(e));
-        if ((rd16(e + 6) != 0) == second && !rd16(e + 0x94)) {
+        do e += sizeof(enemy2_record); while (!GET(enemy2_record, e, health));
+        if ((GET(enemy2_record, e, state) != 0) == second && !GET(enemy2_record, e, wait)) {
             const uint16_t left = rd16(G_LOOP_LEFT);
             e2_model(e);
             wr16(G_LOOP_LEFT, left);
@@ -369,29 +346,7 @@ HAND_FN(424828)
 }
 
 /* ---- class 3 (table 0x527e20, 0x98 bytes): a 3D model on a path ----------------
- *   +0  word  in use            +2  word  screen x (half pixels)
- *   +4  word  screen y          +6  word  0 near, 1 far (the frame step draws
- *                                         the near ones, the later step the far)
- *   +8  word  frames on the path (negative: not yet started)
- *   +a  word, +c: frames at which near and far swap; from +c on, a far record
- *             whose box leaves the playfield is freed
- *   +e  dword x, +12 y, +16 z offsets added to the path's points
- *   +1a dword path position (arena offset; 0x12-byte points, 0x80000000 ends)
- *   +1e dword angle script (arena offset; three words per frame, 0x8000 ends)
- *   +22 dword hit flash         +26 word frames to the next shot, +28 delay
- *   +2a word, +2c, +2e, +30: its box on the screen
- *   +32 dword face lists, by flash state
- *   +36 dword vertices          +3a word vertex count     +3c word face count
- *   +3e .. +52: the two box points (3D)
- *   +5e dword score             +62 dword death handler
- *   +66 word  gun x, +68 gun y  +6a word bullet type
- *   +6c dword, +70, +74: spin angles (Core_StepAngles); when 0, the angle script
- *   +78 word, +7a: the shot's spread
- *   +7c dword frames counted for the sound cues
- *   +80       two cues of three dwords: frame, sound, its option (0 none) */
-#define E3_COUNT     0x479608u
-#define E3_BEFORE    0x527d88u
-#define E3_STRIDE    0x98u
+ * From swap2 on, a far record whose corners leave the playfield is freed. */
 #define E3_DEPTHS    0x527d80u  /* dwords: the records' depths, sorted far first, */
 #define E3_ORDER     0x527dd0u  /* with the records */
 #define E3_POINT     0x47960cu  /* the current path point: x, y, z dwords, */
@@ -402,8 +357,8 @@ HAND_FN(424828)
 /* Frees a class-3 record (0x424eb0). */
 static void e3_free(uint32_t e)
 {
-    wr16(e, 0);
-    wr16(E3_COUNT, (uint16_t)(rd16(E3_COUNT) - 1));
+    SET(enemy3_record, e, health, 0);
+    wr16(ENEMIES3_COUNT, (uint16_t)(rd16(ENEMIES3_COUNT) - 1));
 }
 
 /* 0x424c0d: every record's depth (its path point's z plus its z offset)
@@ -411,19 +366,19 @@ static void e3_free(uint32_t e)
  * (0x424c4c). */
 static void e3_sort(uint16_t n)
 {
-    uint32_t e = E3_BEFORE, slot = E3_DEPTHS;
+    uint32_t e = ENEMIES3, slot = E3_DEPTHS;
     do {
-        do e += E3_STRIDE; while (!rd16(e));
-        const uint32_t point = rd32(e + 0x1a) + rd32(G_ARENA_BASE);
+        do e += sizeof(enemy3_record); while (!GET(enemy3_record, e, health));
+        const uint32_t point = GET(enemy3_record, e, path) + rd32(G_ARENA_BASE);
         if (rd32(point) == 0x80000000u) {
             e3_free(e);
         } else {
             wr32(slot + 0x50, e);
-            wr32(slot, rd32(point + 8) + rd32(e + 0x16));
+            wr32(slot, rd32(point + 8) + GET(enemy3_record, e, offset_z));
             slot += 4;
         }
     } while (--n);
-    const uint32_t last = rd16(E3_COUNT) - 1u;
+    const uint32_t last = rd16(ENEMIES3_COUNT) - 1u;
     if ((int32_t)last <= 0) return;
     sort_descending(E3_DEPTHS, E3_ORDER, 0, last << 2);
 }
@@ -434,19 +389,19 @@ static void e3_sort(uint16_t n)
  * angles, placed and projected as class 2's, around the playfield's centre. */
 static void e3_model(uint32_t e)
 {
-    wr32(G_MODEL, rd32(e + 0x36));
-    wr16(G_LOOP_LEFT, rd16(e + 0x3a));
+    wr32(G_MODEL, GET(enemy3_record, e, kind.vertices));
+    wr16(G_LOOP_LEFT, GET(enemy3_record, e, kind.vertex_count));
     uint32_t angles = 0;
-    if (rd32(e + 0x6c) | rd32(e + 0x70) | rd32(e + 0x74)) {
-        angles = e + 0x6c;
+    if (rd32(AT(enemy3_record, e, spin[0])) | rd32(AT(enemy3_record, e, spin[1])) | rd32(AT(enemy3_record, e, spin[2]))) {
+        angles = AT(enemy3_record, e, spin);
         step_angles(angles);
-    } else if (rd32(e + 0x1e)) {
-        const uint32_t at = rd32(e + 0x1e) + rd32(G_ARENA_BASE);
+    } else if (GET(enemy3_record, e, angles)) {
+        const uint32_t at = GET(enemy3_record, e, angles) + rd32(G_ARENA_BASE);
         if (rd16(at) != 0x8000) {
             wr32(E3_ANGLES, rd16(at));
             wr32(E3_ANGLES + 8, rd16(at + 2));
             wr32(E3_ANGLES + 4, rd16(at + 4));
-            wr32(e + 0x1e, rd32(e + 0x1e) + 6);
+            SET(enemy3_record, e, angles, GET(enemy3_record, e, angles) + 6);
             angles = E3_ANGLES;
         }
     }
@@ -455,38 +410,40 @@ static void e3_model(uint32_t e)
         wr32(G_MODEL, G_SCALED);
         rotate_vertices_scaled(model, G_SCALED, angles);
     }
-    const uint32_t point = rd32(e + 0x1a) + rd32(G_ARENA_BASE);
+    const uint32_t point = GET(enemy3_record, e, path) + rd32(G_ARENA_BASE);
     if (rd32(point) == 0x80000000u) {
         e3_free(e);
         return;
     }
-    wr32(E3_POINT, rd32(point) + rd32(e + 0xe));
-    wr32(E3_POINT + 4, rd32(point + 4) + rd32(e + 0x12));
-    wr32(E3_POINT + 8, rd32(point + 8) + rd32(e + 0x16));
+    wr32(E3_POINT, rd32(point) + GET(enemy3_record, e, offset_x));
+    wr32(E3_POINT + 4, rd32(point + 4) + GET(enemy3_record, e, offset_y));
+    wr32(E3_POINT + 8, rd32(point + 8) + GET(enemy3_record, e, offset_z));
     wr32(E3_ANGLES, rd16(point + 12));
     wr32(E3_ANGLES + 8, rd16(point + 14));
     wr32(E3_ANGLES + 4, rd16(point + 16));
-    wr32(e + 0x1a, rd32(e + 0x1a) + 0x12);
+    SET(enemy3_record, e, path, GET(enemy3_record, e, path) + 0x12);
 
-    const uint32_t n = rd16(e + 0x3a);
+    const uint32_t n = GET(enemy3_record, e, kind.vertex_count);
     wr16(G_LOOP_LEFT, (uint16_t)n);
     rotate_vertices(rd32(G_MODEL), G_VERTS, E3_ANGLES);
     uint32_t at = G_VERTS + n * 12;
     for (int i = 0; i < 3; i++, at += 4) wr32(at, 0);
-    for (uint32_t f = 0x3e; f <= 0x52; f += 4, at += 4) wr32(at, rd32(e + f));
+    for (int i = 0; i < 6; i++, at += 4) wr32(at, GET(enemy3_record, e, kind.corners[i]));
     add_vectors(G_VERTS, n + 3, rd32(E3_POINT), rd32(E3_POINT + 8), rd32(E3_POINT + 4));
     normalise_vectors(G_VERTS, n + 3, G_SCREEN_XY, G_DEPTHS);
-    static const uint8_t field[6] = {0x2, 0x4, 0x2a, 0x2c, 0x2e, 0x30};
+    static const uint8_t field[6] = {
+        offsetof(enemy3_record, x), offsetof(enemy3_record, y), offsetof(enemy3_record, left),
+        offsetof(enemy3_record, top), offsetof(enemy3_record, right), offsetof(enemy3_record, bottom)};
     for (int i = 0; i < 6; i++)
         wr16(e + field[i], (uint16_t)((s16(G_SCREEN_XY + n * 4 + 2 * i) >> 1) + (i & 1 ? 0xc8 : 0x190)));
-    uint32_t state = rd32(e + 0x22);
+    uint32_t state = GET(enemy3_record, e, flash);
     if (state) {
-        wr32(e + 0x22, state - 2);
+        SET(enemy3_record, e, flash, state - 2);
         state = rd16(state + G_FLASH_TABLE);
     }
-    const uint32_t faces = rd32(rd32(e + 0x32) + state * 4);
+    const uint32_t faces = rd32(GET(enemy3_record, e, kind.faces) + state * 4);
     wr32(G_FACE_VERTS, G_VERTS);
-    wr16(G_LOOP_LEFT, rd16(e + 0x3c));
+    wr16(G_LOOP_LEFT, GET(enemy3_record, e, kind.face_count));
     wr16(G_VIEW_X, (uint16_t)((int16_t)(uint16_t)(0x190 - rd16(G_SCROLL_X)) >> 1));
     wr16(G_VIEW_Y, 0x64);
     draw_faces(faces);
@@ -495,11 +452,11 @@ static void e3_model(uint32_t e)
 /* 0x424f61: the sound cues due at this frame count (0: none). */
 static void e3_sounds(uint32_t e)
 {
-    const uint32_t frame = rd32(e + 0x7c);
+    const uint32_t frame = GET(enemy3_record, e, sound_time);
     if (!frame) return;
     wr32(0x5188ecu, 1);
-    wr32(0x556af4u, (uint32_t)(int32_t)(int16_t)(rd16(e + 2) - rd16(G_SCROLL_X)));
-    uint32_t cue = e + 0x80, left = 2;
+    wr32(0x556af4u, (uint32_t)(int32_t)(int16_t)(GET(enemy3_record, e, x) - rd16(G_SCROLL_X)));
+    uint32_t cue = AT(enemy3_record, e, cues), left = 2;
     do {
         if (rd32(cue) == frame) {
             wr32(0x5188f0u, rd32(cue + 4));
@@ -517,27 +474,29 @@ static void e3_sounds(uint32_t e)
         }
         cue += 0xc;
     } while (--left);
-    wr32(e + 0x7c, rd32(e + 0x7c) + 1);
+    SET(enemy3_record, e, sound_time, GET(enemy3_record, e, sound_time) + 1);
 }
 
 /* 0x424e5a: counts its frames (nothing before 0); the sound cues; swaps
- * near and far at +a and +c; a far record from +c on is freed once its box
+ * near and far at swap1 and swap2; a far one from swap2 on is freed once its box
  * leaves the playfield; a near one fires (as class 2). */
 static void e3_update(uint32_t e)
 {
-    wr16(e + 8, (uint16_t)(rd16(e + 8) + 1));
-    if (s16(e + 8) < 0) return;
+    SET(enemy3_record, e, time, (uint16_t)(GET(enemy3_record, e, time) + 1));
+    if (s16(AT(enemy3_record, e, time)) < 0) return;
     e3_sounds(e);
-    const uint16_t t = rd16(e + 8);
-    if (t == rd16(e + 0xa)) wr16(e + 6, rd16(e + 6) ^ 1);
-    if (t == rd16(e + 0xc)) wr16(e + 6, rd16(e + 6) ^ 1);
-    if (rd16(e + 6)) {
-        if (t < rd16(e + 0xc)) return;
-        if (s16(e + 0x2a) >= 0x320 || s16(e + 0x2c) >= 0x190 || s16(e + 0x2e) < 0 || s16(e + 0x30) < 0) e3_free(e);
+    const uint16_t t = GET(enemy3_record, e, time);
+    if (t == GET(enemy3_record, e, swap1)) SET(enemy3_record, e, far, GET(enemy3_record, e, far) ^ 1);
+    if (t == GET(enemy3_record, e, swap2)) SET(enemy3_record, e, far, GET(enemy3_record, e, far) ^ 1);
+    if (GET(enemy3_record, e, far)) {
+        if (t < GET(enemy3_record, e, swap2)) return;
+        if (s16(AT(enemy3_record, e, left)) >= 0x320 || s16(AT(enemy3_record, e, top)) >= 0x190
+            || s16(AT(enemy3_record, e, right)) < 0 || s16(AT(enemy3_record, e, bottom)) < 0) e3_free(e);
         return;
     }
     uint32_t dist;
-    const bool aimed = player_distance((uint16_t)(rd16(e + 4) - rd16(e + 0x68)), (uint16_t)(rd16(e + 2) - rd16(e + 0x66)), &dist);
+    const bool aimed = player_distance((uint16_t)(GET(enemy3_record, e, y) - GET(enemy3_record, e, kind.gun_y)),
+                                           (uint16_t)(GET(enemy3_record, e, x) - GET(enemy3_record, e, kind.gun_x)), &dist);
     if (!aimed || dist < 0x360000u) return;
     const uint16_t d = (uint16_t)(dist >> 20);
     uint16_t speed = d;
@@ -545,15 +504,15 @@ static void e3_update(uint32_t e)
     if (speed > rd16(G_SHOT_MAX)) speed = rd16(G_SHOT_MAX);
     wr32(G_SHOT_SPEED, speed);
     const uint16_t step = d < 2 ? 2 : d > 4 ? 4 : d;
-    const int16_t left = s16(e + 0x26);
-    wr16(e + 0x26, (uint16_t)(left - step));
+    const int16_t left = s16(AT(enemy3_record, e, fire_wait));
+    SET(enemy3_record, e, fire_wait, (uint16_t)(left - step));
     if (left > (int16_t)step) return;
-    wr16(e + 0x26, rd16(e + 0x28));
-    wr16(0x46ff40u, rd16(e + 0x78));
-    wr16(G_SHOT_SPREAD, rd16(e + 0x7a));
+    SET(enemy3_record, e, fire_wait, GET(enemy3_record, e, fire_delay));
+    wr16(0x46ff40u, GET(enemy3_record, e, shot_step));
+    wr16(G_SHOT_SPREAD, GET(enemy3_record, e, shot_pairs));
     wr16(G_SHOT_ANGLE, 0);
     wr32(G_SHOT_EFFECT, 0);
-    spawn_bullets(dist, rd16(e + 0x6a));
+    spawn_bullets(dist, GET(enemy3_record, e, kind.bullet));
     DIFF_POISON(R_EDI, 4);                         /* left set in the original, with EBP */
     DIFF_POISON(R_EBP, 4);
 }
@@ -564,17 +523,17 @@ static void e3_update(uint32_t e)
  * neither drawn nor moved on. */
 static void e3_drive(bool second)
 {
-    if (!rd16(E3_COUNT)) return;
+    if (!rd16(ENEMIES3_COUNT)) return;
     if (!second) {
-        e3_sort(rd16(E3_COUNT));
-        if (!rd16(E3_COUNT)) return;
+        e3_sort(rd16(ENEMIES3_COUNT));
+        if (!rd16(ENEMIES3_COUNT)) return;
     }
-    wr16(G_LOOP_LEFT, rd16(E3_COUNT));
+    wr16(G_LOOP_LEFT, rd16(ENEMIES3_COUNT));
     uint32_t at = E3_ORDER;
     do {
         uint32_t e;
-        do { e = rd32(at); at += 4; } while (!rd16(e));
-        if ((rd16(e + 6) != 0) == second && s16(e + 8) >= 0) {
+        do { e = rd32(at); at += 4; } while (!GET(enemy3_record, e, health));
+        if ((GET(enemy3_record, e, far) != 0) == second && s16(AT(enemy3_record, e, time)) >= 0) {
             const uint16_t left = rd16(G_LOOP_LEFT);
             e3_model(e);
             wr16(G_LOOP_LEFT, left);
@@ -603,65 +562,53 @@ HAND_FN(424bb7)
 }
 
 /* ---- class 4 (table 0x528a00, 0x42 bytes) -------------------------------------
- *   +0  word  in use            +2  word  x               +4  word  y (pixels)
- *   +6  word  x speed           +8  word  hit flash
- *   +a  word  frames sinking at 2 a frame before the bob starts
- *   +c  word  frame (x 2), growing to +e every +40 game frames once the bob
- *             is past +10
- *   +12 word  position in the bob (bytes of y steps in the arena at
- *             0x23b631, 0x80 ends: then it sinks at 2 a frame until it is
- *             above the screen by its height, and is freed)
- *   +16 word  frames to the next shot, +18 delay (from bob position 0x46 on)
- *   +1a word  frames before it appears
- *   +1c dword frame table (dwords)  +20 dword sprites (arena offset)
- *   +24 word  width, +26 height     +30 dword score, +34 death handler
- *   +38 word  gun x, +3a gun y      +3c word  bullet type */
-#define E4_COUNT  0x494010u
-#define E4_BEFORE 0x5289beu
-#define E4_STRIDE 0x42u
+ * The bob is a list of y steps in the arena (E4_BOB, 0x80 ends); after it the
+ * record goes up at 2 a frame until it is above the screen, and is freed. It
+ * fires from place 0x46 of the bob on. */
 #define E4_BOB    0x23b631u         /* arena offset of the bob's y steps */
 
 /* 0x424ff8 for one record; false when it was freed and was the last. */
 static bool e4_step(uint32_t e)
 {
-    if (rd16(e + 0x1a)) {
-        wr16(e + 0x1a, (uint16_t)(rd16(e + 0x1a) - 1));
+    if (GET(enemy4_record, e, wait)) {
+        SET(enemy4_record, e, wait, (uint16_t)(GET(enemy4_record, e, wait) - 1));
         return true;
     }
-    wr16(e + 2, (uint16_t)(rd16(e + 2) + rd16(e + 6)));
-    const uint16_t past = rd16(e + 0x10);
-    if (rd16(e + 0xa)) {
-        wr16(e + 0xa, (uint16_t)(rd16(e + 0xa) - 1));
-        wr16(e + 4, (uint16_t)(rd16(e + 4) + 2));
+    SET(enemy4_record, e, x, (uint16_t)(GET(enemy4_record, e, x) + GET(enemy4_record, e, dx)));
+    const uint16_t past = GET(enemy4_record, e, grow_at);
+    if (GET(enemy4_record, e, enter)) {
+        SET(enemy4_record, e, enter, (uint16_t)(GET(enemy4_record, e, enter) - 1));
+        SET(enemy4_record, e, y, (uint16_t)(GET(enemy4_record, e, y) + 2));
     } else {
-        if (rd16(e + 0xc) != rd16(e + 0xe) && rd16(e + 0x12) >= past) {
-            const uint16_t d = rd16(e + 0x40);
+        if (GET(enemy4_record, e, frame) != GET(enemy4_record, e, frame_max) && GET(enemy4_record, e, bob) >= past) {
+            const uint16_t d = GET(enemy4_record, e, frame_every);
             if (!d) rt_divide_error();
-            if (!(rd16(G_GAME_TIME) % d)) wr16(e + 0xc, (uint16_t)(rd16(e + 0xc) + 2));
+            if (!(rd16(G_GAME_TIME) % d)) SET(enemy4_record, e, frame, (uint16_t)(GET(enemy4_record, e, frame) + 2));
         }
-        const int8_t dy = (int8_t)rd8(rd16(e + 0x12) + E4_BOB + rd32(G_ARENA_BASE));
+        const int8_t dy = (int8_t)rd8(GET(enemy4_record, e, bob) + E4_BOB + rd32(G_ARENA_BASE));
         if ((uint8_t)dy != 0x80) {
-            wr16(e + 0x12, (uint16_t)(rd16(e + 0x12) + 1));
-            wr16(e + 4, (uint16_t)(rd16(e + 4) + dy));
+            SET(enemy4_record, e, bob, (uint16_t)(GET(enemy4_record, e, bob) + 1));
+            SET(enemy4_record, e, y, (uint16_t)(GET(enemy4_record, e, y) + dy));
         } else {
-            wr16(e + 4, (uint16_t)(rd16(e + 4) - 2));
-            if (s16(e + 4) <= (int16_t)-(int16_t)rd16(e + 0x26)) {
-                wr16(e, 0);
-                wr16(E4_COUNT, (uint16_t)(rd16(E4_COUNT) - 1));
-                return rd16(E4_COUNT) != 0;
+            SET(enemy4_record, e, y, (uint16_t)(GET(enemy4_record, e, y) - 2));
+            if (s16(AT(enemy4_record, e, y)) <= (int16_t)-(int16_t)GET(enemy4_record, e, kind.h)) {
+                SET(enemy4_record, e, health, 0);
+                wr16(ENEMIES4_COUNT, (uint16_t)(rd16(ENEMIES4_COUNT) - 1));
+                return rd16(ENEMIES4_COUNT) != 0;
             }
         }
     }
     /* The frame: one back on every fourth game frame while it is still
-     * growing towards +e and the bob is short of +10, or once it is full. */
-    uint32_t frame = rd16(e + 0xc);
-    if ((uint16_t)frame == rd16(e + 0xe) || rd16(e + 0x12) < past)
+     * growing towards frame_max and the bob is short of grow_at, or once it is full. */
+    uint32_t frame = GET(enemy4_record, e, frame);
+    if ((uint16_t)frame == GET(enemy4_record, e, frame_max) || GET(enemy4_record, e, bob) < past)
         if (!(rd32(G_GAME_TIME) & 3)) frame -= 2;
-    const uint32_t data = rd32(frame * 2 + rd32(e + 0x1c)) + rd32(e + 0x20) + rd32(G_ARENA_BASE);
+    const uint32_t data = rd32(frame * 2 + GET(enemy4_record, e, kind.frames)) + GET(enemy4_record, e, kind.sprites) + rd32(G_ARENA_BASE);
 
-    if (rd16(e + 0x12) >= 0x46) {
+    if (GET(enemy4_record, e, bob) >= 0x46) {
         uint32_t dist;
-        const bool aimed = player_distance((uint16_t)(rd16(e + 4) * 2 + rd16(e + 0x3a)), (uint16_t)((s16(e + 2) >> 5) + rd16(e + 0x38)), &dist);
+        const bool aimed = player_distance((uint16_t)(GET(enemy4_record, e, y) * 2 + GET(enemy4_record, e, kind.gun_y)),
+                                               (uint16_t)((s16(AT(enemy4_record, e, x)) >> 5) + GET(enemy4_record, e, kind.gun_x)), &dist);
         if (aimed && dist >= 0x320000u) {
             const uint16_t d = (uint16_t)(dist >> 20);
             uint16_t speed = d;
@@ -669,23 +616,23 @@ static bool e4_step(uint32_t e)
             if (speed > rd16(G_SHOT_MAX)) speed = rd16(G_SHOT_MAX);
             wr32(G_SHOT_SPEED, speed);
             const uint16_t step = d < 2 ? 2 : d > 8 ? 8 : d;
-            const int16_t left = s16(e + 0x16);
-            wr16(e + 0x16, (uint16_t)(left - step));
+            const int16_t left = s16(AT(enemy4_record, e, fire_wait));
+            SET(enemy4_record, e, fire_wait, (uint16_t)(left - step));
             if (left <= (int16_t)step) {
-                wr16(e + 0x16, rd16(e + 0x18));
+                SET(enemy4_record, e, fire_wait, GET(enemy4_record, e, fire_delay));
                 wr16(G_SHOT_SPREAD, 0);
                 wr16(G_SHOT_ANGLE, 0);
                 wr32(G_SHOT_EFFECT, 0);
-                spawn_bullets(dist, rd16(e + 0x3c));
+                spawn_bullets(dist, GET(enemy4_record, e, kind.bullet));
                 DIFF_POISON(R_EDI, 4);                         /* left set in the original, with EBP */
                 DIFF_POISON(R_EBP, 4);
             }
         }
     }
-    const uint16_t x = (uint16_t)((int16_t)((s16(e + 2) >> 5) - rd16(G_SCROLL_X)) >> 1);
-    const uint16_t y = rd16(e + 4), w = rd16(e + 0x24), h = rd16(e + 0x26), flash = rd16(e + 8);
+    const uint16_t x = (uint16_t)((int16_t)((s16(AT(enemy4_record, e, x)) >> 5) - rd16(G_SCROLL_X)) >> 1);
+    const uint16_t y = GET(enemy4_record, e, y), w = GET(enemy4_record, e, kind.w), h = GET(enemy4_record, e, kind.h), flash = GET(enemy4_record, e, flash);
     if (flash) {
-        wr16(e + 8, (uint16_t)(flash - 2));
+        SET(enemy4_record, e, flash, (uint16_t)(flash - 2));
         if (rd16(flash + G_FLASH_TABLE)) {
             wr32(G_SILHOUETTE, 0xababababu);
             sprite_silhouette(data, x, y, w, h);
@@ -701,12 +648,12 @@ static bool e4_step(uint32_t e)
 HAND_FN(424ff8)
 {
     const entry_regs saved = entry_regs_save();
-    const uint16_t n = rd16(E4_COUNT);
+    const uint16_t n = rd16(ENEMIES4_COUNT);
     if (n) {
         wr16(G_LOOP_LEFT, n);
-        uint32_t e = E4_BEFORE;
+        uint32_t e = ENEMIES4;
         do {
-            do e += E4_STRIDE; while (!rd16(e));
+            do e += sizeof(enemy4_record); while (!GET(enemy4_record, e, health));
             if (!e4_step(e)) break;
             wr16(G_LOOP_LEFT, (uint16_t)(rd16(G_LOOP_LEFT) - 1));
         } while (rd16(G_LOOP_LEFT));
@@ -716,65 +663,52 @@ HAND_FN(424ff8)
 }
 
 /* ---- class 5 (table 0x528ff0, 0x3e bytes) -------------------------------------
- *   +0  word  in use            +2  word  x (half pixels)  +4  word  y
- *   +6  word  y speed           +8  byte  wave pattern (offset in 0x494564),
- *   +9  byte  position in it (x steps, 0x80 starts it again)
- *   +a  word  fire delay, +c frames to the next shot
- *   +e  word  frame (byte offset), stepping by +10 every +12 game frames,
- *             wrapping within +3a
- *   +14 word  frames before it appears
- *   +18 dword frame table (dwords)  +1c dword sprites (arena offset)
- *   +20 word  width, +22 height     +2c dword score, +30 death handler
- *   +34 word  gun x, +36 gun y      +38 word bullet type   +3c word hit flash
- * A record that reaches y 400 is freed; when the last one goes, so does the
- * wave's bonus countdown (0x494584). */
-#define E5_COUNT    0x494560u
-#define E5_BEFORE   0x528fb2u
-#define E5_STRIDE   0x3eu
+ * The x steps of a wave start again after 0x80. A record that reaches y 400 is
+ * freed; when the last one goes, so does the wave's bonus countdown (0x494584). */
 #define E5_PATTERNS 0x494564u   /* dwords: the wave patterns (arena offsets) */
 #define E5_BONUS    0x494584u   /* word: kills left to the wave's bonus */
 
 /* 0x425219 for one record; false when it was freed and was the last. */
 static bool e5_step(uint32_t e)
 {
-    if (rd16(e + 0x14)) {
-        wr16(e + 0x14, (uint16_t)(rd16(e + 0x14) - 1));
+    if (GET(enemy5_record, e, wait)) {
+        SET(enemy5_record, e, wait, (uint16_t)(GET(enemy5_record, e, wait) - 1));
         return true;
     }
-    const int16_t y = (int16_t)(rd16(e + 4) + rd16(e + 6));
+    const int16_t y = (int16_t)(GET(enemy5_record, e, y) + GET(enemy5_record, e, dy));
     if (y >= 0x190) {
-        wr16(e, 0);
-        wr16(E5_COUNT, (uint16_t)(rd16(E5_COUNT) - 1));
-        if (rd16(E5_COUNT)) return true;
+        SET(enemy5_record, e, health, 0);
+        wr16(ENEMIES5_COUNT, (uint16_t)(rd16(ENEMIES5_COUNT) - 1));
+        if (rd16(ENEMIES5_COUNT)) return true;
         wr16(E5_BONUS, 0);
         return false;
     }
-    wr16(e + 4, (uint16_t)y);
-    const uint32_t pattern = rd32(rd8(e + 8) + E5_PATTERNS) + rd32(G_ARENA_BASE);
-    int8_t dx = (int8_t)rd8(pattern + rd8(e + 9));
+    SET(enemy5_record, e, y, (uint16_t)y);
+    const uint32_t pattern = rd32(GET(enemy5_record, e, wave) + E5_PATTERNS) + rd32(G_ARENA_BASE);
+    int8_t dx = (int8_t)rd8(pattern + GET(enemy5_record, e, wave_pos));
     if ((uint8_t)dx == 0x80) {
-        wr8(e + 9, 0);
+        SET(enemy5_record, e, wave_pos, 0);
         dx = (int8_t)rd8(pattern);
     }
-    wr8(e + 9, (uint8_t)(rd8(e + 9) + 1));
-    wr16(e + 2, (uint16_t)(rd16(e + 2) + dx));
-    const uint16_t every = rd16(e + 0x12);
+    SET(enemy5_record, e, wave_pos, (uint8_t)(GET(enemy5_record, e, wave_pos) + 1));
+    SET(enemy5_record, e, x, (uint16_t)(GET(enemy5_record, e, x) + dx));
+    const uint16_t every = GET(enemy5_record, e, frame_every);
     if (!every) rt_divide_error();
     if (!(rd16(G_GAME_TIME) % every)) {
-        const int16_t wrap = s16(e + 0x3a);
-        const int32_t sum = s16(e + 0xe) + s16(e + 0x10);   /* ADD; JGE: the true sum */
+        const int16_t wrap = s16(AT(enemy5_record, e, frame_wrap));
+        const int32_t sum = s16(AT(enemy5_record, e, frame)) + s16(AT(enemy5_record, e, frame_step));   /* ADD; JGE: the true sum */
         int16_t frame = (int16_t)sum;
         if (sum < 0) frame = (int16_t)(frame + wrap);
         if (frame >= wrap) frame = (int16_t)(frame - wrap);
-        wr16(e + 0xe, (uint16_t)frame);
+        SET(enemy5_record, e, frame, (uint16_t)frame);
     }
-    const uint32_t data = rd32(rd16(e + 0xe) + rd32(e + 0x18)) + rd32(e + 0x1c) + rd32(G_ARENA_BASE);
-    const uint16_t sy = (uint16_t)(s16(e + 4) >> 1);
-    const uint16_t sx = (uint16_t)((int16_t)(rd16(e + 2) - rd16(G_SCROLL_X)) >> 1);
-    const uint16_t w = rd16(e + 0x20), h = rd16(e + 0x22), flash = rd16(e + 0x3c);
+    const uint32_t data = rd32(GET(enemy5_record, e, frame) + GET(enemy5_record, e, kind.frames)) + GET(enemy5_record, e, kind.sprites) + rd32(G_ARENA_BASE);
+    const uint16_t sy = (uint16_t)(s16(AT(enemy5_record, e, y)) >> 1);
+    const uint16_t sx = (uint16_t)((int16_t)(GET(enemy5_record, e, x) - rd16(G_SCROLL_X)) >> 1);
+    const uint16_t w = GET(enemy5_record, e, kind.w), h = GET(enemy5_record, e, kind.h), flash = GET(enemy5_record, e, flash);
     bool drawn = false;
     if (flash) {
-        wr16(e + 0x3c, (uint16_t)(flash - 2));
+        SET(enemy5_record, e, flash, (uint16_t)(flash - 2));
         if (rd16(flash + G_FLASH_TABLE)) {
             wr32(G_SILHOUETTE, 0xababababu);
             sprite_silhouette(data, sx, sy, w, h);
@@ -784,7 +718,8 @@ static bool e5_step(uint32_t e)
     if (!drawn) sprite_draw(data, sx, sy, w, h);
 
     uint32_t dist;
-    const bool aimed = player_distance((uint16_t)(rd16(e + 4) + rd16(e + 0x36)), (uint16_t)(rd16(e + 2) + rd16(e + 0x34)), &dist);
+    const bool aimed = player_distance((uint16_t)(GET(enemy5_record, e, y) + GET(enemy5_record, e, kind.gun_y)),
+                                           (uint16_t)(GET(enemy5_record, e, x) + GET(enemy5_record, e, kind.gun_x)), &dist);
     if (!aimed || dist < 0x360000u) return true;
     const uint16_t d = (uint16_t)(dist >> 20);
     uint16_t speed = d;
@@ -792,14 +727,14 @@ static bool e5_step(uint32_t e)
     if (speed > rd16(G_SHOT_MAX)) speed = rd16(G_SHOT_MAX);
     wr32(G_SHOT_SPEED, speed);
     const uint16_t step = d < 2 ? 2 : d > 8 ? 8 : d;
-    const int16_t left = s16(e + 0xc);
-    wr16(e + 0xc, (uint16_t)(left - step));
+    const int16_t left = s16(AT(enemy5_record, e, fire_wait));
+    SET(enemy5_record, e, fire_wait, (uint16_t)(left - step));
     if (left > (int16_t)step) return true;
-    wr16(e + 0xc, rd16(e + 0xa));
+    SET(enemy5_record, e, fire_wait, GET(enemy5_record, e, fire_delay));
     wr16(G_SHOT_SPREAD, 0);
     wr16(G_SHOT_ANGLE, 0);
     wr32(G_SHOT_EFFECT, 0);
-    spawn_bullets(dist, rd16(e + 0x38));
+    spawn_bullets(dist, GET(enemy5_record, e, kind.bullet));
     DIFF_POISON(R_EDI, 4);                         /* left set in the original, with EBP */
     DIFF_POISON(R_EBP, 4);
     return true;
@@ -809,12 +744,12 @@ static bool e5_step(uint32_t e)
 HAND_FN(425219)
 {
     const entry_regs saved = entry_regs_save();
-    const uint16_t n = rd16(E5_COUNT);
+    const uint16_t n = rd16(ENEMIES5_COUNT);
     if (n) {
         wr16(G_LOOP_LEFT, n);
-        uint32_t e = E5_BEFORE;
+        uint32_t e = ENEMIES5;
         do {
-            do e += E5_STRIDE; while (!rd16(e));
+            do e += sizeof(enemy5_record); while (!GET(enemy5_record, e, health));
             if (!e5_step(e)) break;
             wr16(G_LOOP_LEFT, (uint16_t)(rd16(G_LOOP_LEFT) - 1));
         } while (rd16(G_LOOP_LEFT));
