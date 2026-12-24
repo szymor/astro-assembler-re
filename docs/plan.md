@@ -536,6 +536,14 @@ Order from here:
           on those instead of a table of offsets. These tables adjoin too
           (class 9's but for 2 bytes). Compiled code: the same but for that
           gun code and the registers used in three functions
+    - [x] The big enemies (`big_enemy_record`, level 1's boss among them)
+          and the bosses of levels 4 and 5 (`boss4_state` with its nine
+          segments, `boss4_guns`, `boss5_state`), in 8 files. What is at a
+          fixed address goes by field (`B4_GET(age)`), as the players do.
+          Compiled code: the same but for three address calculations
+          written another way in `bigenemy.c`
+    - [ ] The bosses of levels 2 and 3
+    - [ ] The final boss
 - [x] **Build without the recompiler**: the generated code moves to an
       optional reference build (kept as the oracle for checks); the default
       build needs neither the Ghidra export nor `recomp.py`. Done:

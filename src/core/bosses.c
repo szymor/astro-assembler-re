@@ -8,7 +8,7 @@
  * Boss 2 (0x497ae0) has four arms with health of their own: a hit on the
  * body costs each arm half of it, a hit on an arm costs the body a third.
  * Boss 4 (0x498904) is a chain of nine segments sharing one health; a
- * segment's +0x3e multiplies what it takes. The last boss is the outer part
+ * segment's `times` multiplies what it takes. The last boss is the outer part
  * (0x4a95b4), the dome (0x4a9774), the turrets (0x52d148..) and the core
  * (0x4a9990).
  */
@@ -22,7 +22,6 @@
 #define G_NEXT_SCRIPT   0x4b1f64u   /* dword: the script to go on with */
 #define G_SHAPE_X       0x46ff60u   /* dwords: the wreck's place */
 #define G_SHAPE_Y       0x46ff64u
-#define BOSS4_SEGMENTS  0x4989e4u
 #define BOSS2_ARM(i)    (0x497d58u + 0xb0u * (i))
 
 static uint16_t sar15(uint32_t at) { return (uint16_t)((int32_t)rd32(at) >> 15); }
@@ -129,13 +128,14 @@ static const piece_kind k_shock = {0x10d, 0x3e, 1, 1, 1, 1, 0x10};
 
 /* ---- the big enemies --------------------------------------------------------------------------- */
 
-static uint32_t part_record(uint32_t e, uint32_t at) { return e + rd16(rd32(e + 0x42) + at); }
+/* The part whose place is the word at `at`: its point on the trail. */
+static uint32_t part_point(uint32_t e, uint32_t at) { return AT(big_enemy_record, e, trail) + rd16(GET(big_enemy_record, e, places) + at); }
 
 void big_enemy_part(uint32_t e, uint32_t at)
 {
-    const uint32_t p = part_record(e, at);
-    wr16(G_BIG_X, (uint16_t)(2 * rd16(p + 0xb0)));
-    wr16(G_BIG_Y, (uint16_t)(2 * rd16(p + 0xb2)));
+    const uint32_t p = part_point(e, at);
+    wr16(G_BIG_X, (uint16_t)(2 * GET(trail_point, p, x)));
+    wr16(G_BIG_Y, (uint16_t)(2 * GET(trail_point, p, y)));
 }
 
 /* 0x43b7c3: a blast at the wreck's place. */
@@ -154,7 +154,7 @@ static bool wreck_piece(uint32_t part, uint32_t x, uint32_t y, uint32_t picture,
     uint32_t s = 0x526ca8;
     do s += 0x28; while (rd16(s));
     const uint32_t arena = rd32(G_ARENA_BASE);
-    const uint16_t angle = rd16(part + 0xb4);
+    const uint16_t angle = GET(trail_point, part, angle);
     wr16(s, 1);
     wr32(s + 2, x);
     wr32(s + 6, y);
@@ -194,8 +194,8 @@ static void big_enemy_wreck(uint32_t e)
         {3, true,  false, 0x15, {-0x28, 0x24}, {0x2d0, 0}},       {2, true,  false, 0x17, {-0x40, 0x38}, {0x438, -0x168}},
     };
     for (unsigned i = 0; i < 10; i++) {
-        const uint32_t p = part_record(e, 2 * i);
-        const uint32_t x = (uint32_t)(int32_t)(int16_t)rd16(p + 0xb0), y = (uint32_t)(int32_t)(int16_t)rd16(p + 0xb2);
+        const uint32_t p = part_point(e, 2 * i);
+        const uint32_t x = (uint32_t)(int32_t)(int16_t)GET(trail_point, p, x), y = (uint32_t)(int32_t)(int16_t)GET(trail_point, p, y);
         for (unsigned half = 0; half < 2; half++) {
             const unsigned k = parts[i].kind;
             if (!wreck_piece(p, (x - kinds[k].half_w) << 16, (y - kinds[k].half_h) << 16, kinds[k].pictures + 4 * half,
@@ -214,26 +214,26 @@ static void big_enemy_wreck(uint32_t e)
 
 void big_enemy_hit(uint32_t e, const blow *b)
 {
-    if (!rd16(e)) return;
+    if (!GET(big_enemy_record, e, health)) return;
     /* the part flinches; every sixth hit on it they all do, from it outwards */
     const uint32_t p = e + rd32(G_BIG_PART);
-    wr16(p, (uint16_t)(rd16(p) - 1));
-    if (!rd16(p)) {
-        wr16(p, 6);
-        const int32_t i = (int32_t)(rd32(G_BIG_PART) - 0x48) / 0xa;
+    SET(part_flinch, p, hits, (uint16_t)(GET(part_flinch, p, hits) - 1));
+    if (!GET(part_flinch, p, hits)) {
+        SET(part_flinch, p, hits, 6);
+        const int32_t i = (int32_t)(rd32(G_BIG_PART) - BIG_FLINCH(0)) / (int32_t)sizeof(part_flinch);
         const uint32_t delays = 0x497abau + (uint32_t)(2 * (9 - i));
         for (uint32_t k = 0; k < 10; k++) {
-            const uint32_t r = e + 0x48 + 0xa * k;
-            wr16(r + 2, rd16(delays + 2 * k));
-            wr32(r + 4, 0x497aa8);
-            wr16(r + 8, 6);
+            const uint32_t r = AT(big_enemy_record, e, flinches[k]);
+            SET(part_flinch, r, wait, rd16(delays + 2 * k));
+            SET(part_flinch, r, states, 0x497aa8);
+            SET(part_flinch, r, left, 6);
         }
     } else {
-        wr16(p + 2, 0);
-        wr32(p + 4, 0x497ab0);
-        wr16(p + 8, 8);
+        SET(part_flinch, p, wait, 0);
+        SET(part_flinch, p, states, 0x497ab0);
+        SET(part_flinch, p, left, 8);
     }
-    damage_smoke((uint16_t)ratio(rd16(e) * 8u, rd16(e + 2)), rd16(e + 0xac) & 1 ? k_smoke_big : k_smoke_body,
+    damage_smoke((uint16_t)ratio(GET(big_enemy_record, e, health) * 8u, GET(big_enemy_record, e, stage_health)), GET(big_enemy_record, e, flags) & 1 ? k_smoke_big : k_smoke_body,
                  (uint16_t)((int16_t)rd16(G_BIG_X) >> 1), (uint16_t)(rd16(G_BIG_Y) * 0x1e), 0, 1);
     if (rd32(G_FRAME) & 1) sound(rd32(G_FRAME) & 2 ? 0x447967 : 0x4479a4, 0x3b6);
     if (!used_up(e, (uint16_t)(b->damage * rd16(G_BIG_LEVEL)))) return;
@@ -241,8 +241,8 @@ void big_enemy_hit(uint32_t e, const blow *b)
     cue_add(0x4bc70e, 0);
     sound(0x447608, (uint32_t)(int32_t)(int16_t)rd16(G_BIG_X));
     big_enemy_wreck(e);
-    wr16(e, 0);
-    wr16(0x497908, (uint16_t)(rd16(0x497908) - 1));
+    SET(big_enemy_record, e, health, 0);
+    wr16(BIG_ENEMIES_COUNT, (uint16_t)(rd16(BIG_ENEMIES_COUNT) - 1));
 }
 
 /* ---- boss 2 ---------------------------------------------------------------------------------------- */
@@ -389,8 +389,8 @@ void boss3_hit(uint32_t e, const blow *b)
 static void boss4_explodes(void)
 {
     static const struct { uint32_t at; burst_kind burst; } k[6] = {
-        {0x4989e8, BURST_HEAD}, {0x498a68, BURST_SEGMENT}, {0x498ae8, BURST_SEGMENT},
-        {0x498b68, BURST_SEGMENT}, {0x498be8, BURST_SEGMENT}, {0x498ba8, BURST_TAIL},
+        {B4_AT(segments[B4_TAIL].x), BURST_HEAD}, {B4_AT(segments[2].x), BURST_SEGMENT}, {B4_AT(segments[4].x), BURST_SEGMENT},
+        {B4_AT(segments[6].x), BURST_SEGMENT}, {B4_AT(segments[B4_HEAD].x), BURST_SEGMENT}, {B4_AT(segments[7].x), BURST_TAIL},
     };
     uint16_t x = 0, fy = 0;
     for (unsigned i = 0; i < 6; i++) {
@@ -404,34 +404,34 @@ static void boss4_explodes(void)
 
 void boss4_hit(uint32_t e, const blow *b)
 {
-    if (!rd16(0x498904)) return;
+    if (!B4_GET(health)) return;
     /* the segment flinches; every fourth hit on it they all do, from it outwards */
-    wr16(e + 0x26, (uint16_t)(rd16(e + 0x26) - 1));
-    if (!rd16(e + 0x26)) {
-        wr16(e + 0x26, 4);
-        const uint32_t i = (e - BOSS4_SEGMENTS) / 0x40;
+    SET(boss4_segment, e, hits, (uint16_t)(GET(boss4_segment, e, hits) - 1));
+    if (!GET(boss4_segment, e, hits)) {
+        SET(boss4_segment, e, hits, 4);
+        const uint32_t i = (e - B4_AT(segments)) / (uint32_t)sizeof(boss4_segment);
         const uint32_t delays = 0x49e22cu + 2u * (8u - i);
         for (uint32_t k = 0; k < 9; k++) {
-            const uint32_t s = BOSS4_SEGMENTS + 0x40 * k;
-            wr16(s + 0x28, rd16(delays + 2 * k));
-            wr32(s + 0x2a, 0x49e1f4);
-            wr32(s + 0x2e, 0x14);
+            const uint32_t s = B4_AT(segments[k]);
+            SET(boss4_segment, s, flash_wait, rd16(delays + 2 * k));
+            SET(boss4_segment, s, flash_states, 0x49e1f4);
+            SET(boss4_segment, s, flash, 0x14);
         }
     } else {
-        wr16(e + 0x28, 0);
-        wr32(e + 0x2a, 0x49e20c);
-        wr32(e + 0x2e, 0x1c);
+        SET(boss4_segment, e, flash_wait, 0);
+        SET(boss4_segment, e, flash_states, 0x49e20c);
+        SET(boss4_segment, e, flash, 0x1c);
     }
-    damage_smoke((uint16_t)ratio(rd16(0x498904), rd16(0x498906)), k_smoke_chain,
-                 (uint16_t)((int16_t)rd16(e + 4) >> 1), (uint16_t)(rd32(e + 8) * 0x1e), 0, 1);
+    damage_smoke((uint16_t)ratio(B4_GET(health), B4_GET(stage_health)), k_smoke_chain,
+                 (uint16_t)((int16_t)rd16(AT(boss4_segment, e, x)) >> 1), (uint16_t)(GET(boss4_segment, e, y) * 0x1e), 0, 1);
     sound(0x447af7, 0x3e8);
-    if (!used_up(0x498904, (uint16_t)(b->damage * rd16(e + 0x3e)))) return;
+    if (!used_up(B4_AT(health), (uint16_t)(b->damage * GET(boss4_segment, e, times)))) return;
     add_score(0x249f0);
     sound_sequence(0x140, 0x3e8, 0x518a10);
     cue_add(0x4bc915, 0);
     boss4_explodes();
-    wr16(0x498904, 0);
-    wr16(0x498906, 0);
+    B4_SET(health, 0);
+    B4_SET(stage_health, 0);
     next_script(1);
 }
 
@@ -440,21 +440,21 @@ void boss4_hit(uint32_t e, const blow *b)
 void boss5_hit(uint32_t e, const blow *b)
 {
     (void)e;
-    if (!rd16(0x49e250)) return;
-    flash(0x49e278, 0, 0);
-    damage_smoke((uint16_t)ratio(rd16(0x49e250), rd16(0x49e252)), k_smoke_late,
-                 (uint16_t)((int32_t)rd32(0x49e270) >> 1), (uint16_t)(rd32(0x49e274) * 0x1e), 0, 2);
-    if (!used_up(0x49e250, (uint16_t)b->damage)) return;
+    if (!B5_GET(health)) return;
+    flash(B5_AT(flash), 0, 0);
+    damage_smoke((uint16_t)ratio(B5_GET(health), B5_GET(stage_health)), k_smoke_late,
+                 (uint16_t)((int32_t)B5_GET(x) >> 1), (uint16_t)(B5_GET(y) * 0x1e), 0, 2);
+    if (!used_up(B5_AT(health), (uint16_t)b->damage)) return;
     add_score(0x30d40);
-    wr16(0x49e250, 0);
-    wr16(0x49e252, 0);
-    if (rd32(0x49e28c)) {                                           /* its engine's sound */
-        wr32(0x49e28c, 0);
+    B5_SET(health, 0);
+    B5_SET(stage_health, 0);
+    if (B5_GET(hums)) {                                           /* its engine's sound */
+        B5_SET(hums, 0);
         sound_stop(0x4c);
     }
     next_script(1);
     cue_add(0x4bc16a, 8);
-    const uint16_t x = (uint16_t)(rd32(0x49e270) + rd16(G_SCROLL_X)), fy = centre_on(x, rd16(0x49e274));
+    const uint16_t x = (uint16_t)(B5_GET(x) + rd16(G_SCROLL_X)), fy = centre_on(x, rd16(B5_AT(y)));
     burst(BURST_BOSS5);
     (void)(piece(0x4b0400, 0, (uint16_t)(x - 0x10d), (uint16_t)(fy - 0x744), &k_shock)
            && ring(RING_WIDE, 0x64, x, fy, 1, 0xa) && ring(RING_WIDE, 0x64, x, fy, 1, 0x12)

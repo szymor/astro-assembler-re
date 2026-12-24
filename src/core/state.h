@@ -839,3 +839,181 @@ LAYOUT_AT(enemy10_record, speed_min, 0x50);
 #define ENEMIES9_COUNT      0x495db4u
 #define ENEMIES10           0x52a70eu   /* @place enemy10_record 52a760 6 */
 #define ENEMIES10_COUNT     0x496090u
+
+/* ---- the big enemies and the bosses of levels 4 and 5 --------------------------- */
+#pragma pack(push, 1)
+
+/* A place on a big enemy's trail. */
+typedef struct {
+    uint16_t x, y;              /* half pixels of the screen */
+    uint16_t angle;
+} trail_point;
+
+/* How a part of a big enemy flinches. */
+typedef struct {
+    uint16_t hits;              /* until they all do */
+    uint16_t wait;              /* frames before it */
+    uint32_t states;            /* the list of picture states, */
+    uint16_t left;              /* and what is left of it, in bytes */
+} part_flinch;
+
+/* A big enemy: a snake of ten parts on the head's trail. Level 1's boss is
+ * one, level 4 has two. */
+typedef struct {
+    uint16_t health, stage_health;
+    uint16_t path_steps;        /* steps left on paths, */
+    uint16_t follow_steps;      /* then after the player */
+    uint32_t x, y;              /* 0x08: the head; 17.15, y in 320x240 rows */
+    uint16_t angle, turn;       /* 0x10: 0..0xb3f; what it turns a step */
+    uint16_t point_left;        /* steps left of the path's point, */
+    uint32_t path;              /* 0x16: and the next (steps, turn) */
+    uint16_t rays_left;         /* the rays' count-down */
+    uint16_t faster_from;       /* the age at which its guns begin to speed up */
+    uint16_t tail_frame, tail_end;      /* 0x1e: the animations: an offset and its limit */
+    uint32_t tail_pictures, joint_pictures;
+    uint16_t body_frame, body_end;      /* 0x2a */
+    uint32_t body_pictures;
+    uint16_t neck_frame, neck_end;      /* 0x32 */
+    uint32_t neck_pictures;
+    uint16_t head_frame, head_end;      /* 0x3a */
+    uint32_t head_pictures;
+    uint32_t places;            /* 0x42: ten words: the parts' offsets in the trail */
+    uint16_t ray_every;
+    part_flinch flinches[10];   /* 0x48: the tail, six joints, the body, the head, the neck */
+    uint16_t flags;             /* 0xac: 1 faster, 2 fires rays */
+    uint16_t age;
+    trail_point trail[210];     /* 0xb0: the newest last */
+    uint16_t neck_delay, neck_wait;     /* 0x59c: the guns: the delay, and what is left of it */
+    uint16_t tail_delay, tail_wait;
+} big_enemy_record;
+
+/* The health stage and its blink: `on` frames of every `period`. */
+typedef struct { uint16_t stage, period, on; } boss_stage;
+
+/* A gun's delay: the level's, that less what the damage takes off, and what
+ * is left of it. */
+typedef struct { uint16_t level, delay, left; } gun_delay;
+
+/* A segment of the boss of level 4. */
+typedef struct {
+    uint32_t place;             /* in the course (negative: not on it yet) */
+    uint32_t x, y;              /* on the screen */
+    uint32_t angle;
+    uint16_t behind;            /* 0x10: behind the players: cannot be hit */
+    uint16_t face_count;
+    uint16_t pad_14;
+    uint32_t vertex_count, vertices;    /* 0x16 */
+    uint32_t half_w, half_h;    /* of what can be hit */
+    uint16_t hits;              /* 0x26: until they all flash */
+    uint16_t flash_wait;        /* frames before the flash, */
+    uint32_t flash_states;      /* its list of states, */
+    uint32_t flash;             /* and the place in it, down to 0 */
+    uint32_t faces[3];          /* 0x32: the face lists by state */
+    uint16_t times;             /* multiplies the damage it takes */
+} boss4_segment;
+
+/* The boss of level 4: a chain of nine segments on one course. */
+typedef struct {
+    uint16_t health, stage_health;      /* 0: not there */
+    uint32_t age;
+    uint32_t range;             /* divides the players' distance */
+    uint32_t course;            /* an arena offset */
+    uint32_t speed;             /* 0x10: bytes of the course per frame */
+    boss_stage stage;
+    uint16_t pad_1a;
+    uint32_t point[3];          /* 0x1c: the segment being drawn */
+    turning angles[3];
+    uint32_t courses[16];       /* 0x34 */
+    uint32_t gaps[9];           /* between the segments, from the head */
+    uint32_t depths[9], order[9];       /* 0x98: the segments sorted for drawing */
+    boss4_segment segments[9];  /* 0xe0: the tail first, the head last */
+} boss4_state;
+
+/* Its guns. */
+typedef struct {
+    uint16_t mode;              /* the head's place on the course says which fire */
+    gun_delay head, tail, rays, star;
+    uint16_t star_angle;        /* 0x1a */
+    gun_delay any;
+} boss4_guns;
+
+typedef struct { turning spin[3]; } boss5_arm;
+
+/* The boss of level 5: a body with four arms. */
+typedef struct {
+    uint16_t health, stage_health;      /* 0: not there */
+    uint32_t age;
+    uint32_t range;
+    uint32_t course, place;     /* 0x0c: an arena offset, and the place in it */
+    boss_stage stage;
+    uint16_t behind;            /* 0x1a: behind the players */
+    uint16_t mode;              /* which gun fires */
+    uint16_t pad_1e;
+    uint32_t x, y;              /* 0x20: on the screen */
+    uint32_t flash;             /* 4 times the frames left, */
+    uint32_t flash_states[4];   /* the state for each */
+    uint32_t hums;              /* 0x3c: the arms' sound runs */
+    uint32_t point[3];
+    turning angles[3];          /* 0x4c */
+    boss5_arm arms[4];
+    gun_delay cross;            /* 0x88 */
+    uint16_t cross_angle;
+    gun_delay aimed, shapes;    /* 0x90 */
+    uint32_t courses[16];       /* 0x9c */
+    uint32_t faces[3];          /* the face lists by state */
+} boss5_state;
+
+#pragma pack(pop)
+
+_Static_assert(sizeof(trail_point) == 0x6, "trail_point is 0x6 bytes");
+_Static_assert(sizeof(part_flinch) == 0xa, "part_flinch is 0xa bytes");
+_Static_assert(sizeof(big_enemy_record) == 0x5a4, "big_enemy_record is 0x5a4 bytes");
+_Static_assert(sizeof(boss4_segment) == 0x40, "boss4_segment is 0x40 bytes");
+_Static_assert(sizeof(boss4_state) == 0x320, "boss4_state is 0x320 bytes");
+_Static_assert(sizeof(boss4_guns) == 0x22, "boss4_guns is 0x22 bytes");
+_Static_assert(sizeof(boss5_state) == 0xe8, "boss5_state is 0xe8 bytes");
+LAYOUT_AT(big_enemy_record, path, 0x16);
+LAYOUT_AT(big_enemy_record, tail_frame, 0x1e);
+LAYOUT_AT(big_enemy_record, head_frame, 0x3a);
+LAYOUT_AT(big_enemy_record, places, 0x42);
+LAYOUT_AT(big_enemy_record, flinches, 0x48);
+LAYOUT_AT(big_enemy_record, flags, 0xac);
+LAYOUT_AT(big_enemy_record, trail, 0xb0);
+LAYOUT_AT(big_enemy_record, neck_delay, 0x59c);
+LAYOUT_AT(boss4_segment, behind, 0x10);
+LAYOUT_AT(boss4_segment, vertex_count, 0x16);
+LAYOUT_AT(boss4_segment, hits, 0x26);
+LAYOUT_AT(boss4_segment, faces, 0x32);
+LAYOUT_AT(boss4_segment, times, 0x3e);
+LAYOUT_AT(boss4_state, stage, 0x14);
+LAYOUT_AT(boss4_state, point, 0x1c);
+LAYOUT_AT(boss4_state, courses, 0x34);
+LAYOUT_AT(boss4_state, gaps, 0x74);
+LAYOUT_AT(boss4_state, depths, 0x98);
+LAYOUT_AT(boss4_state, segments, 0xe0);
+LAYOUT_AT(boss5_state, behind, 0x1a);
+LAYOUT_AT(boss5_state, x, 0x20);
+LAYOUT_AT(boss5_state, hums, 0x3c);
+LAYOUT_AT(boss5_state, arms, 0x58);
+LAYOUT_AT(boss5_state, cross, 0x88);
+LAYOUT_AT(boss5_state, courses, 0x9c);
+LAYOUT_AT(boss5_state, faces, 0xdc);
+
+#define BIG_ENEMIES         0x52b2bcu   /* @place big_enemy_record 52b860 2 */
+#define BIG_ENEMIES_COUNT   0x497908u
+#define BIG_FLINCH(i)       offsetof(big_enemy_record, flinches[i])
+
+#define BOSS4               0x498904u   /* @place boss4_state 498904 1 */
+#define BOSS4_GUNS          0x49e1d0u   /* @place boss4_guns 49e1d0 1 */
+#define BOSS5               0x49e250u   /* @place boss5_state 49e250 1 */
+#define B4_TAIL 0                       /* of its segments */
+#define B4_HEAD 8
+#define B4_GET(f)           GET(boss4_state, BOSS4, f)
+#define B4_SET(f, v)        SET(boss4_state, BOSS4, f, v)
+#define B4_AT(f)            AT(boss4_state, BOSS4, f)
+#define B4G_GET(f)          GET(boss4_guns, BOSS4_GUNS, f)
+#define B4G_SET(f, v)       SET(boss4_guns, BOSS4_GUNS, f, v)
+#define B4G_AT(f)           AT(boss4_guns, BOSS4_GUNS, f)
+#define B5_GET(f)           GET(boss5_state, BOSS5, f)
+#define B5_SET(f, v)        SET(boss5_state, BOSS5, f, v)
+#define B5_AT(f)            AT(boss5_state, BOSS5, f)

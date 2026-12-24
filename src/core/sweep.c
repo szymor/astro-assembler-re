@@ -158,11 +158,11 @@ static void blast_armoured(void)
 static void blast_big_enemies(void)
 {
     static const struct { uint8_t at, record, level; } parts[10] = {
-        {0x12, 0x98, 4}, {0x10, 0xa2, 5}, {0xe, 0x8e, 3}, {0, 0x48, 3},
-        {0xc, 0x84, 2}, {0xa, 0x7a, 2}, {8, 0x70, 2}, {6, 0x66, 2}, {4, 0x5c, 2}, {2, 0x52, 2},
+        {0x12, BIG_FLINCH(8), 4}, {0x10, BIG_FLINCH(9), 5}, {0xe, BIG_FLINCH(7), 3}, {0, BIG_FLINCH(0), 3},
+        {0xc, BIG_FLINCH(6), 2}, {0xa, BIG_FLINCH(5), 2}, {8, BIG_FLINCH(4), 2}, {6, BIG_FLINCH(3), 2}, {4, BIG_FLINCH(2), 2}, {2, BIG_FLINCH(1), 2},
     };
-    uint32_t e = 0x52b2bc;
-    for (uint16_t n = rd16(0x497908); n; n--) {
+    uint32_t e = BIG_ENEMIES;
+    for (uint16_t n = rd16(BIG_ENEMIES_COUNT); n; n--) {
         e = next_live(e, 0x5a4);
         for (unsigned i = 0; i < 10; i++) {
             wr32(G_BIG_PART, parts[i].record);
@@ -170,7 +170,7 @@ static void blast_big_enemies(void)
             big_enemy_part(e, parts[i].at);
             blast_hits(big_enemy_hit, e, rd16(G_BIG_X), rd16(G_BIG_Y), 0x1c);
         }
-        wr32(G_BIG_PART, 0x48);
+        wr32(G_BIG_PART, BIG_FLINCH(0));
     }
 }
 
@@ -227,9 +227,9 @@ static void blast_boss3(void)
 
 static void blast_boss4(void)
 {
-    if (!rd16(0x498904)) return;
-    for (uint32_t e = 0x4989e4; e < 0x4989e4 + 9 * 0x40; e += 0x40)
-        if (!rd16(e + 0x10)) blast_hits(boss4_hit, e, (uint16_t)rd32(e + 4), (uint16_t)rd32(e + 8), (uint16_t)(rd16(e + 0x3e) * 6));
+    if (!B4_GET(health)) return;
+    for (uint32_t e = B4_AT(segments); e < B4_AT(segments[9]); e += 0x40)
+        if (!GET(boss4_segment, e, behind)) blast_hits(boss4_hit, e, (uint16_t)GET(boss4_segment, e, x), (uint16_t)GET(boss4_segment, e, y), (uint16_t)(GET(boss4_segment, e, times) * 6));
 }
 
 /* One of the last boss's parts, from its position (x in pixels, y in 1/30). */
@@ -272,7 +272,7 @@ static void blast_everything(uint32_t s)
     blast_boss2();
     blast_boss3();
     blast_boss4();
-    if (rd16(0x49e250) && !rd16(0x49e26a)) blast_hits(boss5_hit, 0, (uint16_t)rd32(0x49e270), (uint16_t)rd32(0x49e274), 0x64);
+    if (B5_GET(health) && !B5_GET(behind)) blast_hits(boss5_hit, 0, (uint16_t)B5_GET(x), (uint16_t)B5_GET(y), 0x64);
     if (rd32(0x4a95b4) && rd32(0x4a95c4) >= 0xf) blast_final(final_outer_hit, 0, 0x4a95c0, 0x92, 0x6b);
     each_turret(blast_turret);
     if (rd32(0x4a9990)) blast_final(final_core_hit, 0, 0x4a999c, 0x92, 0x6b);
@@ -329,11 +329,11 @@ static void kill_class(unsigned c)
 /* The bosses and the big enemies: one hit that takes all they have. */
 static void kill_big_enemies(void)
 {
-    uint32_t e = 0x52b2bc;
-    for (uint16_t n = rd16(0x497908); n; n--) {
+    uint32_t e = BIG_ENEMIES;
+    for (uint16_t n = rd16(BIG_ENEMIES_COUNT); n; n--) {
         e = next_live(e, 0x5a4);
         const blow b = {.damage = rd16(e)};
-        wr32(G_BIG_PART, 0x98);
+        wr32(G_BIG_PART, BIG_FLINCH(8));
         wr16(G_BIG_LEVEL, 1);
         big_enemy_part(e, 0x12);
         big_enemy_hit(e, &b);
@@ -342,15 +342,15 @@ static void kill_big_enemies(void)
 
 static void kill_boss4(void)
 {
-    const uint16_t health = rd16(0x498904);
+    const uint16_t health = B4_GET(health);
     if (!health) return;
     wr16(G_CENTRE_Y, health);
     for (unsigned i = 0; i < 9; i++) {
-        if (rd16(0x4989f4 + 0x40 * i)) continue;
-        const uint16_t times = rd16(0x4989e4 + 0x3e);
+        if (B4_GET(segments[i].behind)) continue;
+        const uint16_t times = B4_GET(segments[B4_TAIL].times);
         if (!times) rt_divide_error();
         const blow b = {.damage = health / times + 1u};
-        boss4_hit(0x4989e4, &b);
+        boss4_hit(B4_AT(segments), &b);
         return;
     }
 }
@@ -379,7 +379,7 @@ HAND_FN(4241f2)
     kill16(0x497ae0, boss2_hit);
     kill16(0x4983a0, boss3_hit);
     kill_boss4();
-    if (!rd16(0x49e26a)) kill16(0x49e250, boss5_hit);
+    if (!B5_GET(behind)) kill16(B5_AT(health), boss5_hit);
     kill32(0x4a95b4, final_outer_hit);
     kill32(0x4a9774, final_dome_hit);
     each_turret(final_turret_die);

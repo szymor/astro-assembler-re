@@ -181,13 +181,13 @@ static void find_targets(void)
         target(sx((GET(enemy5_record, r, x) + GET(enemy5_record, r, kind.w) - 0x16u - scroll) << 5),
                sx((GET(enemy5_record, r, y) + GET(enemy5_record, r, kind.h) - 0x13u) << 5));
     }
-    r = 0x52b2bc;                                    /* ten parts of each big enemy */
-    for (uint16_t n = rd16(0x497908); n; n--) {
+    r = BIG_ENEMIES;                                    /* ten parts of each big enemy */
+    for (uint16_t n = rd16(BIG_ENEMIES_COUNT); n; n--) {
         r = next_live(r, 0x5a4);
-        uint32_t part = rd32(r + 0x42);
+        uint32_t part = GET(big_enemy_record, r, places);
         for (int i = 0; i < 10; i++, part += 2) {
-            const uint32_t at = rd16(part) + r;
-            target((s16(at + 0xb0) - 8) << 6, (s16(at + 0xb2) - 7) << 6);
+            const uint32_t at = AT(big_enemy_record, r, trail) + rd16(part);
+            target((s16(AT(trail_point, at, x)) - 8) << 6, (s16(AT(trail_point, at, y)) - 7) << 6);
         }
     }
     r = ENEMIES6;                                    /* class 6 */
@@ -242,10 +242,10 @@ static void find_targets(void)
     }
     if (rd16(0x4983a0) && !rd16(0x49880a))           /* the bosses */
         target(sar((int32_t)rd32(0x4983b0), 10) - 0x2c0, sar((int32_t)rd32(0x4983b4), 10) - 0x260);
-    if (rd16(0x498904) && !rd16(0x498bb4))
-        target((int32_t)(rd32(0x498ba8) << 5) - 0x2c0, (int32_t)(rd32(0x498bac) << 5) - 0x260);
-    if (rd16(0x49e250) && !rd16(0x49e26a))
-        target((int32_t)(rd32(0x49e270) << 5) - 0x2c0, (int32_t)(rd32(0x49e274) << 5) - 0x260);
+    if (B4_GET(health) && !B4_GET(segments[7].behind))
+        target((int32_t)(B4_GET(segments[7].x) << 5) - 0x2c0, (int32_t)(B4_GET(segments[7].y) << 5) - 0x260);
+    if (B5_GET(health) && !B5_GET(behind))
+        target((int32_t)(B5_GET(x) << 5) - 0x2c0, (int32_t)(B5_GET(y) << 5) - 0x260);
     if (rd32(0x4a95b4) && rd32(0x4a95c4) >= 0xf)
         target(sx(rd16(0x4a95c0) - scroll + 0xca) << 5, sx(div30(0x4a95c2) - 0xa1u) << 5);
     if (rd32(0x4a977c))

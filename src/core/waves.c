@@ -534,31 +534,31 @@ static uint32_t spawn_enemy5(uint32_t s)
 }
 
 /* Kind 0x10, a big enemy (0x41fe56): its ten parts' health from the script,
- * its sprite map (+b0) blank, its first path. */
+ * its trail off the screen, its first path. */
 static uint32_t spawn_big_enemy(uint32_t s)
 {
-    count_up(0x497908u, 1);
-    uint32_t e = 0x52b2bcu;
-    do e += 0x5a4; while (rd16(e));
-    wr32(e, rd32(s));
-    copy(e + 0x1e, s + 4, 0x28);
+    count_up(BIG_ENEMIES_COUNT, 1);
+    uint32_t e = BIG_ENEMIES;
+    do e += sizeof(big_enemy_record); while (GET(big_enemy_record, e, health));
+    wr32(AT(big_enemy_record, e, health), rd32(s));
+    copy(AT(big_enemy_record, e, tail_frame), s + 4, 0x28);
     for (uint32_t i = 0; i < 10; i++) {
-        wr16(e + 0x48 + i * 0xa, 6);
-        wr16(e + 0x50 + i * 0xa, 0);
+        SET(big_enemy_record, e, flinches[i].hits, 6);
+        SET(big_enemy_record, e, flinches[i].left, 0);
     }
-    for (uint32_t i = 0; i < 0x13b; i++) wr32(e + 0xb0 + 4 * i, 0x2000200);
-    wr16(e + 0xac, rd16(s + 0x2c));
+    for (uint32_t i = 0; i < 210 * sizeof(trail_point) / 4; i++) wr32(AT(big_enemy_record, e, trail) + 4 * i, 0x2000200);
+    SET(big_enemy_record, e, flags, rd16(s + 0x2c));
     s += 0x2e;
-    wr16(e + 0xae, 0);
-    wr16(e + 0x59c, rd16(s));
-    wr16(e + 0x59e, rd16(s));
-    wr16(e + 0x5a0, rd16(s + 2));
-    wr16(e + 0x5a2, rd16(s + 2));
-    wr16(e + 0x46, rd16(s + 4));
-    wr16(e + 0x1a, 0);
-    wr16(e + 0x1c, rd16(s + 6));
+    SET(big_enemy_record, e, age, 0);
+    SET(big_enemy_record, e, neck_delay, rd16(s));
+    SET(big_enemy_record, e, neck_wait, rd16(s));
+    SET(big_enemy_record, e, tail_delay, rd16(s + 2));
+    SET(big_enemy_record, e, tail_wait, rd16(s + 2));
+    SET(big_enemy_record, e, ray_every, rd16(s + 4));
+    SET(big_enemy_record, e, rays_left, 0);
+    SET(big_enemy_record, e, faster_from, rd16(s + 6));
     wr16(0x49790au, rd16(0x49790au) | rd16(s + 8));
-    wr32(e + 0x16, big_enemy_path(e));
+    SET(big_enemy_record, e, path, big_enemy_path(e));
     return s + 0xa;
 }
 
@@ -731,17 +731,17 @@ static uint32_t spawn_boss4(uint32_t s)
 {
     static const uint16_t k_health[3] = {0x6590, 0x715f, 0x7ba4};
     static const value k_words[] = {
-        {0x49e1d0, 0}, {0x49e1d2, 0x1f4}, {0x49e1d4, 0x1f4}, {0x49e1d6, 0x1f4}, {0x49e1d8, 0x15e},
-        {0x49e1da, 0x15e}, {0x49e1dc, 0x15e}, {0x49e1de, 0x23}, {0x49e1e0, 0x23}, {0x49e1e2, 1},
-        {0x49e1e4, 0xa}, {0x49e1e6, 0xa}, {0x49e1e8, 1}, {0x49e1ec, 0x78}, {0x49e1ee, 0x78}, {0x49e1f0, 0x78},
+        {B4G_AT(mode), 0}, {B4G_AT(head.level), 0x1f4}, {B4G_AT(head.delay), 0x1f4}, {B4G_AT(head.left), 0x1f4}, {B4G_AT(tail.level), 0x15e},
+        {B4G_AT(tail.delay), 0x15e}, {B4G_AT(tail.left), 0x15e}, {B4G_AT(rays.level), 0x23}, {B4G_AT(rays.delay), 0x23}, {B4G_AT(rays.left), 1},
+        {B4G_AT(star.level), 0xa}, {B4G_AT(star.delay), 0xa}, {B4G_AT(star.left), 1}, {B4G_AT(any.level), 0x78}, {B4G_AT(any.delay), 0x78}, {B4G_AT(any.left), 0x78},
     };
-    health16(0x498904u, k_health);
-    wr32(0x498908u, 0);
-    wr32(0x498914u, 0x58);
-    for (uint32_t seg = 0x4989f4u; seg <= 0x498bf4u; seg += 0x40) {
-        wr16(seg, 1);
-        wr16(seg + 0x16, 4);
-        wr32(seg + 0x1e, 0);
+    health16(B4_AT(health), k_health);
+    B4_SET(age, 0);
+    B4_SET(speed, 0x58);
+    for (uint32_t i = 0; i < 9; i++) {
+        B4_SET(segments[i].behind, 1);
+        B4_SET(segments[i].hits, 4);
+        B4_SET(segments[i].flash, 0);
     }
     for (unsigned i = 0; i < sizeof k_words / sizeof *k_words; i++) wr16(k_words[i].at, (uint16_t)k_words[i].v);
     boss4_start_course();
@@ -753,16 +753,16 @@ static uint32_t spawn_boss5(uint32_t s)
 {
     static const uint16_t k_health[3] = {0x3e80, 0x476d, 0x4f8b};
     static const span k_zero[] = {
-        {0x49e254, 4}, {0x49e260, 4}, {0x49e278, 4}, {0x49e28c, 4}, {0x49e2aa, 0x12}, {0x49e2be, 2},
-        {0x49e2c2, 0x12}, {0x49e2d6, 2}, {0x49e2de, 2},
+        {B5_AT(age), 4}, {B5_AT(place), 4}, {B5_AT(flash), 4}, {B5_AT(hums), 4}, {B5_AT(arms[0].spin[0].step), 0x12}, {B5_AT(arms[1].spin[2].step), 2},
+        {B5_AT(arms[2].spin[0].step), 0x12}, {B5_AT(arms[3].spin[2].step), 2}, {B5_AT(cross_angle), 2},
     };
     static const value k_words[] = {
-        {0x49e2a8, 0x708}, {0x49e2bc, 0x438}, {0x49e2c0, 0x438}, {0x49e2d4, 0x708}, {0x49e2d8, 8},
-        {0x49e2da, 8}, {0x49e2dc, 1}, {0x49e2e0, 0x1f4}, {0x49e2e2, 0x1f4}, {0x49e2e4, 0x1f4},
-        {0x49e2e6, 0x5a}, {0x49e2e8, 0x5a}, {0x49e2ea, 0x5a},
+        {B5_AT(arms[0].spin[0].angle), 0x708}, {B5_AT(arms[1].spin[2].angle), 0x438}, {B5_AT(arms[2].spin[0].angle), 0x438}, {B5_AT(arms[3].spin[2].angle), 0x708}, {B5_AT(cross.level), 8},
+        {B5_AT(cross.delay), 8}, {B5_AT(cross.left), 1}, {B5_AT(aimed.level), 0x1f4}, {B5_AT(aimed.delay), 0x1f4}, {B5_AT(aimed.left), 0x1f4},
+        {B5_AT(shapes.level), 0x5a}, {B5_AT(shapes.delay), 0x5a}, {B5_AT(shapes.left), 0x5a},
     };
-    static const value k_dwords[] = {{0x49e25c, 0x57ec42}};
-    health16(0x49e250u, k_health);
+    static const value k_dwords[] = {{B5_AT(course), 0x57ec42}};
+    health16(B5_AT(health), k_health);
     SET_UP(k_zero, k_words, k_dwords);
     boss5_follow_course();
     return s;

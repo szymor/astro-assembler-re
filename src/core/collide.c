@@ -152,7 +152,7 @@ static const target
                   .blast_wear = 10},
     k_class10  = {.handlers = 0x470d68, .count = ENEMIES10_COUNT, .hit = class10_hit, .tables = 0x470ee0, .damage = {8, 0, 36, 12, 20, 13, 42, 0, 0, 0, 15},
                   .blast_wear = 8},
-    k_big      = {.handlers = 0x470b00, .count = 0x497908, .hit = big_enemy_hit, .tables = 0x470efe, .damage = {8, 0, 35, 12, 30, 10, 42, 0, 0, 0, 7},
+    k_big      = {.handlers = 0x470b00, .count = BIG_ENEMIES_COUNT, .hit = big_enemy_hit, .tables = 0x470efe, .damage = {8, 0, 35, 12, 30, 10, 42, 0, 0, 0, 7},
                   .blast_wear = 5},
     k_boss2    = {.handlers = 0x470bb0, .count = 0x497ae0, .hit = boss2_hit, .tables = 0x470f1c, .damage = {8, 0, 30, 14, 25, 7, 35, 0, 0, 0, 4},
                   .alive = ALWAYS, .blast_wear = 10, .boss = true, .shake = SHAKE_HEAD, .shake_at = 0x497b38, .shake_tables = 0x470f4a},
@@ -160,9 +160,9 @@ static const target
                   .alive = ALWAYS, .blast_wear = 10, .boss = true, .shake = SHAKE_ARM, .shake_at = 0x38, .shake_tables = 0x470f3a},
     k_boss3    = {.handlers = 0x470c08, .count = 0x4983a0, .hit = boss3_hit, .tables = 0x470f5a, .damage = {6, 0, 30, 14, 25, 7, 35, 0, 0, 0, 3},
                   .alive = ALWAYS, .blast_wear = 10, .boss = true, .shake = SHAKE_HEAD, .shake_at = 0x4983dc, .shake_tables = 0x470f88},
-    k_boss4    = {.handlers = 0x470c34, .count = 0x498904, .hit = boss4_hit, .tables = 0x470f98, .damage = {8, 0, 30, 14, 25, 7, 35, 0, 0, 0, 4},
+    k_boss4    = {.handlers = 0x470c34, .count = B4_AT(health), .hit = boss4_hit, .tables = 0x470f98, .damage = {8, 0, 30, 14, 25, 7, 35, 0, 0, 0, 4},
                   .alive = ALWAYS, .blast_wear = 10, .boss = true},
-    k_boss5    = {.handlers = 0x470c60, .count = 0x49e250, .hit = boss5_hit, .tables = 0x470fb6, .damage = {8, 0, 30, 14, 25, 7, 35, 0, 0, 0, 10},
+    k_boss5    = {.handlers = 0x470c60, .count = B5_AT(health), .hit = boss5_hit, .tables = 0x470fb6, .damage = {8, 0, 30, 14, 25, 7, 35, 0, 0, 0, 10},
                   .alive = ALWAYS, .blast_wear = 10, .boss = true},
     k_final1   = {.handlers = 0x470c8c, .count = 0x4a95b4, .count32 = true, .hit = final_outer_hit, .tables = 0x470fd4,
                   .damage = {8, 0, 30, 14, 25, 7, 35, 0, 0, 0, 10}, .layer = 2, .alive = ALWAYS, .blast_wear = 10, .boss = true},
@@ -636,8 +636,8 @@ static box around(uint32_t x, uint32_t y, uint32_t half_w, uint32_t half_h)
  * at EAX 0xc down to 2. The part tested stays in G_PART_* for the hit. */
 static bool big_part(uint32_t e, uint32_t part, uint32_t half_w, uint32_t half_h)
 {
-    const uint32_t at = rd16(part + rd32(e + 0x42)) + e;
-    const uint16_t x = (uint16_t)(2 * rd16(at + 0xb0)), y = (uint16_t)(2 * rd16(at + 0xb2));
+    const uint32_t at = AT(big_enemy_record, e, trail) + rd16(part + GET(big_enemy_record, e, places));
+    const uint16_t x = (uint16_t)(2 * GET(trail_point, at, x)), y = (uint16_t)(2 * GET(trail_point, at, y));
     wr16(G_PART_X, x);
     wr16(G_PART_Y, y);
     return scan(&k_big, e, around(x, y, half_w, half_h));
@@ -645,24 +645,24 @@ static bool big_part(uint32_t e, uint32_t part, uint32_t half_w, uint32_t half_h
 static void pass_big(void)
 {
     static const struct { uint8_t part, at, level, half_w, half_h; } own[] = {
-        {0x12, 0x98, 4, 0xf, 0xd}, {0x10, 0xa2, 5, 0x12, 0x10}, {0xe, 0x8e, 3, 0x11, 0xf}, {0, 0x48, 3, 0xf, 0xd},
+        {0x12, BIG_FLINCH(8), 4, 0xf, 0xd}, {0x10, BIG_FLINCH(9), 5, 0x12, 0x10}, {0xe, BIG_FLINCH(7), 3, 0x11, 0xf}, {0, BIG_FLINCH(0), 3, 0xf, 0xd},
     };
-    const uint16_t n = rd16(0x497908u);
+    const uint16_t n = rd16(BIG_ENEMIES_COUNT);
     if (!n) return;
     wr16(G_LOOP_LEFT, n);
-    uint32_t e = 0x52b2bcu;
+    uint32_t e = BIG_ENEMIES;
     do {
-        do e += 0x5a4; while (!rd16(e));
+        do e += sizeof(big_enemy_record); while (!GET(big_enemy_record, e, health));
         for (unsigned i = 0; i < sizeof own / sizeof own[0]; i++) {
             wr32(G_PART_AT, own[i].at);
             wr16(G_PART_LEVEL, own[i].level);
             if (big_part(e, own[i].part, own[i].half_w, own[i].half_h)) return;
         }
-        wr32(G_PART_AT, 0x84);
+        wr32(G_PART_AT, BIG_FLINCH(6));
         wr16(G_PART_LEVEL, 2);
         for (uint32_t part = 0xc; part; part -= 2) {
             if (big_part(e, part, 0xf, 0xd)) return;
-            wr32(G_PART_AT, rd32(G_PART_AT) - 0xa);
+            wr32(G_PART_AT, rd32(G_PART_AT) - (uint32_t)sizeof(part_flinch));
         }
         wr16(G_LOOP_LEFT, (uint16_t)(rd16(G_LOOP_LEFT) - 1));
     } while (rd16(G_LOOP_LEFT));
@@ -698,12 +698,12 @@ static void pass_boss3(void)
 /* 0x4359e7: the level 4 boss's nine segments. */
 static void pass_boss4(void)
 {
-    if (!rd16(0x498904u)) return;
+    if (!B4_GET(health)) return;
     wr16(G_LOOP_LEFT, 9);
-    uint32_t e = 0x4989e4u;
+    uint32_t e = B4_AT(segments);
     do {
-        if (!F(0x10) && scan(&k_boss4, e, around(rd32(e + 4), rd32(e + 8), rd32(e + 0x1e), rd32(e + 0x22)))) return;
-        e += 0x40;
+        if (!GET(boss4_segment, e, behind) && scan(&k_boss4, e, around(GET(boss4_segment, e, x), GET(boss4_segment, e, y), GET(boss4_segment, e, half_w), GET(boss4_segment, e, half_h)))) return;
+        e += sizeof(boss4_segment);
         wr16(G_LOOP_LEFT, (uint16_t)(rd16(G_LOOP_LEFT) - 1));
     } while (rd16(G_LOOP_LEFT));
 }
@@ -711,7 +711,7 @@ static void pass_boss4(void)
 /* 0x435a42: the level 5 boss. */
 static void pass_boss5(void)
 {
-    if (rd16(0x49e250u) && !rd16(0x49e26au)) scan(&k_boss5, 0, around(rd32(0x49e270u), rd32(0x49e274u), 0x60, 0x50));
+    if (B5_GET(health) && !B5_GET(behind)) scan(&k_boss5, 0, around(B5_GET(x), B5_GET(y), 0x60, 0x50));
 }
 
 /* 0x435a81: the final boss: its first form, the dome, the turrets, the core. */

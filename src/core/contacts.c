@@ -242,10 +242,10 @@ static bool big_part(uint32_t at, uint16_t dx, uint16_t dy, uint8_t dl, uint16_t
 static bool big_enemies(void)
 {
     static const struct { uint32_t at, record; uint16_t level, dx, dy; uint8_t dl; uint16_t cx; } parts[4] = {
-        {0x12, 0x98, 4, 0xc, 0xa, 6, 0xc}, {0x10, 0xa2, 5, 6, 5, 8, 0x10},
-        {0xe, 0x8e, 3, 0xa, 8, 6, 0xc}, {0, 0x48, 3, 5, 4, 6, 0xc},
+        {0x12, BIG_FLINCH(8), 4, 0xc, 0xa, 6, 0xc}, {0x10, BIG_FLINCH(9), 5, 6, 5, 8, 0x10},
+        {0xe, BIG_FLINCH(7), 3, 0xa, 8, 6, 0xc}, {0, BIG_FLINCH(0), 3, 5, 4, 6, 0xc},
     };
-    if (!list_start(0x497908, 0x52b2bc)) return false;
+    if (!list_start(BIG_ENEMIES_COUNT, BIG_ENEMIES)) return false;
     do {
         scan(0x5a4);
         for (int i = 0; i < 4; i++) {
@@ -253,11 +253,11 @@ static bool big_enemies(void)
             wr16(G_BIG_LEVEL, parts[i].level);
             if (big_part(parts[i].at, parts[i].dx, parts[i].dy, parts[i].dl, parts[i].cx)) return true;
         }
-        wr32(G_BIG_PART, 0x84);
+        wr32(G_BIG_PART, BIG_FLINCH(6));
         wr16(G_BIG_LEVEL, 2);
         for (uint32_t at = 0xc; at; at -= 2) {
             if (big_part(at, 4, 4, 4, 8)) return true;
-            wr32(G_BIG_PART, rd32(G_BIG_PART) - 0xa);
+            wr32(G_BIG_PART, rd32(G_BIG_PART) - (uint32_t)sizeof(part_flinch));
         }
     } while (list_next());
     return false;
@@ -357,15 +357,15 @@ static bool bosses(void)
         set16(R_EAX, 0);
     }
     /* the nine parts at 0x4989e4 */
-    set16(R_EAX, rd16(0x498904));
-    if (rd16(0x498904)) {
+    set16(R_EAX, B4_GET(health));
+    if (B4_GET(health)) {
         wr16(G_LOOP_LEFT, 9);
-        set32(R_EDI, 0x4989e4);
+        set32(R_EDI, B4_AT(segments));
         do {
             const uint32_t e = EDI;
-            if (!rd16(e + 0x10)) {
+            if (!GET(boss4_segment, e, behind)) {
                 static const blow b = {.damage = 0x190};
-                const uint32_t x = rd32(e + 4), y = rd32(e + 8), dx = rd32(e + 0x1e), dy = rd32(e + 0x22);
+                const uint32_t x = GET(boss4_segment, e, x), y = GET(boss4_segment, e, y), dx = GET(boss4_segment, e, half_w), dy = GET(boss4_segment, e, half_h);
                 set_box((uint16_t)(x - dx), (uint16_t)(x + dx), (uint16_t)(y - dy), (uint16_t)(y + dy));
                 if (overlaps()) {
                     boss4_hit(e, &b);
@@ -378,11 +378,11 @@ static bool bosses(void)
         set16(R_EAX, 0);
     }
     /* the boss at 0x49e250, unless 0x49e26a */
-    set16(R_EAX, rd16(0x49e250));
-    if (rd16(0x49e250)) {
-        if (!rd16(0x49e26a)) {
+    set16(R_EAX, B5_GET(health));
+    if (B5_GET(health)) {
+        if (!B5_GET(behind)) {
             static const blow b = {.damage = 0x5dc};
-            const uint32_t x = rd32(0x49e270), y = rd32(0x49e274);
+            const uint32_t x = B5_GET(x), y = B5_GET(y);
             set_box((uint16_t)(x - 0x60), (uint16_t)(x + 0x60), (uint16_t)(y - 0x50), (uint16_t)(y + 0x50));
             if (overlaps()) {
                 boss5_hit(0, &b);

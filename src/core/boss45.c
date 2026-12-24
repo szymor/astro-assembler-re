@@ -11,15 +11,9 @@
  * (health / a level's divisor) sets how they blink and how fast the guns
  * fire; after 0x20d0 frames the guns slowly go down to their shortest delays.
  *
- * Boss 4 (0x498904) is a chain of nine segments of 0x40 bytes from 0x4989e4:
- *   +0  dword its course position (the same course for all, each segment some
- *             records behind; negative = not on it yet)
- *   +4  dword screen x, +8 y (half pixels), +c the record's third angle
- *   +10 word  behind the players (not hittable)
- *   +12 dword faces, +16 vertices, +1a the model
- *   +28 word  frames before a hit flash, +2a dword its pattern, +2e position
- *   +32 face lists by flash state
- * Boss 5 (0x49e250): a body and four arms turned on their own.
+ * Boss 4 (boss4_state) is a chain of nine segments that follow the same
+ * course, each some records behind the one before. Boss 5 (boss5_state) is a
+ * body and four arms turned on their own.
  */
 #include "core.h"
 #include "render.h"
@@ -154,52 +148,40 @@ static void draw_model(uint32_t faces, uint16_t n)
 
 /* ---- boss 4 ------------------------------------------------------------------------------- */
 
-#define B4_HEALTH   0x498904u   /* word; 0 = not there */
-#define B4_DIVISOR  0x498906u
-#define B4_AGE      0x498908u   /* dword */
-#define B4_RANGE    0x49890cu   /* dword: divides the players' distance */
-#define B4_COURSE   0x498910u   /* dword: arena offset */
-#define B4_SPEED    0x498914u   /* dword: bytes of the course per frame */
-#define B4_STAGE    0x498918u
-#define B4_POINT    0x498920u   /* dwords: the record's x, y, z */
-#define B4_ANGLES   0x49892cu
-#define B4_KEYS     0x49899cu   /* nine depths, and the segments they are of */
-#define B4_ORDER    0x4989c0u
-#define B4_TAIL     0x4989e4u   /* the segments; the head is the last */
-#define B4_HEAD     0x498be4u
-#define B4_MODE     0x49e1d0u   /* word: the head's record says what fires */
 #define SEGMENTS    9u
 
 static const delay k_b4_delays[] = {
-    {0x49e1d2, 0x49e1d4, {0x28, 0x28, 0x28, 0x28}, 0x96}, {0x49e1d8, 0x49e1da, {0x14, 0x14, 0x14, 0x14}, 0x50},
-    {0x49e1ec, 0x49e1ee, {4, 4, 4, 4}, 0x28},             {0x49e1e4, 0x49e1e6, {1, 1, 1, 1}, 5},
-    {0x49e1de, 0x49e1e0, {5, 5, 5, 5}, 0xa},
+    {B4G_AT(head.level), B4G_AT(head.delay), {0x28, 0x28, 0x28, 0x28}, 0x96},
+    {B4G_AT(tail.level), B4G_AT(tail.delay), {0x14, 0x14, 0x14, 0x14}, 0x50},
+    {B4G_AT(any.level), B4G_AT(any.delay), {4, 4, 4, 4}, 0x28},
+    {B4G_AT(star.level), B4G_AT(star.delay), {1, 1, 1, 1}, 5},
+    {B4G_AT(rays.level), B4G_AT(rays.delay), {5, 5, 5, 5}, 0xa},
 };
 #define B4_DELAYS (sizeof k_b4_delays / sizeof k_b4_delays[0])
 
 /* 0x42f70e */
 static void b4_health(void)
 {
-    const uint16_t stage = health_stage(B4_HEALTH, B4_DIVISOR, B4_STAGE);
-    const uint32_t age = rd32(B4_AGE);
+    const uint16_t stage = health_stage(B4_AT(health), B4_AT(stage_health), B4_AT(stage));
+    const uint32_t age = B4_GET(age);
     if (age < 0x20d0) {
-        if (stage < 4) wr32(B4_SPEED, 0x6e);
+        if (stage < 4) B4_SET(speed, 0x6e);
         set_delays(k_b4_delays, B4_DELAYS, stage);
         return;
     }
-    if (age == 0x20d0) wr32(B4_SPEED, 0x6e);
+    if (age == 0x20d0) B4_SET(speed, 0x6e);
     if (!(age & 7)) shorten_delays(k_b4_delays, B4_DELAYS);
 }
 
 void boss4_start_course(void)
 {
     uint32_t course;
-    do course = rd32(0x498938u + (core_random() & 0x3cu)); while (course == rd32(B4_COURSE));
-    wr32(B4_COURSE, course);
+    do course = rd32(B4_AT(courses) + (core_random() & 0x3cu)); while (course == B4_GET(course));
+    B4_SET(course, course);
     uint32_t at = 0;
     for (uint32_t i = 0; i < SEGMENTS; i++) {        /* the head first, the others behind it */
-        wr32(B4_HEAD - 0x40 * i, at);
-        at -= rd32(0x498978u + 4 * i);
+        B4_SET(segments[B4_HEAD - i].place, at);
+        at -= B4_GET(gaps[i]);
     }
 }
 
@@ -207,11 +189,11 @@ void boss4_start_course(void)
  * course ends for all with the tail. */
 static void b4_move(void)
 {
-    const uint32_t course = rd32(B4_COURSE) + rd32(G_ARENA_BASE);
+    const uint32_t course = B4_GET(course) + rd32(G_ARENA_BASE);
     for (uint32_t i = 0; i < SEGMENTS; i++) {
-        const uint32_t e = B4_TAIL + 0x40 * i, next = rd32(e) + rd32(B4_SPEED);
+        const uint32_t e = B4_AT(segments[i]), next = GET(boss4_segment, e, place) + B4_GET(speed);
         if (rd32(next + course) != END) {
-            wr32(e, next);
+            SET(boss4_segment, e, place, next);
         } else if (i == 0) {
             boss4_start_course();
             return;
@@ -223,50 +205,50 @@ static void b4_move(void)
 static void b4_sort(void)
 {
     for (uint32_t i = 0; i < SEGMENTS; i++) {
-        const uint32_t e = B4_TAIL + 0x40 * i;
-        wr32(B4_ORDER + 4 * i, e);
-        wr32(B4_KEYS + 4 * i, rd32(rd32(e) + rd32(B4_COURSE) + rd32(G_ARENA_BASE) + 8));
+        const uint32_t e = B4_AT(segments[i]);
+        B4_SET(order[i], e);
+        B4_SET(depths[i], rd32(GET(boss4_segment, e, place) + B4_GET(course) + rd32(G_ARENA_BASE) + 8));
     }
-    sort_descending(B4_KEYS, B4_ORDER, 0, 4 * (SEGMENTS - 1));
+    sort_descending(B4_AT(depths), B4_AT(order), 0, 4 * (SEGMENTS - 1));
 }
 
 /* 0x42f4d7: the segment where its record puts it, and drawn. */
 static void b4_segment(uint32_t e)
 {
-    wr16(e + 0x10, 1);
-    if ((int32_t)rd32(e) < 0) return;
-    const uint32_t at = rd32(e) + rd32(B4_COURSE) + rd32(G_ARENA_BASE);
+    SET(boss4_segment, e, behind, 1);
+    if ((int32_t)GET(boss4_segment, e, place) < 0) return;
+    const uint32_t at = GET(boss4_segment, e, place) + B4_GET(course) + rd32(G_ARENA_BASE);
     if (rd32(at) == END) return;
-    for (uint32_t i = 0; i < 3; i++) wr32(B4_POINT + 4 * i, rd32(at + 4 * i));
-    wr32(B4_ANGLES, rd16(at + 12));
-    wr32(B4_ANGLES + 8, rd32(at + 14));
-    wr32(B4_ANGLES + 4, rd16(at + 18));
-    wr32(e + 0xc, rd16(at + 18));
-    wr16(e + 0x10, rd8(at + 20));
-    if (e == B4_HEAD) wr16(B4_MODE, rd8(at + 21));
-    step_angles(B4_ANGLES);
+    for (uint32_t i = 0; i < 3; i++) B4_SET(point[i], rd32(at + 4 * i));
+    wr32(B4_AT(angles[0]), rd16(at + 12));
+    wr32(B4_AT(angles[2]), rd32(at + 14));
+    wr32(B4_AT(angles[1]), rd16(at + 18));
+    SET(boss4_segment, e, angle, rd16(at + 18));
+    SET(boss4_segment, e, behind, rd8(at + 20));
+    if (e == B4_AT(segments[B4_HEAD])) B4G_SET(mode, rd8(at + 21));
+    step_angles(B4_AT(angles));
 
-    const uint32_t n = rd32(e + 0x16);
+    const uint32_t n = GET(boss4_segment, e, vertex_count);
     wr16(G_COUNT, (uint16_t)n);
-    rotate_vertices(rd32(e + 0x1a), G_VERTS, B4_ANGLES);
-    project_model(n, B4_POINT, e + 4);
+    rotate_vertices(GET(boss4_segment, e, vertices), G_VERTS, B4_AT(angles));
+    project_model(n, B4_AT(point), AT(boss4_segment, e, x));
 
     uint32_t state = 0;
-    if (rd16(e + 0x28)) {
-        add16_at(e + 0x28, -1);
-    } else if (rd32(e + 0x2e)) {
-        state = rd32(rd32(e + 0x2e) + rd32(e + 0x2a));
-        wr32(e + 0x2e, rd32(e + 0x2e) - 4);
+    if (GET(boss4_segment, e, flash_wait)) {
+        add16_at(AT(boss4_segment, e, flash_wait), -1);
+    } else if (GET(boss4_segment, e, flash)) {
+        state = rd32(GET(boss4_segment, e, flash) + GET(boss4_segment, e, flash_states));
+        SET(boss4_segment, e, flash, GET(boss4_segment, e, flash) - 4);
     }
-    if (!state && blinks(B4_STAGE + 2, B4_STAGE + 4)) state = 4;
-    draw_model(rd32(e + 0x32 + state), rd16(e + 0x12));
+    if (!state && blinks(B4_AT(stage.period), B4_AT(stage.on))) state = 4;
+    draw_model(rd32(AT(boss4_segment, e, faces) + state), GET(boss4_segment, e, face_count));
 }
 
 static void b4_segments(bool behind)
 {
     for (uint32_t i = 0; i < SEGMENTS; i++) {
-        const uint32_t e = rd32(B4_ORDER + 4 * i);
-        if ((rd16(e + 0x10) != 0) == behind) b4_segment(e);
+        const uint32_t e = B4_GET(order[i]);
+        if ((GET(boss4_segment, e, behind) != 0) == behind) b4_segment(e);
     }
 }
 
@@ -274,19 +256,19 @@ static void b4_segments(bool behind)
  * the shapes at 0x51fb94 along the head's direction. */
 static void b4_fire_both(void)
 {
-    static const gun k_head = {0x49e1d6, 0xa, 0x28, 5, 0x830, 0x4bc9a1, 0x44793d, 0x3e8},
-                     k_tail = {0x49e1dc, 0xa, 0x28, 4, 0xa00, 0x4bc76f, 0x44793d, 0x3b6};
-    if (rd16(B4_MODE)) return;
-    if (!rd16(B4_HEAD + 0x10)) gun_fire(&k_head, B4_HEAD + 4, B4_RANGE);
-    if (!rd16(B4_TAIL + 0x10)) gun_fire(&k_tail, B4_TAIL + 4, B4_RANGE);
-    if (rd16(B4_HEAD + 0x10) || !due(0x49e1e2) || (rd16(G_SEED) & 3)) return;
+    static const gun k_head = {B4G_AT(head.left), 0xa, 0x28, 5, 0x830, 0x4bc9a1, 0x44793d, 0x3e8},
+                     k_tail = {B4G_AT(tail.left), 0xa, 0x28, 4, 0xa00, 0x4bc76f, 0x44793d, 0x3b6};
+    if (B4G_GET(mode)) return;
+    if (!B4_GET(segments[B4_HEAD].behind)) gun_fire(&k_head, B4_AT(segments[B4_HEAD].x), B4_AT(range));
+    if (!B4_GET(segments[B4_TAIL].behind)) gun_fire(&k_tail, B4_AT(segments[B4_TAIL].x), B4_AT(range));
+    if (B4_GET(segments[B4_HEAD].behind) || !due(B4G_AT(rays.left)) || (rd16(G_SEED) & 3)) return;
     static const struct { uint32_t shape, ret; } k_two[2] = {{0x4b1584, 0x42fb4c}, {0x4b15dc, 0x42fb5d}};
     wr16(G_SHOT_PAIRS, 9);
-    const uint32_t x = (uint32_t)(int32_t)(int16_t)(rd32(B4_HEAD + 4) + rd16(G_SCROLL_X)) - 0xa, y = rd32(B4_HEAD + 8) - 8;
+    const uint32_t x = (uint32_t)(int32_t)(int16_t)(B4_GET(segments[B4_HEAD].x) + rd16(G_SCROLL_X)) - 0xa, y = B4_GET(segments[B4_HEAD].y) - 8;
     for (int i = 0; i < 2; i++) {
         WR_REG(R_ECX, 4, x);
         WR_REG(R_EAX, 4, y);
-        WR_REG(R_EBX, 4, 0x870 - rd32(B4_HEAD + 0xc));
+        WR_REG(R_EBX, 4, 0x870 - B4_GET(segments[B4_HEAD].angle));
         WR_REG(R_EDX, 2, 4);
         WR_REG(R_EDI, 4, k_two[i].shape);
         core_call(f_41b944, k_two[i].ret);
@@ -298,21 +280,22 @@ static void b4_fire_both(void)
 /* 0x42fb79: mode 2: any segment's gun. */
 static void b4_fire_any(void)
 {
-    static const gun k_any = {0x49e1f0, 6, 0x28, 1, 0x9c4, 0x4bc985, 0x44793d, 0x3c0};
-    if (rd16(B4_MODE) != 2) return;
-    const uint32_t e = B4_TAIL + 0x40 * (rd16(G_SEED) % SEGMENTS);
-    if (!rd16(e + 0x10)) gun_fire(&k_any, e + 4, B4_RANGE);
+    static const gun k_any = {B4G_AT(any.left), 6, 0x28, 1, 0x9c4, 0x4bc985, 0x44793d, 0x3c0};
+    if (B4G_GET(mode) != 2) return;
+    const uint32_t e = B4_AT(segments[rd16(G_SEED) % SEGMENTS]);
+    if (!GET(boss4_segment, e, behind)) gun_fire(&k_any, AT(boss4_segment, e, x), B4_AT(range));
 }
 
 /* 0x42fc7f: mode 1: a star of bullets from the head, turning. */
 static void b4_fire_star(void)
 {
-    if (rd16(B4_MODE) != 1 || rd16(B4_HEAD + 0x10) || !due(0x49e1e8)) return;
+    if (B4G_GET(mode) != 1 || B4_GET(segments[B4_HEAD].behind) || !due(B4G_AT(star.left))) return;
     uint32_t dist;
-    if (!player_distance((uint16_t)(rd32(B4_HEAD + 8) - 0xb), (uint16_t)(rd32(B4_HEAD + 4) - 0xd + rd16(G_SCROLL_X)), &dist)) return;
+    if (!player_distance((uint16_t)(B4_GET(segments[B4_HEAD].y) - 0xb),
+                         (uint16_t)(B4_GET(segments[B4_HEAD].x) - 0xd + rd16(G_SCROLL_X)), &dist)) return;
     wr32(G_SHOT_SPEED, rd16(G_SHOT_MIN) + 2u);
-    const uint16_t angle = wrap_angle((uint16_t)(rd16(0x49e1ea) - 0x1e));
-    wr16(0x49e1ea, angle);
+    const uint16_t angle = wrap_angle((uint16_t)(B4G_GET(star_angle) - 0x1e));
+    B4G_SET(star_angle, angle);
     wr32(G_SHOT_EFFECT, 0);
     spawn_fan(angle, 0x5a, 8, 0x2c);
     cue_add(0x4bc820, 0);
@@ -323,8 +306,8 @@ static void b4_fire_star(void)
 HAND_FN(42f457)
 {
     const entry_regs saved = entry_regs_save();
-    if (rd16(B4_HEALTH)) {
-        wr32(B4_AGE, rd32(B4_AGE) + 1);
+    if (B4_GET(health)) {
+        B4_SET(age, B4_GET(age) + 1);
         b4_health();
         b4_move();
         b4_sort();
@@ -336,7 +319,7 @@ HAND_FN(42f457)
 
 static void b4_draw(void)
 {
-    if (!rd16(B4_HEALTH)) return;
+    if (!B4_GET(health)) return;
     b4_segments(true);
     b4_fire_both();
     b4_fire_any();
@@ -345,34 +328,19 @@ static void b4_draw(void)
 
 /* ---- boss 5 ------------------------------------------------------------------------------- */
 
-#define B5_HEALTH   0x49e250u   /* word; 0 = not there */
-#define B5_DIVISOR  0x49e252u
-#define B5_AGE      0x49e254u   /* dword */
-#define B5_RANGE    0x49e258u
-#define B5_COURSE   0x49e25cu   /* dword: arena offset, and the position in it */
-#define B5_AT       0x49e260u
-#define B5_STAGE    0x49e264u
-#define B5_BEHIND   0x49e26au   /* word: behind the players */
-#define B5_MODE     0x49e26cu   /* word: which gun fires */
-#define B5_X        0x49e270u   /* dwords: where it is on the screen */
-#define B5_Y        0x49e274u
-#define B5_FLASH    0x49e278u
-#define B5_HUMS     0x49e28cu   /* dword: the arms' sound runs */
-#define B5_POINT    0x49e290u
-#define B5_ANGLES   0x49e29cu   /* then the four arms' angles (with their steps) */
-#define B5_ARM(i)   (0x49e2a8u + 12 * (i))
-
 static const delay k_b5_delays[] = {
-    {0x49e2e0, 0x49e2e2, {0x2d, 0x28, 0x23, 0x1e}, 0xb4}, {0x49e2e6, 0x49e2e8, {7, 6, 5, 4}, 0x28}, {0x49e2d8, 0x49e2da, {0, 1, 0, 0}, 5},
+    {B5_AT(aimed.level), B5_AT(aimed.delay), {0x2d, 0x28, 0x23, 0x1e}, 0xb4},
+    {B5_AT(shapes.level), B5_AT(shapes.delay), {7, 6, 5, 4}, 0x28},
+    {B5_AT(cross.level), B5_AT(cross.delay), {0, 1, 0, 0}, 5},
 };
 #define B5_DELAYS (sizeof k_b5_delays / sizeof k_b5_delays[0])
 
 /* 0x4301b0 */
 static void b5_health(void)
 {
-    const uint16_t stage = health_stage(B5_HEALTH, B5_DIVISOR, B5_STAGE);
-    if (rd32(B5_AGE) < 0x20d0) set_delays(k_b5_delays, B5_DELAYS, stage);
-    else if (!(rd32(B5_AGE) & 7)) shorten_delays(k_b5_delays, B5_DELAYS);
+    const uint16_t stage = health_stage(B5_AT(health), B5_AT(stage_health), B5_AT(stage));
+    if (B5_GET(age) < 0x20d0) set_delays(k_b5_delays, B5_DELAYS, stage);
+    else if (!(B5_GET(age) & 7)) shorten_delays(k_b5_delays, B5_DELAYS);
 }
 
 /* The record: x, y, z dwords, three angle words, the four arms' turns, and
@@ -381,43 +349,43 @@ static void b5_health(void)
 void boss5_follow_course(void)
 {
     uint32_t at;
-    while (at = rd32(B5_COURSE) + rd32(B5_AT) + rd32(G_ARENA_BASE), rd32(at) == END) {
+    while (at = B5_GET(course) + B5_GET(place) + rd32(G_ARENA_BASE), rd32(at) == END) {
         uint32_t course;
-        do course = rd32(0x49e2ecu + (core_random() & 0x3cu)); while (course == rd32(B5_COURSE));
-        wr32(B5_COURSE, course);
-        wr32(B5_AT, 0);
+        do course = rd32(B5_AT(courses) + (core_random() & 0x3cu)); while (course == B5_GET(course));
+        B5_SET(course, course);
+        B5_SET(place, 0);
     }
-    for (uint32_t i = 0; i < 3; i++) wr32(B5_POINT + 4 * i, rd32(at + 4 * i));
-    wr32(B5_ANGLES, rd16(at + 12));
-    wr32(B5_ANGLES + 8, rd16(at + 14));
-    wr32(B5_ANGLES + 4, rd16(at + 16));
+    for (uint32_t i = 0; i < 3; i++) B5_SET(point[i], rd32(at + 4 * i));
+    wr32(B5_AT(angles[0]), rd16(at + 12));
+    wr32(B5_AT(angles[2]), rd16(at + 14));
+    wr32(B5_AT(angles[1]), rd16(at + 16));
 
-    const bool was_behind = rd16(B5_BEHIND) != 0;
+    const bool was_behind = B5_GET(behind) != 0;
     bool turned[4];
-    for (uint32_t i = 0; i < 4; i++) turned[i] = rd16(B5_ARM(i) + 2) != 0;
-    wr16(B5_ARM(0) + 2, (uint16_t)(int8_t)rd8(at + 18));
-    wr16(B5_ARM(1) + 10, (uint16_t)-(int8_t)rd8(at + 19));
-    wr16(B5_ARM(2) + 2, (uint16_t)-(int8_t)rd8(at + 20));
-    wr16(B5_ARM(3) + 10, (uint16_t)(int8_t)rd8(at + 21));
-    wr16(B5_BEHIND, rd8(at + 22));
-    wr16(B5_MODE, rd8(at + 23));
-    wr32(B5_AT, rd32(B5_AT) + 0x18);
+    for (uint32_t i = 0; i < 4; i++) turned[i] = B5_GET(arms[i].spin[0].step) != 0;
+    B5_SET(arms[0].spin[0].step, (uint16_t)(int8_t)rd8(at + 18));
+    B5_SET(arms[1].spin[2].step, (uint16_t)-(int8_t)rd8(at + 19));
+    B5_SET(arms[2].spin[0].step, (uint16_t)-(int8_t)rd8(at + 20));
+    B5_SET(arms[3].spin[2].step, (uint16_t)(int8_t)rd8(at + 21));
+    B5_SET(behind, rd8(at + 22));
+    B5_SET(mode, rd8(at + 23));
+    B5_SET(place, B5_GET(place) + 0x18);
 
     for (uint32_t i = 0; i < 4; i++) {
         const uint32_t arm = (i + 3) % 4;
-        const bool turns = rd16(B5_ARM(arm) + 2) != 0;
-        if (!rd32(B5_HUMS) && turns && !turned[arm]) {
+        const bool turns = B5_GET(arms[arm].spin[0].step) != 0;
+        if (!B5_GET(hums) && turns && !turned[arm]) {
             sound(0x4478bf, 0x3e8);
-            wr32(B5_HUMS, ~rd32(B5_HUMS));
+            B5_SET(hums, ~B5_GET(hums));
         }
         if (turns || !turned[arm]) continue;
-        if (rd32(B5_HUMS)) {
+        if (B5_GET(hums)) {
             sound_stop(0x4c);
-            wr32(B5_HUMS, ~rd32(B5_HUMS));
+            B5_SET(hums, ~B5_GET(hums));
         }
         sound(0x4478e9, 0x3e8);
     }
-    if (rd16(B5_BEHIND) && !was_behind) sound(0x447b88, 0);
+    if (B5_GET(behind) && !was_behind) sound(0x447b88, 0);
 }
 
 /* 0x42ff96: the arms turned and set at the body's four sides, then all of it
@@ -430,46 +398,46 @@ static void b5_model(void)
     };
     for (uint32_t i = 0; i < 4; i++) {
         wr16(G_COUNT, 0x2b);
-        rotate_vertices_scaled(k_arms[i].from, k_arms[i].to, B5_ARM(i));
+        rotate_vertices_scaled(k_arms[i].from, k_arms[i].to, B5_AT(arms[i]));
     }
     for (uint32_t i = 0; i < 4; i++) add_vectors(k_arms[i].to, 0x2b, k_arms[i].x, 0u - 0x69u, k_arms[i].z);
     wr16(G_COUNT, 0x1d8);
-    rotate_vertices(0x49e338, G_VERTS, B5_ANGLES);
-    project_model(0x1d8, B5_POINT, B5_X);
-    for (uint32_t i = 0; i < 5; i++) step_angles(B5_ANGLES + 12 * i);
+    rotate_vertices(0x49e338, G_VERTS, B5_AT(angles));
+    project_model(0x1d8, B5_AT(point), B5_AT(x));
+    for (uint32_t i = 0; i < 5; i++) step_angles(B5_AT(angles) + 12 * i);
 
     uint32_t state = 0;
-    const uint32_t flash = rd32(B5_FLASH);
+    const uint32_t flash = B5_GET(flash);
     if (flash) {
-        wr32(B5_FLASH, flash - 4);
-        if (rd32(G_FRAME) & 2) state = rd32(flash + 0x49e27c);
+        B5_SET(flash, flash - 4);
+        if (rd32(G_FRAME) & 2) state = rd32(flash + B5_AT(flash_states));
     }
-    if (blinks(B5_STAGE + 2, B5_STAGE + 4)) state = 4;
-    draw_model(rd32(state + 0x49e32c), 0x1da);
+    if (blinks(B5_AT(stage.period), B5_AT(stage.on))) state = 4;
+    draw_model(rd32(state + B5_AT(faces)), 0x1da);
 }
 
 /* 0x430403: mode 1: four shots crosswise, turning, with a flash around the
  * boss. */
 static void b5_fire_cross(void)
 {
-    if (!due(0x49e2dc)) return;
-    const uint16_t from = rd16(0x49e2de);
+    if (!due(B5_AT(cross.left))) return;
+    const uint16_t from = B5_GET(cross_angle);
     uint32_t angle = from;
     for (int i = 0; i < 4; i++) {
         angle = wrap_index((uint16_t)angle + 0x2d0u);
         wr16(G_SHOT_ANGLE, 0x800);
         wr16(G_SHOT_PAIRS, (uint16_t)(rd16(G_SHOT_MIN) - 2));
-        start_object28(rd32(B5_X) << 13, rd32(B5_Y) << 13, 0, 8, angle);
+        start_object28(B5_GET(x) << 13, B5_GET(y) << 13, 0, 8, angle);
     }
-    wr16(0x49e2de, (uint16_t)wrap_index(from + 0x1b8u));
+    B5_SET(cross_angle, (uint16_t)wrap_index(from + 0x1b8u));
     const uint32_t s = free_slot100();
     if (s) {
         wr32(s, 0x4b05cc);
         wr16(s + 4, 0);
         wr16(s + 6, 2);
         wr16(s + 8, 2);
-        wr32(s + 0xa, B5_X);                         /* it follows the boss */
-        wr32(s + 0xe, B5_Y);
+        wr32(s + 0xa, B5_AT(x));                       /* it follows the boss */
+        wr32(s + 0xe, B5_AT(y));
         wr16(s + 0x12, 0xffb1);
         wr16(s + 0x14, 0xffbe);
         wr16(s + 0x16, 0x9f);
@@ -487,7 +455,7 @@ static void b5_fire_cross(void)
 /* 0x430529: mode 2: four hazards (0x41bc3e) to the four corners. */
 static void b5_fire_hazards(void)
 {
-    if (!due(0x49e2ea)) return;
+    if (!due(B5_AT(shapes.left))) return;
     for (uint32_t i = 0; i < 4; i++) {
         const uint16_t speed = (uint16_t)((rd16(G_SHOT_MIN) - 2) << 5);
         wr16(0x46ff46, 0x18);
@@ -498,7 +466,7 @@ static void b5_fire_hazards(void)
         wr16(0x46ff40, 0);
         wr16(0x46ff48, 0x1a4);
         wr32(G_SHOT_EFFECT, 0);
-        hazard_spawn((uint16_t)(rd32(B5_X) - 0xa), (uint16_t)(rd32(B5_Y) - 8), (uint16_t)(0x168 + 0x2d0 * i), 8);
+        hazard_spawn((uint16_t)(B5_GET(x) - 0xa), (uint16_t)(B5_GET(y) - 8), (uint16_t)(0x168 + 0x2d0 * i), 8);
     }
     cue_add(0x4bc9e8, 0);
     sound(0x447cc3, 0x3e8);
@@ -508,11 +476,11 @@ static void b5_fire_hazards(void)
 HAND_FN(42fd83)
 {
     const entry_regs saved = entry_regs_save();
-    if (rd16(B5_HEALTH)) {
-        wr32(B5_AGE, rd32(B5_AGE) + 1);
+    if (B5_GET(health)) {
+        B5_SET(age, B5_GET(age) + 1);
         b5_health();
         boss5_follow_course();
-        if (!rd16(B5_BEHIND)) b5_model();
+        if (!B5_GET(behind)) b5_model();
     }
     entry_regs_restore(&saved);
     x86_ret();
@@ -520,14 +488,14 @@ HAND_FN(42fd83)
 
 static void b5_draw(void)
 {
-    static const gun k_gun = {0x49e2e4, 0xf, 0x20, 3, 0x578, 0x4bc9a1, 0x447c6f, 0x3e8};
-    if (!rd16(B5_HEALTH)) return;
-    if (rd16(B5_BEHIND)) {
+    static const gun k_gun = {B5_AT(aimed.left), 0xf, 0x20, 3, 0x578, 0x4bc9a1, 0x447c6f, 0x3e8};
+    if (!B5_GET(health)) return;
+    if (B5_GET(behind)) {
         b5_model();
         return;
     }
-    switch (rd16(B5_MODE)) {
-    case 0: gun_fire(&k_gun, B5_X, B5_RANGE); break;
+    switch (B5_GET(mode)) {
+    case 0: gun_fire(&k_gun, B5_AT(x), B5_AT(range)); break;
     case 1: b5_fire_cross(); break;
     case 2: b5_fire_hazards(); break;
     }
