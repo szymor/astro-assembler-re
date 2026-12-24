@@ -246,18 +246,18 @@ static void find_targets(void)
         target((int32_t)(B4_GET(segments[7].x) << 5) - 0x2c0, (int32_t)(B4_GET(segments[7].y) << 5) - 0x260);
     if (B5_GET(health) && !B5_GET(behind))
         target((int32_t)(B5_GET(x) << 5) - 0x2c0, (int32_t)(B5_GET(y) << 5) - 0x260);
-    if (rd32(0x4a95b4) && rd32(0x4a95c4) >= 0xf)
-        target(sx(rd16(0x4a95c0) - scroll + 0xca) << 5, sx(div30(0x4a95c2) - 0xa1u) << 5);
-    if (rd32(0x4a977c))
-        target(sx(rd16(0x4a9780) - scroll + 0x5e) << 5, sx(div30(0x4a9782) - 0x47u) << 5);
-    r = 0x52d114;                                    /* the final boss's parts */
-    for (uint16_t n = rd16(0x4a964c); n; n--) {
-        do r += 0x34; while (!rd32(r + 4));
-        if (!rd32(r)) continue;
-        target(sx(rd16(r + 8) - scroll + 0x2a) << 5, sx(div30(r + 0xa) - 0x24u) << 5);
+    if (FB_GET(outer.part.health) && FB_GET(outer.open) >= 0xf)
+        target(sx(FB_GET(outer.part.x) - scroll + 0xca) << 5, sx(div30(FB_AT(outer.part.y)) - 0xa1u) << 5);
+    if (FB_GET(dome.gun.age))
+        target(sx(FB_GET(dome.gun.x) - scroll + 0x5e) << 5, sx(div30(FB_AT(dome.gun.y)) - 0x47u) << 5);
+    r = FINAL_TURRETS;                               /* the final boss's parts */
+    for (uint16_t n = FB_GET(turrets); n; n--) {
+        do r += sizeof(final_gun); while (!GET(final_gun, r, age));
+        if (!GET(final_gun, r, health)) continue;
+        target(sx(GET(final_gun, r, x) - scroll + 0x2a) << 5, sx(div30(AT(final_gun, r, y)) - 0x24u) << 5);
     }
-    if (rd32(0x4a9990))
-        target(sx(rd16(0x4a999c) - scroll + 0x92) << 5, sx(div30(0x4a999e) - 0x6bu) << 5);
+    if (FB_GET(core.part.health))
+        target(sx(FB_GET(core.part.x) - scroll + 0x92) << 5, sx(div30(FB_AT(core.part.y)) - 0x6bu) << 5);
 }
 
 /* The square root of d2 x 2^32 by ten Newton steps from 0x10000 (the

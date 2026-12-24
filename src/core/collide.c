@@ -164,13 +164,13 @@ static const target
                   .alive = ALWAYS, .blast_wear = 10, .boss = true},
     k_boss5    = {.handlers = 0x470c60, .count = B5_AT(health), .hit = boss5_hit, .tables = 0x470fb6, .damage = {8, 0, 30, 14, 25, 7, 35, 0, 0, 0, 10},
                   .alive = ALWAYS, .blast_wear = 10, .boss = true},
-    k_final1   = {.handlers = 0x470c8c, .count = 0x4a95b4, .count32 = true, .hit = final_outer_hit, .tables = 0x470fd4,
+    k_final1   = {.handlers = 0x470c8c, .count = FB_AT(outer), .count32 = true, .hit = final_outer_hit, .tables = 0x470fd4,
                   .damage = {8, 0, 30, 14, 25, 7, 35, 0, 0, 0, 10}, .layer = 2, .alive = ALWAYS, .blast_wear = 10, .boss = true},
-    k_dome     = {.handlers = 0x470cb8, .count = 0x4a9774, .count32 = true, .hit = final_dome_hit, .layer = 2, .alive = ALWAYS,
+    k_dome     = {.handlers = 0x470cb8, .count = FB_AT(dome.health), .count32 = true, .hit = final_dome_hit, .layer = 2, .alive = ALWAYS,
                   .blast_wear = 10, .boss = true, .no_score = true},
-    k_turret   = {.handlers = 0x470ce4, .count = 0x4a964c, .hit = final_turret_hit, .tables = 0x470fd4,
+    k_turret   = {.handlers = 0x470ce4, .count = FB_AT(turrets), .hit = final_turret_hit, .tables = 0x470fd4,
                   .damage = {8, 0, 30, 14, 25, 7, 35, 0, 0, 0, 10}, .layer = 2, .alive = ALWAYS, .blast_wear = 10, .boss = true},
-    k_core     = {.handlers = 0x470d10, .count = 0x4a9990, .count32 = true, .hit = final_core_hit, .tables = 0x470fd4,
+    k_core     = {.handlers = 0x470d10, .count = FB_AT(core), .count32 = true, .hit = final_core_hit, .tables = 0x470fd4,
                   .damage = {8, 0, 30, 14, 25, 7, 35, 0, 0, 0, 10}, .layer = 2, .alive = ALWAYS, .blast_wear = 10, .boss = true},
     k_mover    = {.handlers = 0x470d94, .count = 0x4aa27c, .alive = ALWAYS, .blast_wear = 10},
     /* those that only stop beams and sweeping ships: their end is brought on (absorbed, below) */
@@ -715,18 +715,18 @@ static void pass_boss5(void)
 }
 
 /* 0x435a81: the final boss: its first form, the dome, the turrets, the core. */
-static state turret_state(uint32_t e) { return !rd32(e + 4) ? FREE : rd32(e) ? TESTED : SKIPPED; }
-static box turret_box(uint32_t e) { return sized(F(8) - scroll() + 0x10, y30(e + 0xa) - 0x38, 0x34, 0x28); }
+static state turret_state(uint32_t e) { return !GET(final_gun, e, age) ? FREE : GET(final_gun, e, health) ? TESTED : SKIPPED; }
+static box turret_box(uint32_t e) { return sized(GET(final_gun, e, x) - scroll() + 0x10, y30(AT(final_gun, e, y)) - 0x38, 0x34, 0x28); }
 static void pass_final(void)
 {
-    static const list turrets = {&k_turret, 0x4a964c, 0x52d114, 0x34, turret_state, turret_box};
-    if (rd32(0x4a95b4u) && rd32(0x4a95c4u) >= 0xf)
-        scan(&k_final1, 0, sized(rd16(0x4a95c0u) - scroll() + 0x9d, y30(0x4a95c2u) - 0xc9, 0x5a, 0x50));
-    if (rd32(0x4a9774u))
-        scan(&k_dome, 0, sized(rd16(0x4a9780u) - scroll() + 0x31, y30(0x4a9782u) - 0x6a, 0x5a, 0x46));
+    static const list turrets = {&k_turret, FB_AT(turrets), FINAL_TURRETS, sizeof(final_gun), turret_state, turret_box};
+    if (FB_GET(outer.part.health) && FB_GET(outer.open) >= 0xf)
+        scan(&k_final1, 0, sized(FB_GET(outer.part.x) - scroll() + 0x9d, y30(FB_AT(outer.part.y)) - 0xc9, 0x5a, 0x50));
+    if (FB_GET(dome.health))
+        scan(&k_dome, 0, sized(FB_GET(dome.gun.x) - scroll() + 0x31, y30(FB_AT(dome.gun.y)) - 0x6a, 0x5a, 0x46));
     pass(&turrets);
-    if (rd32(0x4a9990u))
-        scan(&k_core, 0, sized(rd16(0x4a999cu) - scroll() + 0x52, y30(0x4a999eu) - 0x96, 0x88, 0x54));
+    if (FB_GET(core.part.health))
+        scan(&k_core, 0, sized(FB_GET(core.part.x) - scroll() + 0x52, y30(FB_AT(core.part.y)) - 0x96, 0x88, 0x54));
 }
 
 /* ---- the entries ------------------------------------------------------------------------ */

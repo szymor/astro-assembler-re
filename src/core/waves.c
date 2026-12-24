@@ -261,16 +261,16 @@ static void fill_object3(uint32_t e, uint32_t s)
 /* Kind 0x23, the last level's turrets (0x422767). */
 static void fill_turret(uint32_t e, uint32_t s)
 {
-    wr32(e, 0xbb8);
-    wr32(e + 4, 1);
-    wr16(e + 8, rd16(s));
-    wr16(e + 0xa, scrolled(rd16(s + 2)));
-    zero(e + 0xc, 0x14);
-    wr32(e + 0x20, rd32(s + 4));
-    zero(e + 0x24, 8);
-    wr32(e + 0x2c, rd32(s + 8));
-    wr16(e + 0x30, 0);
-    wr16(e + 0x32, rd16(s + 0xc));
+    SET(final_gun, e, health, 0xbb8);
+    SET(final_gun, e, age, 1);
+    SET(final_gun, e, x, rd16(s));
+    SET(final_gun, e, y, scrolled(rd16(s + 2)));
+    zero(AT(final_gun, e, direction), 0x14);
+    wr32(AT(final_gun, e, volley_wait), rd32(s + 4));     /* (its two words) */
+    zero(AT(final_gun, e, volley), 8);
+    wr32(AT(final_gun, e, speed), rd32(s + 8));           /* (and the delay) */
+    SET(final_gun, e, wait.left, 0);
+    SET(final_gun, e, wait.flash, rd16(s + 0xc));
 }
 
 /* The spread from a mover's end points (0x414091): steps and, from their
@@ -346,7 +346,7 @@ static const record_kind k_records[] = {
     {0x1a, 0x26, 0, true, false, 0, sizeof(enemy10_record), ENEMIES10_COUNT, ENEMIES10, fill_class10},
     {0x1b, 0x04, 100, true, true, 0, 0x46, 0x4aa27c, 0x51bfa2, fill_mover},
     {0x1f, 0x1a, 4, false, false, 0, 0x20, 0x4a9528, 0x52d0a8, fill_object4},
-    {0x23, 0x0e, 0, false, true, 4, 0x34, 0x4a964c, 0x52d114, fill_turret},
+    {0x23, 0x0e, 0, false, true, 4, sizeof(final_gun), FB_AT(turrets), FINAL_TURRETS, fill_turret},
 };
 
 static uint32_t next_free(const record_kind *k, uint32_t e)
@@ -781,44 +781,49 @@ static uint32_t spawn_final_outer(uint32_t s)
 {
     static const uint16_t k_health[3] = {0x1f40, 0x23b6, 0x27c5};
     static const span k_zero[] = {
-        {0x4a95c4, 4}, {0x4a95d0, 4}, {0x4a95dc, 0xc}, {0x4a9604, 2}, {0x4a960a, 2}, {0x4a9616, 2},
-        {0x4a961c, 2}, {0x4a9628, 2}, {0x4a962e, 2}, {0x4a963a, 2}, {0x4a9640, 2},
+        {FB_AT(outer.open), 4}, {FB_AT(outer.attack), 4}, {FB_AT(outer.smoke), 0xc}, {FB_AT(outer.rings.volley), 2},
+        {FB_AT(outer.rings.volley.count), 2}, {FB_AT(outer.fans1.volley), 2}, {FB_AT(outer.fans1.volley.count), 2},
+        {FB_AT(outer.fans3.volley), 2}, {FB_AT(outer.fans3.volley.count), 2}, {FB_AT(outer.fans2.volley), 2},
+        {FB_AT(outer.fans2.volley.count), 2},
     };
-    static const value k_words[] = {{0x4a95c0, 0xc6}};
-    static const value k_dwords[] = {{0x4a95bc, 1}, {0x4a95c8, 0x2bc}, {0x4a95cc, 0xffffffff}};
-    health32(0x4a95b4u, k_health);
+    static const value k_words[] = {{FB_AT(outer.part.x), 0xc6}};
+    static const value k_dwords[] = {{FB_AT(outer.part.age), 1}, {FB_AT(outer.turn_left), 0x2bc}, {FB_AT(outer.direction), 0xffffffff}};
+    health32(FB_AT(outer), k_health);
     SET_UP(k_zero, k_words, k_dwords);
-    wr16(0x4a95c2u, scrolled(0xfd30));
+    FB_SET(outer.part.y, scrolled(0xfd30));
     return s;
 }
 static uint32_t spawn_final_core(uint32_t s)
 {
     static const uint16_t k_health[3] = {0x36b0, 0x3e80, 0x459a};
     static const span k_zero[] = {
-        {0x4a99a8, 0xc}, {0x4a99f4, 2}, {0x4a99fa, 2}, {0x4a9a0a, 2}, {0x4a9a10, 2}, {0x4a9a20, 2},
-        {0x4a9a26, 2}, {0x4a9a34, 2}, {0x4a9a3a, 2}, {0x4a9a4c, 2}, {0x4a9a52, 2}, {0x4a9a60, 2}, {0x4a9a66, 2},
+        {FB_AT(core.smoke), 0xc}, {FB_AT(core.ring.volley), 2}, {FB_AT(core.ring.volley.count), 2},
+        {FB_AT(core.spiral.volley), 2}, {FB_AT(core.spiral.volley.count), 2}, {FB_AT(core.star), 2},
+        {FB_AT(core.star.count), 2}, {FB_AT(core.burst), 2}, {FB_AT(core.burst.count), 2}, {FB_AT(core.spray), 2},
+        {FB_AT(core.spray.count), 2}, {FB_AT(core.cross), 2}, {FB_AT(core.cross.count), 2},
     };
     static const value k_words[] = {
-        {0x4a999c, 0xf6}, {0x4a99f2, 1}, {0x4a9a08, 1}, {0x4a9a1e, 0x2bc}, {0x4a9a32, 1}, {0x4a9a4a, 0x96},
-        {0x4a9a5e, 0x190},
+        {FB_AT(core.part.x), 0xf6}, {FB_AT(core.ring_wait.left), 1}, {FB_AT(core.spiral_wait.left), 1},
+        {FB_AT(core.star_wait.left), 0x2bc}, {FB_AT(core.burst_wait.left), 1}, {FB_AT(core.spray_wait.left), 0x96},
+        {FB_AT(core.cross_wait.left), 0x190},
     };
-    static const value k_dwords[] = {{0x4a9998, 1}};
-    health32(0x4a9990u, k_health);
+    static const value k_dwords[] = {{FB_AT(core.part.age), 1}};
+    health32(FB_AT(core), k_health);
     SET_UP(k_zero, k_words, k_dwords);
-    wr16(0x4a999eu, scrolled(0xfd6c));
-    wr16(0x4a9a3cu, lo(rd16(G_SHOT_MIN) - 2u));
-    wr16(0x4a9a3eu, lo(rd16(G_SHOT_MIN) - 2u));
+    FB_SET(core.part.y, scrolled(0xfd6c));
+    FB_SET(core.burst_speed, lo(rd16(G_SHOT_MIN) - 2u));
+    FB_SET(core.burst_most, lo(rd16(G_SHOT_MIN) - 2u));
     return s;
 }
 static uint32_t spawn_final_dome(uint32_t s)
 {
     static const uint16_t k_health[3] = {0x7d00, 0x8edb, 0x9f17};
-    static const span k_zero[] = {{0x4a9784, 6}, {0x4a9790, 4}, {0x4a979c, 2}, {0x4a97a2, 2}};
-    static const value k_words[] = {{0x4a9780, 0x130}, {0x4a979a, 0xc8}};
-    static const value k_dwords[] = {{0x4a977c, 1}};
-    health32(0x4a9774u, k_health);
+    static const span k_zero[] = {{FB_AT(dome.gun.direction), 6}, {FB_AT(dome.gun.flash), 4}, {FB_AT(dome.gun.volley), 2}, {FB_AT(dome.gun.volley.count), 2}};
+    static const value k_words[] = {{FB_AT(dome.gun.x), 0x130}, {FB_AT(dome.gun.volley_wait.left), 0xc8}};
+    static const value k_dwords[] = {{FB_AT(dome.gun.age), 1}};
+    health32(FB_AT(dome.health), k_health);
     SET_UP(k_zero, k_words, k_dwords);
-    wr16(0x4a9782u, scrolled(0xfc7c));
+    FB_SET(dome.gun.y, scrolled(0xfc7c));
     return s;
 }
 

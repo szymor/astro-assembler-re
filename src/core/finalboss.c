@@ -3,19 +3,16 @@
  * frame. Its hits and deaths are in bosses.c, its set-up in waves.c.
  *
  * Its parts come one after the other, each scrolled in with the level:
- *   the outer part (0x4a95b4), a hull that opens and closes; while open it
- *     makes one of four attacks;
- *   the turrets (records of 0x34 bytes from 0x52d148) and the dome
- *     (0x4a9774), which turn towards the nearer player and fire;
- *   the core (0x4a9990), with six attacks that take turns.
+ *   the outer part, a hull that opens and closes; while open it makes one of
+ *     four attacks;
+ *   the turrets and the dome, which turn towards the nearer player and fire;
+ *   the core, with six attacks that take turns.
+ * Their state is final_state, the turrets are final_gun records (state.h).
  * Positions: x in half pixels of the level, y in 1/30 half pixels from some
  * way above the screen.
  *
- * A volley, the timing of every attack (words):
- *   +0  on            +2  frames left when it starts firing
- *   +4  frames left   +6  shots left
- *   then, at +8 or a little later, the delay between shots, the frames to
- *   the next one, and how many of those are left when the muzzle flash shows.
+ * Every attack is a volley: `left` frames in all, the first shot when `from`
+ * of them are left, `count` shots, and between those a shot_wait.
  */
 #include "core.h"
 #include "effects.h"
@@ -38,29 +35,22 @@
 #define G_MUZZLE_Y   0x46ff94u
 #define G_MUZZLE_AT  0x46ff98u
 
-#define OUTER   0x4a95b4u        /* +0 dword health, +4 divisor, +8 frames here (0 = not there), */
-#define CORE    0x4a9990u        /* +c words x, y */
-#define DOME    0x4a9774u
-#define TURRET  0x52d148u
-#define TURRETS 0x4a964cu        /* word: how many */
-
 static int32_t s16(uint32_t at) { return (int16_t)rd16(at); }
 static void add16_at(uint32_t at, int n) { wr16(at, (uint16_t)(rd16(at) + n)); }
 static uint32_t wide(int32_t v, int32_t by) { return (uint32_t)((int64_t)v * by); }
 
 /* ---- what the parts share ---------------------------------------------------------------- */
 
-/* The health stage and its blink at `to` (words: stage, period, frames on;
- * 0x431c25). */
+/* The health stage and its blink at `to` (a boss_stage; 0x431c25). */
 static void health_stage(uint32_t health, uint32_t divisor, uint32_t to)
 {
     static const uint8_t period[9] = {6, 7, 8, 9, 0xa, 0xc, 0xe, 0x10, 1}, on[9] = {2, 2, 2, 2, 1, 1, 1, 1, 0};
     if (!divisor) rt_divide_error();
     const uint16_t stage = (uint16_t)(health / divisor);
     const unsigned row = stage < 8 ? stage : 8;
-    wr16(to, stage);
-    wr16(to + 2, period[row]);
-    wr16(to + 4, on[row]);
+    SET(boss_stage, to, stage, stage);
+    SET(boss_stage, to, period, period[row]);
+    SET(boss_stage, to, on, on[row]);
 }
 
 /* The sprite of a hit flash (`at`: its position dword, then its pattern), or
@@ -83,21 +73,20 @@ static uint32_t flash(uint32_t at, uint32_t blink)
 static uint16_t screen_x(uint32_t x) { return (uint16_t)((int16_t)(rd16(x) - rd16(G_SCROLL_X)) >> 1); }
 
 /* The outer part and the core smoke the more the more health they lost
- * (0x4306bd, 0x431b20): +0 dword of 1000 lost, +4 frames x 2 to the next
- * clouds. */
+ * (0x4306bd, 0x431b20). */
 static void smoke(uint32_t part, uint32_t at, int32_t dx, int32_t dy, uint16_t spread)
 {
     static const piece_kind k_cloud = {0x40, 0x36, 1, 1, 1, 2, 0x10};
-    const uint32_t lost = 0x3e8 - (rd32(part) << 8) / rd32(part + 4);
-    if (lost <= 0x3e8) wr32(at, lost);
-    wr32(0x46ff5c, (uint32_t)(s16(part + 0xe) - dy));
-    wr32(0x46ff64, (uint32_t)(s16(part + 0xc) + dx));
+    const uint32_t lost = 0x3e8 - (GET(final_part, part, health) << 8) / GET(final_part, part, stage_health);
+    if (lost <= 0x3e8) SET(final_smoke, at, lost, lost);
+    wr32(0x46ff5c, (uint32_t)(s16(AT(final_part, part, y)) - dy));
+    wr32(0x46ff64, (uint32_t)(s16(AT(final_part, part, x)) + dx));
 
-    const uint32_t level = rd32(at);
+    const uint32_t level = GET(final_smoke, at, lost);
     if (!level) return;
-    wr32(at + 4, rd32(at + 4) - 2);
-    if ((int32_t)rd32(at + 4) > 0) return;
-    wr32(at + 4, 0x28 - level / 0x1e);
+    SET(final_smoke, at, wait, GET(final_smoke, at, wait) - 2);
+    if ((int32_t)GET(final_smoke, at, wait) > 0) return;
+    SET(final_smoke, at, wait, 0x28 - level / 0x1e);
     for (uint32_t n = level / 0x1f4 + 1; n; n--) {
         if (!free_slot200()) continue;
         const uint32_t kind = rd16(G_SEED) & 7u, frames = B2_GET(smoke_pictures[kind]);
@@ -108,35 +97,36 @@ static void smoke(uint32_t part, uint32_t at, int32_t dx, int32_t dy, uint16_t s
     }
 }
 
-/* One frame of the volley v with its delay at v + at; a new one has `shots`. */
+/* One frame of the volley v (a shot_attack) with its shot_wait w; a new one
+ * has `shots`. */
 typedef enum { IDLE, STARTS, FIRES, FLASHES } volley_step;
-static volley_step volley(uint32_t v, uint32_t at, uint16_t shots)
+static volley_step volley(uint32_t v, uint32_t w, uint16_t shots)
 {
-    if (!rd16(v)) return IDLE;
-    add16_at(v + 4, -1);
-    const uint16_t left = rd16(v + 4);
+    if (!GET(shot_attack, v, on)) return IDLE;
+    add16_at(AT(shot_attack, v, left), -1);
+    const uint16_t left = GET(shot_attack, v, left);
     if (!left) {
-        wr16(v, 0);
-        wr16(v + 6, 0);
+        SET(shot_attack, v, on, 0);
+        SET(shot_attack, v, count, 0);
         return IDLE;
     }
-    if (left > rd16(v + 2)) return IDLE;
-    if (left == rd16(v + 2)) {
-        wr16(v + 6, shots);
-        wr16(v + at + 2, rd16(v + at));
+    if (left > GET(shot_attack, v, from)) return IDLE;
+    if (left == GET(shot_attack, v, from)) {
+        SET(shot_attack, v, count, shots);
+        SET(shot_wait, w, left, GET(shot_wait, w, delay));
         return STARTS;
     }
-    if (!rd16(v + 6)) return IDLE;
-    add16_at(v + at + 2, -1);
-    if (rd16(v + at + 2)) return rd16(v + at + 2) == rd16(v + at + 4) ? FLASHES : IDLE;
-    wr16(v + at + 2, rd16(v + at));
+    if (!GET(shot_attack, v, count)) return IDLE;
+    add16_at(AT(shot_wait, w, left), -1);
+    if (GET(shot_wait, w, left)) return GET(shot_wait, w, left) == GET(shot_wait, w, flash) ? FLASHES : IDLE;
+    SET(shot_wait, w, left, GET(shot_wait, w, delay));
     return FIRES;
 }
 static void volley_start(uint32_t v, uint16_t frames, uint16_t from)
 {
-    wr16(v, 1);
-    wr16(v + 4, frames);
-    wr16(v + 2, from);
+    SET(shot_attack, v, on, 1);
+    SET(shot_attack, v, left, frames);
+    SET(shot_attack, v, from, from);
 }
 
 /* A muzzle flash, and its sound cue. */
@@ -193,113 +183,106 @@ static bool aimed(int speed)
 }
 static void aim_from(uint32_t part, uint16_t dx, uint16_t dy)
 {
-    wr16(G_AIM_Y, (uint16_t)(s16(part + 0xe) / 0x1e - dy));
-    wr16(G_AIM_X, (uint16_t)(rd16(part + 0xc) + dx));
+    wr16(G_AIM_Y, (uint16_t)(s16(AT(final_part, part, y)) / 0x1e - dy));
+    wr16(G_AIM_X, (uint16_t)(GET(final_part, part, x) + dx));
 }
 
 /* ---- the outer part ---------------------------------------------------------------------- */
-
-#define OUTER_X      0x4a95c0u
-#define OUTER_Y      0x4a95c2u
-#define OUTER_OPEN   0x4a95c4u   /* dword: 0 shut .. 0x24 open */
-#define OUTER_TIMER  0x4a95c8u
-#define OUTER_DIR    0x4a95ccu   /* dword: 1 opens, -1 shuts */
-#define OUTER_ATTACK 0x4a95d0u   /* dword: 0..3 */
-#define OUTER_STAGE  0x4a95d4u
-#define OUTER_FLASH  0x4a95e4u
-#define RINGS_V      0x4a9604u   /* the attacks' volleys */
-#define FANS1_V      0x4a9616u
-#define FANS3_V      0x4a9628u
-#define FANS2_V      0x4a963au
 
 /* 0x4307c2: opens for 0x15e frames with the next attack (made once it is
  * quite open), shuts for a random time, shorter at lower health; scrolls on
  * and is gone below the screen. */
 static void outer_move(void)
 {
-    wr32(OUTER_TIMER, rd32(OUTER_TIMER) - 1);
-    if ((int32_t)rd32(OUTER_TIMER) <= 0) {
-        wr32(OUTER_DIR, 0u - rd32(OUTER_DIR));
-        if ((int32_t)rd32(OUTER_DIR) >= 0) {
-            wr32(OUTER_TIMER, 0x15e);
+    FB_SET(outer.turn_left, FB_GET(outer.turn_left) - 1);
+    if ((int32_t)FB_GET(outer.turn_left) <= 0) {
+        FB_SET(outer.direction, 0u - FB_GET(outer.direction));
+        if ((int32_t)FB_GET(outer.direction) >= 0) {
+            FB_SET(outer.turn_left, 0x15e);
             uint32_t attack;
-            do attack = core_random() & 3u; while (attack == rd32(OUTER_ATTACK));
-            wr32(OUTER_ATTACK, attack);
+            do attack = core_random() & 3u; while (attack == FB_GET(outer.attack));
+            FB_SET(outer.attack, attack);
             sound(0x447841, 0x3e8);
         } else {
-            wr32(OUTER_TIMER, rd16(G_SEED) % ((uint16_t)(rd16(OUTER_STAGE) * 0x19) + 1u) + 0x14);
+            FB_SET(outer.turn_left, rd16(G_SEED) % ((uint16_t)(FB_GET(outer.stage.stage) * 0x19) + 1u) + 0x14);
             sound(0x44786b, 0x3e8);
         }
     }
-    const int64_t open = (int64_t)(int32_t)rd32(OUTER_OPEN) + (int32_t)rd32(OUTER_DIR);
+    const int64_t open = (int64_t)(int32_t)FB_GET(outer.open) + (int32_t)FB_GET(outer.direction);
     if (open == 0x24) {
-        switch (rd32(OUTER_ATTACK)) {
-        case 0: volley_start(RINGS_V, 0xc8, 0xa0); break;
-        case 1: volley_start(FANS1_V, 0x140, 0x118); wr16(0x4a9624, 0xffa6); wr16(0x4a9626, 0x10e); break;
-        case 2: volley_start(FANS2_V, 0x140, 0x118); wr16(0x4a9648, 0); wr16(0x4a964a, 0x168); break;
-        case 3: volley_start(FANS3_V, 0x140, 0x118); wr16(0x4a9636, 0xff79); wr16(0x4a9638, 0xff); break;
+        switch (FB_GET(outer.attack)) {
+        case 0: volley_start(FB_AT(outer.rings.volley), 0xc8, 0xa0); break;
+        case 1: volley_start(FB_AT(outer.fans1.volley), 0x140, 0x118);
+            FB_SET(outer.fans1.angles[0], 0xffa6); FB_SET(outer.fans1.angles[1], 0x10e);
+            break;
+        case 2: volley_start(FB_AT(outer.fans2.volley), 0x140, 0x118);
+            FB_SET(outer.fans2.angles[0], 0); FB_SET(outer.fans2.angles[1], 0x168);
+            break;
+        case 3: volley_start(FB_AT(outer.fans3.volley), 0x140, 0x118);
+            FB_SET(outer.fans3.angles[0], 0xff79); FB_SET(outer.fans3.angles[1], 0xff);
+            break;
         }
     }
-    wr32(OUTER_OPEN, open < 0 ? 0 : open > 0x24 ? 0x24 : (uint32_t)open);
-    add16_at(OUTER_Y, rd16(G_ADVANCE));
-    if (s16(OUTER_Y) >= 0x549c) {
-        wr32(OUTER, 0);
-        wr32(OUTER + 8, 0);
+    FB_SET(outer.open, open < 0 ? 0 : open > 0x24 ? 0x24 : (uint32_t)open);
+    add16_at(FB_AT(outer.part.y), rd16(G_ADVANCE));
+    if (s16(FB_AT(outer.part.y)) >= 0x549c) {
+        FB_SET(outer.part.health, 0);
+        FB_SET(outer.part.age, 0);
     }
 }
 
 /* 0x430950: two rings of three shots turning against each other. */
 static void outer_rings(void)
 {
-    switch (volley(RINGS_V, 8, 0xc)) {
+    switch (volley(FB_AT(outer.rings.volley), FB_AT(outer.rings.wait), 0xc)) {
     case STARTS:
-        wr16(0x4a9612, 0);
-        wr16(0x4a9614, 0x1e0);
+        FB_SET(outer.rings.angles[0], 0);
+        FB_SET(outer.rings.angles[1], 0x1e0);
         break;
     case FIRES: {
-        const uint32_t x = shot_x(OUTER_X, 0xca), y = shot_y(OUTER_Y, 0x12de);
+        const uint32_t x = shot_x(FB_AT(outer.part.x), 0xca), y = shot_y(FB_AT(outer.part.y), 0x12de);
         const uint16_t speed = (uint16_t)(rd16(G_SHOT_MIN) - 4);
-        ring_shots(0x4a9612, 3, 0x3c0, speed, 8, x, y, 0x78);
-        ring_shots(0x4a9614, 3, 0x3c0, speed, 8, x, y, 0u - 0x78u);
+        ring_shots(FB_AT(outer.rings.angles), 3, 0x3c0, speed, 8, x, y, 0x78);
+        ring_shots(FB_AT(outer.rings.angles[1]), 3, 0x3c0, speed, 8, x, y, 0u - 0x78u);
         sound(0x4477f3, 0x3ac);
-        add16_at(RINGS_V + 6, -1);
+        add16_at(FB_AT(outer.rings.volley.count), -1);
         break;
     }
     case FLASHES:
-        muzzle_flash(free_slot100(), (uint16_t)(rd16(OUTER_X) + 0x2b), (uint16_t)(rd16(OUTER_Y) - 0x2274));
+        muzzle_flash(free_slot100(), (uint16_t)(FB_GET(outer.part.x) + 0x2b), (uint16_t)(FB_GET(outer.part.y) - 0x2274));
         break;
     default: break;
     }
 }
 
-/* 0x430bac, 0x430d03, 0x430e60: two fans of bullets, their angles (the words
- * at `angles`) turning against each other. */
-typedef struct { uint32_t v; uint16_t shots; uint32_t angles; int turn, speed; uint16_t step; uint8_t n, type; } fans;
+/* 0x430bac, 0x430d03, 0x430e60: two fans of bullets, their angles
+ * turning against each other; `at`: a turning_attack. */
+typedef struct { uint32_t at; uint16_t shots; int turn, speed; uint16_t step; uint8_t n, type; } fans;
 static void outer_fans(const fans *f)
 {
-    if (volley(f->v, 8, f->shots) != FIRES) return;
-    aim_from(OUTER, 0xc0, 0xab);
+    if (volley(AT(turning_attack, f->at, volley), AT(turning_attack, f->at, wait), f->shots) != FIRES) return;
+    aim_from(FB_AT(outer), 0xc0, 0xab);
     bool both = true;
     for (uint32_t i = 0; i < 2 && both; i++) {
         both = aimed(f->speed);
         if (!both) break;
-        const uint16_t angle = wrap_angle((uint16_t)(rd16(f->angles + 2 * i) + (i ? -f->turn : f->turn)));
-        wr16(f->angles + 2 * i, angle);
+        const uint16_t angle = wrap_angle((uint16_t)(GET(turning_attack, f->at, angles[i]) + (i ? -f->turn : f->turn)));
+        SET(turning_attack, f->at, angles[i], angle);
         spawn_fan(angle, f->step, f->n, f->type);
     }
     if (both) sound(0x44777b, 0);
-    add16_at(f->v + 6, -1);
+    add16_at(AT(turning_attack, f->at, volley.count), -1);
 }
 
 /* 0x430fbd: the hull's halves and insides, moved apart by how open it is. */
 static void outer_draw(void)
 {
-    wr16(0x46ff54, (uint16_t)(s16(OUTER_Y) / 0x3c - 0xa1));
-    wr16(0x46ff56, screen_x(OUTER_X));
-    const uint32_t open = rd32(OUTER_OPEN);
+    wr16(0x46ff54, (uint16_t)(s16(FB_AT(outer.part.y)) / 0x3c - 0xa1));
+    wr16(0x46ff56, screen_x(FB_AT(outer.part.x)));
+    const uint32_t open = FB_GET(outer.open);
     wr16(0x46ff58, (uint16_t)(open > 0x1e ? 0x1e : open));
     wr16(0x46ff5a, (uint16_t)(open > 0x24 ? 0x24 : open));
-    const uint32_t state = flash(OUTER_FLASH, OUTER_STAGE + 2);
+    const uint32_t state = flash(FB_AT(outer.flash), FB_AT(outer.stage.period));
     static const struct { uint32_t data; uint8_t w, h, x, y; int8_t by_x, by_y; bool blended; } k_parts[] = {
         {0x522e49, 0x61, 0x4f, 0x35, 0x2b, 0, 0, false},   /* (by the flash) */
         {0x528d66, 0x28, 0x28, 0x34, 0x51, -1, 0, true},
@@ -313,8 +296,8 @@ static void outer_draw(void)
     const unsigned n = sizeof k_parts / sizeof k_parts[0];
     for (unsigned i = 0; i < n; i++) {
         uint32_t data = k_parts[i].data + rd32(G_ARENA_BASE);
-        if (i == 0) data += rd32(state + 0x4a95f8);
-        if (i == n - 1) data += rd32(state + 0x4a95ec);
+        if (i == 0) data += rd32(state + FB_AT(outer.inner_pictures));
+        if (i == n - 1) data += rd32(state + FB_AT(outer.hull_pictures));
         const uint16_t x = (uint16_t)(rd16(0x46ff56) + k_parts[i].x + k_parts[i].by_x * rd16(0x46ff5a));
         const uint16_t y = (uint16_t)(rd16(0x46ff54) + k_parts[i].y + k_parts[i].by_y * rd16(0x46ff58));
         if (k_parts[i].blended) sprite_remap(0, data, x, y, k_parts[i].w, k_parts[i].h);
@@ -324,13 +307,13 @@ static void outer_draw(void)
 
 static void outer_step(void)
 {
-    static const fans k_fans1 = {FANS1_V, 0x18, 0x4a9624, -0x1e, 0, 0xb4, 2, 0x1c},
-                      k_fans3 = {FANS3_V, 0xc, 0x4a9636, -0x14, -2, 0x50, 4, 0x10},
-                      k_fans2 = {FANS2_V, 0x18, 0x4a9648, 0x1e, -2, 0xb4, 4, 0xc};
-    if (!rd32(OUTER)) return;
-    wr32(OUTER + 8, rd32(OUTER + 8) + 1);
-    health_stage(rd32(OUTER), rd32(OUTER + 4), OUTER_STAGE);
-    smoke(OUTER, 0x4a95dc, 0xca, 0x12de, 0xf0);
+    static const fans k_fans1 = {FB_AT(outer.fans1), 0x18, -0x1e, 0, 0xb4, 2, 0x1c},
+                      k_fans3 = {FB_AT(outer.fans3), 0xc, -0x14, -2, 0x50, 4, 0x10},
+                      k_fans2 = {FB_AT(outer.fans2), 0x18, 0x1e, -2, 0xb4, 4, 0xc};
+    if (!FB_GET(outer.part.health)) return;
+    FB_SET(outer.part.age, FB_GET(outer.part.age) + 1);
+    health_stage(FB_GET(outer.part.health), FB_GET(outer.part.stage_health), FB_AT(outer.stage));
+    smoke(FB_AT(outer), FB_AT(outer.smoke), 0xca, 0x12de, 0xf0);
     outer_move();
     outer_rings();
     outer_fans(&k_fans1);
@@ -341,14 +324,7 @@ static void outer_step(void)
 
 /* ---- the turrets and the dome ------------------------------------------------------------ */
 
-/*   +4  dword frames here (0 = not there)
- *   +8  word x, +a y
- *   +c  direction (1/72 or 1/120 turns), +e the one it turns to, +10 +-1
- *   +12 health stage, +14 blink period, +16 frames on
- *   +18 dword hit flash, +1c its pattern
- *   +20 delay between volleys, +22 frames to the next
- *   +24 its volley (the delay at +2e), +2c the shots' speed
- * The turrets' health is at +0, the dome's 4 further back. */
+/* A kind of gun (final_gun). The turrets' health is in it, the dome's before. */
 typedef struct {
     int turns;                  /* directions in a circle */
     uint8_t unit, half;         /* of 0x2d0 units, and half of that */
@@ -358,8 +334,8 @@ typedef struct {
     uint8_t w, h;
     uint32_t pictures, sprites; /* by direction; the last is the wreck */
 } gun_kind;
-static const gun_kind k_turret = {0x48, 0xa, 5, 0x2a, 0x24, 0xa0, 0x78, 5, 0x2a, 0x24, 0x4a9650, 0x529175},
-                      k_dome = {0x78, 6, 3, 0x5e, 0x47, 0x73, 0x4b, 4, 0x5e, 0x47, 0x4a97ac, 0x5403f9};
+static const gun_kind k_turret = {0x48, 0xa, 5, 0x2a, 0x24, 0xa0, 0x78, 5, 0x2a, 0x24, FB_AT(turret_pictures), 0x529175},
+                      k_dome = {0x78, 6, 3, 0x5e, 0x47, 0x73, 0x4b, 4, 0x5e, 0x47, FB_AT(dome.pictures), 0x5403f9};
 
 static int wrap_turn(int a, int turns)
 {
@@ -371,11 +347,13 @@ static int wrap_turn(int a, int turns)
  * the next one. True with a new one. */
 static bool gun_turn(uint32_t e, const gun_kind *k, uint32_t ret, uint16_t *direction)
 {
-    if (rd16(e + 0xc) != rd16(e + 0xe)) {
-        wr16(e + 0xc, (uint16_t)wrap_turn((int16_t)(rd16(e + 0xc) + rd16(e + 0x10)), k->turns));
+    if (GET(final_gun, e, direction) != GET(final_gun, e, to)) {
+        const int next = (int16_t)(GET(final_gun, e, direction) + GET(final_gun, e, way));
+        SET(final_gun, e, direction, (uint16_t)wrap_turn(next, k->turns));
         return false;
     }
-    const uint16_t x = (uint16_t)(rd16(e + 8) + k->x - rd16(G_SCROLL_X)), y = (uint16_t)(s16(e + 0xa) / 0x1e - k->y);
+    const uint16_t x = (uint16_t)(GET(final_gun, e, x) + k->x - rd16(G_SCROLL_X));
+    const uint16_t y = (uint16_t)(s16(AT(final_gun, e, y)) / 0x1e - k->y);
     pick_nearer_player(y, x);
     const int16_t dx = (int16_t)(rd16(G_TARGET_X) + 0x20 - x), dy = (int16_t)(y - (rd16(G_TARGET_Y) + 0x24));
     WR_REG(R_ECX, 4, (uint32_t)(int32_t)dx << 5);
@@ -388,7 +366,7 @@ static bool gun_turn(uint32_t e, const gun_kind *k, uint32_t ret, uint16_t *dire
 /* The shorter way round from where it points. */
 static int gun_way(uint32_t e, uint16_t to, int turns)
 {
-    int d = (int16_t)(to - rd16(e + 0xc));
+    int d = (int16_t)(to - GET(final_gun, e, direction));
     if (d > turns / 2) d = (int16_t)(d - turns);
     else if (d < -turns / 2) d = (int16_t)(d + turns);
     return d < 0 ? -1 : 1;
@@ -396,12 +374,12 @@ static int gun_way(uint32_t e, uint16_t to, int turns)
 
 static volley_step gun_volley(uint32_t e, const gun_kind *k)
 {
-    add16_at(e + 0x22, -1);
-    if (s16(e + 0x22) <= 0) {
-        wr16(e + 0x22, rd16(e + 0x20));
-        volley_start(e + 0x24, k->frames, k->from);
+    add16_at(AT(final_gun, e, volley_wait.left), -1);
+    if (s16(AT(final_gun, e, volley_wait.left)) <= 0) {
+        SET(final_gun, e, volley_wait.left, GET(final_gun, e, volley_wait.delay));
+        volley_start(AT(final_gun, e, volley), k->frames, k->from);
     }
-    return volley(e + 0x24, 0xa, k->shots);
+    return volley(AT(final_gun, e, volley), AT(final_gun, e, wait), k->shots);
 }
 
 /* The end of its barrel at the sine table offset `a`, along an ellipse. */
@@ -420,9 +398,9 @@ static uint32_t to_table(uint32_t a)
 
 static void gun_draw(uint32_t e, const gun_kind *k, uint32_t state, bool alive)
 {
-    const uint32_t picture = alive ? rd16(e + 0xc) : (uint32_t)k->turns;
+    const uint32_t picture = alive ? GET(final_gun, e, direction) : (uint32_t)k->turns;
     const uint32_t data = rd32(4 * picture + k->pictures) + k->sprites + rd32(G_ARENA_BASE);
-    const uint16_t y = (uint16_t)(s16(e + 0xa) / 0x3c - k->h), x = screen_x(e + 8);
+    const uint16_t y = (uint16_t)(s16(AT(final_gun, e, y)) / 0x3c - k->h), x = screen_x(AT(final_gun, e, x));
     if (!state) {
         sprite_draw(data, x, y, k->w, k->h);
         return;
@@ -434,17 +412,17 @@ static void gun_draw(uint32_t e, const gun_kind *k, uint32_t state, bool alive)
 /* 0x43126c: scrolled on, and gone below the screen; else it turns. */
 static void turret_move(uint32_t e)
 {
-    add16_at(e + 0xa, rd16(G_ADVANCE));
-    if (s16(e + 0xa) >= 0x3750) {
-        wr32(e, 0);
-        wr32(e + 4, 0);
-        add16_at(TURRETS, -1);
+    add16_at(AT(final_gun, e, y), rd16(G_ADVANCE));
+    if (s16(AT(final_gun, e, y)) >= 0x3750) {
+        SET(final_gun, e, health, 0);
+        SET(final_gun, e, age, 0);
+        add16_at(FB_AT(turrets), -1);
         return;
     }
     uint16_t to;
-    if (!rd32(e) || !gun_turn(e, &k_turret, 0x431313u, &to)) return;
-    wr16(e + 0xe, to);
-    wr16(e + 0x10, (uint16_t)gun_way(e, to, k_turret.turns));
+    if (!GET(final_gun, e, health) || !gun_turn(e, &k_turret, 0x431313u, &to)) return;
+    SET(final_gun, e, to, to);
+    SET(final_gun, e, way, (uint16_t)gun_way(e, to, k_turret.turns));
 }
 
 /* 0x431369: two shots side by side. */
@@ -453,72 +431,70 @@ static void turret_fire(uint32_t e)
     const volley_step step = gun_volley(e, &k_turret);
     if (step == FLASHES) cue_add(0x4bc7a6, 0);
     if (step != FIRES) return;
-    wr32(G_MUZZLE_X, shot_x(e + 8, 0x28));
-    wr32(G_MUZZLE_Y, shot_y(e + 0xa, 0x492));
-    const uint32_t angle = wrap_index(rd16(e + 0xc) * 0x28u + 0x2d0);
+    wr32(G_MUZZLE_X, shot_x(AT(final_gun, e, x), 0x28));
+    wr32(G_MUZZLE_Y, shot_y(AT(final_gun, e, y), 0x492));
+    const uint32_t angle = wrap_index(GET(final_gun, e, direction) * 0x28u + 0x2d0);
     wr32(G_MUZZLE_AT, wrap_index(to_table(angle) + 0x28));
     for (int i = 0; i < 2; i++) {
         uint32_t x, y;
-        wr16(G_SHOT_PAIRS, rd16(e + 0x2c));
+        wr16(G_SHOT_PAIRS, GET(final_gun, e, speed));
         wr32(G_MUZZLE_AT, wrap_index(rd32(G_MUZZLE_AT) + 0xdc));
         muzzle(rd32(G_MUZZLE_AT), 0x12, 0xf, &x, &y);
         wr16(G_SHOT_ANGLE, 0x801);
         start_object28(x, y, 0, 4, angle);
     }
     sound(0x4477c9, 0x3b6);
-    add16_at(e + 0x2a, -1);
+    add16_at(AT(final_gun, e, volley.count), -1);
 }
 
 static void turrets_step(void)
 {
-    uint32_t e = TURRET - 0x34;
-    for (uint16_t n = rd16(TURRETS); n; n--) {
-        do e += 0x34; while (!rd32(e + 4));
-        wr32(e + 4, rd32(e + 4) + 1);
-        health_stage(rd32(e), 0xbb, e + 0x12);
+    uint32_t e = FINAL_TURRETS;
+    for (uint16_t n = FB_GET(turrets); n; n--) {
+        do e += sizeof(final_gun); while (!GET(final_gun, e, age));
+        SET(final_gun, e, age, GET(final_gun, e, age) + 1);
+        health_stage(GET(final_gun, e, health), 0xbb, AT(final_gun, e, stage));
         turret_move(e);
-        if (rd32(e)) turret_fire(e);
-        const bool alive = rd32(e) != 0;
-        gun_draw(e, &k_turret, flash(e + 0x18, alive ? e + 0x14 : 0), alive);
+        if (GET(final_gun, e, health)) turret_fire(e);
+        const bool alive = GET(final_gun, e, health) != 0;
+        gun_draw(e, &k_turret, flash(AT(final_gun, e, flash), alive ? AT(final_gun, e, stage.period) : 0), alive);
     }
 }
-
-#define DOME_GUN  (DOME + 4)     /* the dome's record as a turret's */
 
 /* 0x4315f1: as a turret, but it does not point into the hull (directions 5
  * to 0x37): it stops at the nearer end, and goes from one end to the other
  * the long way round. */
 static void dome_move(void)
 {
-    const uint32_t e = DOME_GUN;
-    add16_at(e + 0xa, rd16(G_ADVANCE));
-    if (s16(e + 0xa) >= 0x3f84) {
-        wr32(DOME, 0);
-        wr32(DOME + 8, 0);
+    const uint32_t e = FB_AT(dome.gun);
+    add16_at(AT(final_gun, e, y), rd16(G_ADVANCE));
+    if (s16(AT(final_gun, e, y)) >= 0x3f84) {
+        FB_SET(dome.health, 0);
+        FB_SET(dome.gun.age, 0);
         return;
     }
     uint16_t to;
-    if (!rd32(DOME) || !gun_turn(e, &k_dome, 0x4316aeu, &to)) return;
+    if (!FB_GET(dome.health) || !gun_turn(e, &k_dome, 0x4316aeu, &to)) return;
     if (to >= 5 && to <= 0x37) to = to > 0x1e ? 0x37 : 5;
-    const uint16_t from = rd16(e + 0xe);
-    wr16(e + 0xe, to);
+    const uint16_t from = GET(final_gun, e, to);
+    SET(final_gun, e, to, to);
     int way = gun_way(e, to, k_dome.turns);
     if ((from == 0x37 && (to <= 5 || to > 0x73)) || (from == 5 && to >= 0x37 && to < 0x41)) way = -way;
-    wr16(e + 0x10, (uint16_t)way);
+    SET(final_gun, e, way, (uint16_t)way);
 }
 
 /* 0x43175c: five shots, spread along its edge. */
 static void dome_fire(void)
 {
-    const uint32_t e = DOME_GUN;
+    const uint32_t e = FB_AT(dome.gun);
     const volley_step step = gun_volley(e, &k_dome);
     if (step != FIRES && step != FLASHES) return;
     const uint32_t slot = step == FLASHES ? free_slot100() : 0;
-    const uint32_t angle = wrap_index(rd16(e + 0xc) * 0x18u + 0x2d0);
+    const uint32_t angle = wrap_index(GET(final_gun, e, direction) * 0x18u + 0x2d0);
     uint32_t x, y;
     if (step == FIRES || slot) {
-        wr32(G_MUZZLE_X, shot_x(e + 8, 0x5c));
-        wr32(G_MUZZLE_Y, shot_y(e + 0xa, 0x924));
+        wr32(G_MUZZLE_X, shot_x(AT(final_gun, e, x), 0x5c));
+        wr32(G_MUZZLE_Y, shot_y(AT(final_gun, e, y), 0x924));
     }
     if (step == FLASHES) {
         muzzle(wrap_index(to_table(angle) + 0x168), 0x25, 0x1f, &x, &y);
@@ -527,67 +503,59 @@ static void dome_fire(void)
     }
     wr32(G_MUZZLE_AT, to_table(angle));
     for (int i = 0; i < 5; i++) {
-        wr16(G_SHOT_PAIRS, rd16(e + 0x2c));
+        wr16(G_SHOT_PAIRS, GET(final_gun, e, speed));
         wr32(G_MUZZLE_AT, wrap_index(rd32(G_MUZZLE_AT) + 0x78));
         muzzle(rd32(G_MUZZLE_AT), 0x25, 0x1f, &x, &y);
         wr16(G_SHOT_ANGLE, 0x801);
         start_object28(x, y, 0, 0, angle);
     }
     sound(0x4477f3, 0x3ac);
-    add16_at(e + 0x2a, -1);
+    add16_at(AT(final_gun, e, volley.count), -1);
 }
 
 static void dome_step(void)
 {
-    const uint32_t e = DOME_GUN;
-    if (!rd32(e + 4)) return;
-    wr32(e + 4, rd32(e + 4) + 1);
-    health_stage(rd32(DOME), rd32(DOME + 4), e + 0x12);
+    const uint32_t e = FB_AT(dome.gun);
+    if (!GET(final_gun, e, age)) return;
+    SET(final_gun, e, age, GET(final_gun, e, age) + 1);
+    health_stage(FB_GET(dome.health), FB_GET(dome.gun.health), AT(final_gun, e, stage));
     dome_move();
-    if (rd32(DOME)) dome_fire();
-    gun_draw(e, &k_dome, flash(e + 0x18, 0), rd32(DOME) != 0);
+    if (FB_GET(dome.health)) dome_fire();
+    gun_draw(e, &k_dome, flash(AT(final_gun, e, flash), 0), FB_GET(dome.health) != 0);
 }
 
 /* ---- the core ----------------------------------------------------------------------------- */
-
-#define CORE_X       0x4a999cu
-#define CORE_Y       0x4a999eu
-#define CORE_STAGE   0x4a99a0u
-#define CORE_FLASH   0x4a99b0u
-#define RING_V       0x4a99f4u   /* the attacks' volleys; the word before each */
-#define SPIRAL_V     0x4a9a0au   /* counts down to it, reloaded from the one */
-#define STAR_V       0x4a9a20u   /* before that */
-#define BURST_V      0x4a9a34u
-#define SPRAY_V      0x4a9a4cu
-#define CROSS_V      0x4a9a60u
-#define BURST_SPEED  0x4a9a3cu   /* words: the burst's speed now, and at most */
 
 /* 0x431cbb: the attacks take turns: each counts down while no other is on;
  * three of them only below some health stage. */
 static void core_attacks(void)
 {
     static const struct { uint32_t v; uint16_t below, frames, from; } k_attacks[6] = {
-        {RING_V, 8, 0xc8, 0xa0},       {SPIRAL_V, 10, 0x140, 0x118},    {STAR_V, 0, 0x140, 0x118},
-        {BURST_V, 12, 0x140, 0x118},   {SPRAY_V, 0, 0x140, 0x118},      {CROSS_V, 0, 0x140, 0x118},
+        {FB_AT(core.ring.volley), 8, 0xc8, 0xa0},
+        {FB_AT(core.spiral.volley), 10, 0x140, 0x118},
+        {FB_AT(core.star), 0, 0x140, 0x118},
+        {FB_AT(core.burst), 12, 0x140, 0x118},
+        {FB_AT(core.spray), 0, 0x140, 0x118},
+        {FB_AT(core.cross), 0, 0x140, 0x118},
     };
     for (unsigned i = 0; i < 6; i++) {
-        const uint32_t v = k_attacks[i].v;
-        if (k_attacks[i].below && rd16(CORE_STAGE) >= k_attacks[i].below) continue;
+        const uint32_t v = k_attacks[i].v, w = v - (uint32_t)sizeof(gun_wait);
+        if (k_attacks[i].below && FB_GET(core.stage.stage) >= k_attacks[i].below) continue;
         bool other = false;
-        for (unsigned j = 0; j < 6; j++) other |= j != i && rd16(k_attacks[j].v);
+        for (unsigned j = 0; j < 6; j++) other |= j != i && GET(shot_attack, k_attacks[j].v, on);
         if (other) continue;
-        add16_at(v - 2, -1);
-        if (s16(v - 2) > 0) continue;
-        wr16(v - 2, rd16(v - 4));
+        add16_at(AT(gun_wait, w, left), -1);
+        if (s16(AT(gun_wait, w, left)) > 0) continue;
+        SET(gun_wait, w, left, GET(gun_wait, w, delay));
         volley_start(v, k_attacks[i].frames, k_attacks[i].from);
-        if (v == BURST_V) wr16(BURST_SPEED, (uint16_t)(rd16(BURST_SPEED + 2) - 2));
+        if (v == FB_AT(core.burst)) FB_SET(core.burst_speed, (uint16_t)(FB_GET(core.burst_most) - 2));
     }
 }
 
 /* 0x431f54, 0x4321b0, 0x432366, 0x43249e: rings of shots, one or two of them, turning. */
 typedef struct {
-    uint32_t v;
-    uint8_t at, shots, rings;
+    uint32_t v, wait;
+    uint8_t shots, rings;
     uint32_t angles;
     uint16_t first[2];
     uint8_t n;
@@ -597,23 +565,23 @@ typedef struct {
 } core_ring;
 static void core_rings(const core_ring *c)
 {
-    const bool is_burst = c->v == BURST_V;
-    switch (volley(c->v, c->at, c->shots)) {
+    const bool is_burst = c->v == FB_AT(core.burst);
+    switch (volley(c->v, c->wait, c->shots)) {
     case STARTS:
         for (uint32_t i = 0; i < c->rings; i++) wr16(c->angles + 2 * i, c->first[i]);
         break;
     case FIRES:
         for (uint32_t i = 0; i < c->rings; i++) {
-            const uint16_t speed = is_burst ? rd16(BURST_SPEED) : (uint16_t)(rd16(G_SHOT_MIN) - c->slower[i]);
-            ring_shots(c->angles + 2 * i, c->n, c->step, speed, c->kind, shot_x(CORE_X, 0x92), shot_y(CORE_Y, 0xc8a),
-                       (uint32_t)(i ? -c->turn : c->turn));
+            const uint16_t speed = is_burst ? FB_GET(core.burst_speed) : (uint16_t)(rd16(G_SHOT_MIN) - c->slower[i]);
+            ring_shots(c->angles + 2 * i, c->n, c->step, speed, c->kind, shot_x(FB_AT(core.part.x), 0x92),
+                       shot_y(FB_AT(core.part.y), 0xc8a), (uint32_t)(i ? -c->turn : c->turn));
         }
-        if (is_burst && rd16(BURST_SPEED) < rd16(BURST_SPEED + 2)) add16_at(BURST_SPEED, 1);
+        if (is_burst && FB_GET(core.burst_speed) < FB_GET(core.burst_most)) add16_at(FB_AT(core.burst_speed), 1);
         sound(0x4477f3, 0x3ac);
-        add16_at(c->v + 6, -1);
+        add16_at(AT(shot_attack, c->v, count), -1);
         break;
     case FLASHES:
-        muzzle_flash(free_slot100(), (uint16_t)(rd16(CORE_X) - 0xd), (uint16_t)(rd16(CORE_Y) - 0x1c20));
+        muzzle_flash(free_slot100(), (uint16_t)(FB_GET(core.part.x) - 0xd), (uint16_t)(FB_GET(core.part.y) - 0x1c20));
         break;
     default: break;
     }
@@ -622,9 +590,9 @@ static void core_rings(const core_ring *c)
 /* 0x4325e8: 31 bullets around the aim. */
 static void core_spray(void)
 {
-    if (volley(SPRAY_V, 8, 4) != FIRES) return;
+    if (volley(FB_AT(core.spray), FB_AT(core.spray_shots), 4) != FIRES) return;
     uint32_t dist;
-    if (player_distance((uint16_t)(s16(CORE_Y) / 0x1e - 0x75), (uint16_t)(rd16(CORE_X) + 0x88), &dist)) {
+    if (player_distance((uint16_t)(s16(FB_AT(core.part.y)) / 0x1e - 0x75), (uint16_t)(FB_GET(core.part.x) + 0x88), &dist)) {
         wr32(G_SHOT_SPEED, rd16(G_SHOT_MIN) - 3u);
         wr16(G_SHOT_STEP, 0x2e7);
         wr16(G_SHOT_PAIRS, 0xf);
@@ -633,49 +601,50 @@ static void core_spray(void)
         spawn_bullets(dist, 0x14);
         sound(0x44777b, 0);
     }
-    add16_at(SPRAY_V + 6, -1);
+    add16_at(FB_AT(core.spray.count), -1);
 }
 
 /* 0x4326c6: two fans of five in two of eight directions. */
 static void core_cross(void)
 {
-    if (volley(CROSS_V, 8, 0x10) != FIRES) return;
-    const uint32_t pair = 0x4a9a70u + 4u * (rd16(CROSS_V + 6) & 3);
-    wr16(0x46ff58, rd16(pair));
-    wr16(0x46ff5a, rd16(pair + 2));
-    aim_from(CORE, 0x88, 0x75);
+    if (volley(FB_AT(core.cross), FB_AT(core.cross_shots), 0x10) != FIRES) return;
+    const uint32_t pair = 2u * (FB_GET(core.cross.count) & 3);
+    wr16(0x46ff58, FB_GET(core.cross_angles[pair]));
+    wr16(0x46ff5a, FB_GET(core.cross_angles[pair + 1]));
+    aim_from(FB_AT(core), 0x88, 0x75);
     bool both = true;
     for (uint32_t i = 0; i < 2 && both; i++) {
         both = aimed(1);
         if (both) spawn_fan(rd16(0x46ff58 + 2 * i), 0x1f, 5, 0x20);
     }
     if (both) sound(0x44777b, 0);
-    add16_at(CROSS_V + 6, -1);
+    add16_at(FB_AT(core.cross.count), -1);
 }
 
 static void core_step(void)
 {
     static const core_ring k_rings[4] = {
-        {RING_V, 8, 0xc, 2, 0x4a9a02, {0, 0x1e0}, 3, 0x3c0, 0xb4, {3, 4}, 0},
-        {SPIRAL_V, 8, 0x18, 2, 0x4a9a18, {0x2f8, 0x848}, 1, 0, -0xa0, {4, 4}, 0x10},
-        {STAR_V, 8, 0x18, 1, 0x4a9a2e, {0}, 5, 0x240, -0xa0, {4}, 0x10},
-        {BURST_V, 0xc, 8, 1, 0x4a9a46, {0}, 10, 0x120, 0x64, {0}, 0x10},
+        {FB_AT(core.ring.volley), FB_AT(core.ring.wait), 0xc, 2, FB_AT(core.ring.angles), {0, 0x1e0}, 3, 0x3c0, 0xb4, {3, 4}, 0},
+        {FB_AT(core.spiral.volley), FB_AT(core.spiral.wait), 0x18, 2, FB_AT(core.spiral.angles), {0x2f8, 0x848}, 1, 0, -0xa0, {4, 4}, 0x10},
+        {FB_AT(core.star), FB_AT(core.star_shots), 0x18, 1, FB_AT(core.star_angle), {0}, 5, 0x240, -0xa0, {4}, 0x10},
+        {FB_AT(core.burst), FB_AT(core.burst_shots), 8, 1, FB_AT(core.burst_angle), {0}, 10, 0x120, 0x64, {0}, 0x10},
     };
-    if (!rd32(CORE)) return;
-    wr32(CORE + 8, rd32(CORE + 8) + 1);
-    health_stage(rd32(CORE), rd32(CORE + 4), CORE_STAGE);
-    smoke(CORE, 0x4a99a8, 0x92, 0xc8a, 0xd8);
-    add16_at(CORE_Y, rd16(G_ADVANCE));                   /* 0x431c9e */
-    if (s16(CORE_Y) >= 0x47f4) {
-        wr32(CORE, 0);
-        wr32(CORE + 8, 0);
+    if (!FB_GET(core.part.health)) return;
+    FB_SET(core.part.age, FB_GET(core.part.age) + 1);
+    health_stage(FB_GET(core.part.health), FB_GET(core.part.stage_health), FB_AT(core.stage));
+    smoke(FB_AT(core), FB_AT(core.smoke), 0x92, 0xc8a, 0xd8);
+    add16_at(FB_AT(core.part.y), rd16(G_ADVANCE));    /* 0x431c9e */
+    if (s16(FB_AT(core.part.y)) >= 0x47f4) {
+        FB_SET(core.part.health, 0);
+        FB_SET(core.part.age, 0);
     }
     core_attacks();
     for (unsigned i = 0; i < 4; i++) core_rings(&k_rings[i]);
     core_spray();
     core_cross();
-    const uint32_t state = flash(CORE_FLASH, CORE_STAGE + 2);   /* 0x432826 */
-    sprite_draw(rd32(state + 0x4a99e4) + 0x58abbc + rd32(G_ARENA_BASE), screen_x(CORE_X), (uint16_t)(s16(CORE_Y) / 0x3c - 0x6b), 0x92, 0x6b);
+    const uint32_t state = flash(FB_AT(core.flash), FB_AT(core.stage.period));   /* 0x432826 */
+    sprite_draw(rd32(state + FB_AT(core.pictures)) + 0x58abbc + rd32(G_ARENA_BASE), screen_x(FB_AT(core.part.x)),
+                (uint16_t)(s16(FB_AT(core.part.y)) / 0x3c - 0x6b), 0x92, 0x6b);
 }
 
 /* ---- the step ------------------------------------------------------------------------------- */

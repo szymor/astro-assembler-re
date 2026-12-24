@@ -9,8 +9,7 @@
  * body costs each arm half of it, a hit on an arm costs the body a third.
  * Boss 4 (0x498904) is a chain of nine segments sharing one health; a
  * segment's `times` multiplies what it takes. The last boss is the outer part
- * (0x4a95b4), the dome (0x4a9774), the turrets (0x52d148..) and the core
- * (0x4a9990).
+ * (its hull), the dome, the turrets and the core.
  */
 #include "core.h"
 #include "deaths.h"
@@ -492,38 +491,38 @@ static void final_goes_on(uint32_t section)
     wr16(0x4b1f92, 1);
 }
 
-/* The outer part and the core: health, full health, flash timer and table,
- * x, y (words) and where their middle is from that. */
+/* The outer part and the core: the part (a final_part), its hit flash and
+ * where its middle is. */
 typedef struct {
-    uint32_t health, full, flash, table_at, x, y, active;
+    uint32_t part, flash, flash_states;
     uint16_t dx, dy;
     uint32_t points, section;
-} final_part;
+} part_kind;
 
-static void final_part_hit(const final_part *f, const blow *b)
+static void final_part_hit(const part_kind *f, const blow *b)
 {
-    if (rd16(0x4b1f94) || !rd32(f->health)) return;
-    flash(f->flash, f->table_at, 0x4a99b8);
-    const uint16_t x = (uint16_t)(rd16(f->x) + f->dx), fy = (uint16_t)(rd16(f->y) - f->dy);
-    damage_smoke(ratio(rd32(f->health), rd32(f->full)), k_smoke_late, x, fy, 2, 1);
-    if (!used_up32(f->health, b->damage)) return;
+    if (rd16(0x4b1f94) || !GET(final_part, f->part, health)) return;
+    flash(f->flash, f->flash_states, FB_AT(core.hit_states));
+    const uint16_t x = (uint16_t)(GET(final_part, f->part, x) + f->dx), fy = (uint16_t)(GET(final_part, f->part, y) - f->dy);
+    damage_smoke(ratio(GET(final_part, f->part, health), GET(final_part, f->part, stage_health)), k_smoke_late, x, fy, 2, 1);
+    if (!used_up32(AT(final_part, f->part, health), b->damage)) return;
     add_score(f->points);
-    wr32(f->health, 0);
-    wr32(f->active, 0);
+    SET(final_part, f->part, health, 0);
+    SET(final_part, f->part, age, 0);
     final_goes_on(f->section);
     final_explodes(x, fy, BURST_FINAL);
 }
 
 void final_outer_hit(uint32_t e, const blow *b)
 {
-    static const final_part k = {0x4a95b4, 0x4a95b8, 0x4a95e4, 0x4a95e8, 0x4a95c0, 0x4a95c2, 0x4a95bc, 0xca, 0x12de, 0x186a0, 1};
+    static const part_kind k = {FB_AT(outer), FB_AT(outer.flash), FB_AT(outer.flash_states), 0xca, 0x12de, 0x186a0, 1};
     (void)e;
     final_part_hit(&k, b);
 }
 
 void final_core_hit(uint32_t e, const blow *b)
 {
-    static const final_part k = {0x4a9990, 0x4a9994, 0x4a99b0, 0x4a99b4, 0x4a999c, 0x4a999e, 0x4a9998, 0x92, 0xc8a, 0x7a120, 3};
+    static const part_kind k = {FB_AT(core), FB_AT(core.flash), FB_AT(core.flash_states), 0x92, 0xc8a, 0x7a120, 3};
     (void)e;
     final_part_hit(&k, b);
 }
@@ -531,22 +530,22 @@ void final_core_hit(uint32_t e, const blow *b)
 void final_dome_hit(uint32_t e, const blow *b)
 {
     (void)e;
-    if (rd16(0x4b1f94) || !rd32(0x4a9774)) return;
-    flash(0x4a9790, 0x4a9794, 0x4a99b8);
-    if (!used_up32(0x4a9774, b->damage)) return;
+    if (rd16(0x4b1f94) || !FB_GET(dome.health)) return;
+    flash(FB_AT(dome.gun.flash), FB_AT(dome.gun.flash_states), FB_AT(core.hit_states));
+    if (!used_up32(FB_AT(dome.health), b->damage)) return;
     add_score(0x186a0);
-    wr32(0x4a9774, 0);
+    FB_SET(dome.health, 0);
     final_goes_on(2);
-    final_explodes((uint16_t)(rd16(0x4a9780) + 0x5e), (uint16_t)(rd16(0x4a9782) - 0x852), BURST_FINAL_DOME);
+    final_explodes((uint16_t)(FB_GET(dome.gun.x) + 0x5e), (uint16_t)(FB_GET(dome.gun.y) - 0x852), BURST_FINAL_DOME);
 }
 
 void final_turret_die(uint32_t e)
 {
     static const puff_kind smoke = {0x58, 0x3c, 2, 1, 1, 0xc0};
     add_score(0x4e20);
-    wr32(e, 0);
+    SET(final_gun, e, health, 0);
     cue_add(0x4bc121, 0);
-    const uint16_t x = (uint16_t)(rd16(e + 8) + 0x28), fy = (uint16_t)(rd16(e + 0xa) - 0x438);
+    const uint16_t x = (uint16_t)(GET(final_gun, e, x) + 0x28), fy = (uint16_t)(GET(final_gun, e, y) - 0x438);
     burst_at_fine(x, fy);
     burst_at(x, (uint16_t)((int16_t)fy / 30));
     burst_layer(2);
@@ -557,7 +556,7 @@ void final_turret_die(uint32_t e)
 
 void final_turret_hit(uint32_t e, const blow *b)
 {
-    if (!rd32(e)) return;
-    flash(e + 0x18, e + 0x1c, 0x4a99b8);
+    if (!GET(final_gun, e, health)) return;
+    flash(AT(final_gun, e, flash), AT(final_gun, e, flash_states), FB_AT(core.hit_states));
     if (used_up32(e, b->damage)) final_turret_die(e);
 }

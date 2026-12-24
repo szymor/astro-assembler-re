@@ -551,7 +551,14 @@ Order from here:
           (`B3_FAR_AWAY`). Compiled code: the same but for the registers
           used, the limbs' addresses calculated another way, and the
           shakes' entries written in two branches
-    - [ ] The final boss
+    - [x] The final boss (`final_state`: the hull, the dome and the core; its
+          two turrets are `final_gun` records), in 8 files. The dome's gun is
+          a `final_gun` too, and all its attacks share the bosses'
+          `shot_attack`. The parts' data lies in one piece, and the turrets'
+          two records fill the space up to the next known data.
+          Compiled code: the same but for the attacks' waiting times passed
+          by address instead of offset, smaller tables, and the registers
+          used
 - [x] **Build without the recompiler**: the generated code moves to an
       optional reference build (kept as the oracle for checks); the default
       build needs neither the Ghidra export nor `recomp.py`. Done:

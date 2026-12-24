@@ -1375,3 +1375,137 @@ LAYOUT_AT(boss3_state, flame_frame, 0x548);
 #define B3_GET(f)           GET(boss3_state, BOSS3, f)
 #define B3_SET(f, v)        SET(boss3_state, BOSS3, f, v)
 #define B3_AT(f)            AT(boss3_state, BOSS3, f)
+
+/* ---- the last boss --------------------------------------------------------------- */
+#pragma pack(push, 1)
+
+/* What the hull and the core begin with. */
+typedef struct {
+    uint32_t health, stage_health;      /* health 0: destroyed */
+    uint32_t age;               /* frames here (0: not there) */
+    uint16_t x, y;              /* half pixels of the level, and 1/30 of them from above the screen */
+} final_part;
+
+typedef struct { uint32_t lost, wait; } final_smoke;    /* of 1000; frames x 2 to the next clouds */
+
+/* The frames between an attack's shots, those to the next one, and how many
+ * of them are left when the muzzle flash shows. */
+typedef struct { uint16_t delay, left, flash; } shot_wait;
+
+/* An attack that turns as it fires. */
+typedef struct {
+    shot_attack volley;
+    shot_wait wait;
+    uint16_t angles[2];
+} turning_attack;
+
+/* The hull: it opens and closes; open, it makes one of four attacks. */
+typedef struct {
+    final_part part;
+    uint32_t open;              /* 0x10: 0 shut .. 0x24 open */
+    uint32_t turn_left;         /* frames until it opens or shuts */
+    uint32_t direction;         /* 1 opens, -1 shuts */
+    uint32_t attack;            /* 0..3: rings, fans1, fans2, fans3 */
+    boss_stage stage;           /* 0x20 */
+    uint16_t pad_26;
+    final_smoke smoke;
+    uint32_t flash, flash_states;       /* 0x30 */
+    uint32_t hull_pictures[3], inner_pictures[3];       /* by state */
+    turning_attack rings, fans1, fans3, fans2;          /* 0x50 */
+} final_outer;
+
+/* A gun that turns to the player: a turret, or the dome's. */
+typedef struct {
+    uint32_t health;            /* (the dome's: its stage's worth) */
+    uint32_t age;               /* frames here (0: not there) */
+    uint16_t x, y;
+    uint16_t direction, to, way;        /* 0x0c: 1/72 or 1/120 turns; way: 1, -1 */
+    boss_stage stage;
+    uint32_t flash, flash_states;       /* 0x18 */
+    gun_wait volley_wait;
+    shot_attack volley;         /* 0x24 */
+    uint16_t speed;
+    shot_wait wait;             /* 0x2e */
+} final_gun;
+
+/* The dome. */
+typedef struct {
+    uint32_t health;
+    final_gun gun;
+    uint32_t pictures[121];     /* 0x38: by direction, then the wreck */
+} final_dome;
+
+/* The core: its attacks take turns. */
+typedef struct {
+    final_part part;
+    boss_stage stage;           /* 0x10 */
+    uint16_t pad_16;
+    final_smoke smoke;
+    uint32_t flash, flash_states;       /* 0x20 */
+    uint32_t hit_states[11];    /* every part's hit flash */
+    uint32_t pictures[3];       /* 0x54: by state */
+    gun_wait ring_wait;         /* 0x60: before each attack, the frames to it */
+    turning_attack ring;
+    gun_wait spiral_wait;       /* 0x76 */
+    turning_attack spiral;
+    gun_wait star_wait;         /* 0x8c */
+    shot_attack star;
+    shot_wait star_shots;
+    uint16_t star_angle;
+    gun_wait burst_wait;        /* 0xa0 */
+    shot_attack burst;
+    uint16_t burst_speed, burst_most;   /* now, and at most */
+    shot_wait burst_shots;
+    uint16_t burst_angle;
+    gun_wait spray_wait;        /* 0xb8 */
+    shot_attack spray;
+    shot_wait spray_shots;
+    uint16_t pad_ca;
+    gun_wait cross_wait;        /* 0xcc */
+    shot_attack cross;
+    shot_wait cross_shots;
+    uint16_t pad_de;
+    uint16_t cross_angles[8];   /* 0xe0: in pairs */
+} final_core;
+
+/* The boss of the last level: the parts come one after the other. */
+typedef struct {
+    final_outer outer;
+    uint16_t turrets, pad_9a;   /* 0x98: how many there are */
+    uint32_t turret_pictures[73];       /* by direction, then the wreck */
+    final_dome dome;            /* 0x1c0 */
+    final_core core;            /* 0x3dc */
+} final_state;
+
+#pragma pack(pop)
+
+_Static_assert(sizeof(final_part) == 0x10, "final_part is 0x10 bytes");
+_Static_assert(sizeof(turning_attack) == 0x12, "turning_attack is 0x12 bytes");
+_Static_assert(sizeof(final_outer) == 0x98, "final_outer is 0x98 bytes");
+_Static_assert(sizeof(final_gun) == 0x34, "final_gun is 0x34 bytes");
+_Static_assert(sizeof(final_dome) == 0x21c, "final_dome is 0x21c bytes");
+_Static_assert(sizeof(final_core) == 0xf0, "final_core is 0xf0 bytes");
+_Static_assert(sizeof(final_state) == 0x4cc, "final_state is 0x4cc bytes");
+LAYOUT_AT(final_outer, stage, 0x20);
+LAYOUT_AT(final_outer, flash, 0x30);
+LAYOUT_AT(final_outer, rings, 0x50);
+LAYOUT_AT(final_gun, direction, 0x0c);
+LAYOUT_AT(final_gun, flash, 0x18);
+LAYOUT_AT(final_gun, volley, 0x24);
+LAYOUT_AT(final_gun, wait, 0x2e);
+LAYOUT_AT(final_core, flash, 0x20);
+LAYOUT_AT(final_core, pictures, 0x54);
+LAYOUT_AT(final_core, spiral_wait, 0x76);
+LAYOUT_AT(final_core, star_wait, 0x8c);
+LAYOUT_AT(final_core, burst_wait, 0xa0);
+LAYOUT_AT(final_core, spray_wait, 0xb8);
+LAYOUT_AT(final_core, cross_wait, 0xcc);
+LAYOUT_AT(final_core, cross_angles, 0xe0);
+LAYOUT_AT(final_state, dome, 0x1c0);
+LAYOUT_AT(final_state, core, 0x3dc);
+
+#define FINAL               0x4a95b4u   /* @place final_state 4a95b4 1 */
+#define FINAL_TURRETS       0x52d114u   /* @place final_gun 52d148 2 */
+#define FB_GET(f)           GET(final_state, FINAL, f)
+#define FB_SET(f, v)        SET(final_state, FINAL, f, v)
+#define FB_AT(f)            AT(final_state, FINAL, f)

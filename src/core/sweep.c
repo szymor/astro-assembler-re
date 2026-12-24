@@ -241,13 +241,13 @@ static void blast_final(hit_func hit, uint32_t e, uint32_t at, uint16_t dx, uint
 /* The turrets still standing. */
 static void each_turret(object_func f)
 {
-    uint32_t e = 0x52d114;
-    for (uint16_t n = rd16(0x4a964c); n; n--) {
-        do e += 0x34; while (!rd32(e + 4));
-        if (rd32(e)) f(e);
+    uint32_t e = FINAL_TURRETS;
+    for (uint16_t n = FB_GET(turrets); n; n--) {
+        do e += sizeof(final_gun); while (!GET(final_gun, e, age));
+        if (GET(final_gun, e, health)) f(e);
     }
 }
-static void blast_turret(uint32_t e) { blast_final(final_turret_hit, e, e + 8, 0x2a, 0x24); }
+static void blast_turret(uint32_t e) { blast_final(final_turret_hit, e, AT(final_gun, e, x), 0x2a, 0x24); }
 
 /* 0x4363d2: the blast at s hits. */
 static void blast_everything(uint32_t s)
@@ -273,9 +273,9 @@ static void blast_everything(uint32_t s)
     blast_boss3();
     blast_boss4();
     if (B5_GET(health) && !B5_GET(behind)) blast_hits(boss5_hit, 0, (uint16_t)B5_GET(x), (uint16_t)B5_GET(y), 0x64);
-    if (rd32(0x4a95b4) && rd32(0x4a95c4) >= 0xf) blast_final(final_outer_hit, 0, 0x4a95c0, 0x92, 0x6b);
+    if (FB_GET(outer.part.health) && FB_GET(outer.open) >= 0xf) blast_final(final_outer_hit, 0, FB_AT(outer.part.x), 0x92, 0x6b);
     each_turret(blast_turret);
-    if (rd32(0x4a9990)) blast_final(final_core_hit, 0, 0x4a999c, 0x92, 0x6b);
+    if (FB_GET(core.part.health)) blast_final(final_core_hit, 0, FB_AT(core.part.x), 0x92, 0x6b);
     blast_enemies(9);
     blast_enemies(10);
     each_object4(blast_object4);
@@ -380,10 +380,10 @@ HAND_FN(4241f2)
     kill16(B3_AT(health), boss3_hit);
     kill_boss4();
     if (!B5_GET(behind)) kill16(B5_AT(health), boss5_hit);
-    kill32(0x4a95b4, final_outer_hit);
-    kill32(0x4a9774, final_dome_hit);
+    kill32(FB_AT(outer), final_outer_hit);
+    kill32(FB_AT(dome.health), final_dome_hit);
     each_turret(final_turret_die);
-    kill32(0x4a9990, final_core_hit);
+    kill32(FB_AT(core), final_core_hit);
     entry_regs_restore(&saved);
     x86_ret();
 }

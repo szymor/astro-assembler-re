@@ -170,27 +170,27 @@ HAND_FN(4135ba)
 }
 
 /*
- * Core_SetRecordFields (0x430874): the dword at 0x4a95d0 (0..3) selects which record
- * of a table at 0x4a9604.. gets its fixed fields. Flags: those of the compare
+ * Core_SetRecordFields (0x430874): the hull's attack (0..3) selects which of its
+ * four volleys gets its fixed fields. Flags: those of the compare
  * with 3.
  */
 HAND_FN(430874)
 {
-    const uint32_t sel = rd32(0x4a95d0u);
+    const uint32_t sel = FB_GET(outer.attack);
     if (sel == 0) {
-        wr16(0x4a9604u, 1); wr16(0x4a9608u, 0xc8); wr16(0x4a9606u, 0xa0);
+        FB_SET(outer.rings.volley.on, 1); FB_SET(outer.rings.volley.left, 0xc8); FB_SET(outer.rings.volley.from, 0xa0);
     }
     if (sel == 1) {
-        wr16(0x4a9616u, 1); wr16(0x4a961au, 0x140); wr16(0x4a9618u, 0x118);
-        wr16(0x4a9624u, 0xffa6); wr16(0x4a9626u, 0x10e);
+        FB_SET(outer.fans1.volley.on, 1); FB_SET(outer.fans1.volley.left, 0x140); FB_SET(outer.fans1.volley.from, 0x118);
+        FB_SET(outer.fans1.angles[0], 0xffa6); FB_SET(outer.fans1.angles[1], 0x10e);
     }
     if (sel == 2) {
-        wr16(0x4a963au, 1); wr16(0x4a963eu, 0x140); wr16(0x4a963cu, 0x118);
-        wr16(0x4a9648u, 0); wr16(0x4a964au, 0x168);
+        FB_SET(outer.fans2.volley.on, 1); FB_SET(outer.fans2.volley.left, 0x140); FB_SET(outer.fans2.volley.from, 0x118);
+        FB_SET(outer.fans2.angles[0], 0); FB_SET(outer.fans2.angles[1], 0x168);
     }
     if (sel == 3) {
-        wr16(0x4a9628u, 1); wr16(0x4a962cu, 0x140); wr16(0x4a962au, 0x118);
-        wr16(0x4a9636u, 0xff79); wr16(0x4a9638u, 0xff);
+        FB_SET(outer.fans3.volley.on, 1); FB_SET(outer.fans3.volley.left, 0x140); FB_SET(outer.fans3.volley.from, 0x118);
+        FB_SET(outer.fans3.angles[0], 0xff79); FB_SET(outer.fans3.angles[1], 0xff);
     }
     cmp32(sel, 3);
     x86_ret();

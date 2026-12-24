@@ -391,9 +391,9 @@ static bool bosses(void)
         }
         set16(R_EAX, 0);
     }
-    /* the boss at 0x4a9774: the player's hit only */
-    if (rd32(0x4a9774)) {
-        const uint16_t l = (uint16_t)(rd16(0x4a9780) - rd16(G_SCROLL_X) + 0x31), t = (uint16_t)((int16_t)rd16(0x4a9782) / 30 - 0x6a);
+    /* the last boss's dome: the player's hit only */
+    if (FB_GET(dome.health)) {
+        const uint16_t l = (uint16_t)(FB_GET(dome.gun.x) - rd16(G_SCROLL_X) + 0x31), t = (uint16_t)((int16_t)FB_GET(dome.gun.y) / 30 - 0x6a);
         set_box(l, (uint16_t)(l + 0x5a), t, (uint16_t)(t + 0x46));
         if (overlaps() && player_hit(0xc, 0x18)) return true;
         set16(R_EAX, 0);
