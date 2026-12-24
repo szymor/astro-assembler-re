@@ -125,13 +125,13 @@ typedef struct {
 #define NO_SPARKS 0x7f
 
 static const target
-    k_pickup   = {.handlers = 0x47091c, .count = 0x471006, .hit = pickup_hit, .no_spark = NO_SPARKS},
-    k_object1  = {.handlers = 0x470948, .count = 0x4711b6, .hit = object1_hit, .no_spark = NO_SPARKS, .blast_layer = 2, .blast_wear = 8},
-    k_object2  = {.handlers = 0x470974, .count = 0x496334, .hit = object2_hit, .no_spark = NO_SPARKS, .blast_layer = 2, .blast_wear = 10},
-    k_object3  = {.handlers = 0x4709a0, .count = 0x496650, .hit = object3_hit, .no_spark = NO_SPARKS, .blast_layer = 2, .blast_wear = 8},
-    k_object4  = {.handlers = 0x4709cc, .count = 0x4967fc, .hit = object4_hit, .no_spark = NO_SPARKS, .blast_layer = 2, .blast_wear = 8},
-    k_armoured = {.handlers = 0x470ad4, .count = 0x496eb8, .hit = armoured_hit, .tables = 0x470e56, .damage = {2, 0, 7, 3, 6, 4, 8, 0, 0, 0, 10},
-                  .alive = 0x1a, .blast_wear = 10},
+    k_pickup   = {.handlers = 0x47091c, .count = CAPSULES_CLOSED, .hit = pickup_hit, .no_spark = NO_SPARKS},
+    k_carrier  = {.handlers = 0x470948, .count = CARRIERS_COUNT, .hit = carrier_hit, .no_spark = NO_SPARKS, .blast_layer = 2, .blast_wear = 8},
+    k_object1  = {.handlers = 0x470974, .count = OBJECTS1_COUNT, .hit = object1_hit, .no_spark = NO_SPARKS, .blast_layer = 2, .blast_wear = 10},
+    k_object2  = {.handlers = 0x4709a0, .count = OBJECTS2_COUNT, .hit = object2_hit, .no_spark = NO_SPARKS, .blast_layer = 2, .blast_wear = 8},
+    k_object3  = {.handlers = 0x4709cc, .count = OBJECTS3_COUNT, .hit = object3_hit, .no_spark = NO_SPARKS, .blast_layer = 2, .blast_wear = 8},
+    k_armoured = {.handlers = 0x470ad4, .count = ARMOURED_COUNT, .hit = armoured_hit, .tables = 0x470e56, .damage = {2, 0, 7, 3, 6, 4, 8, 0, 0, 0, 10},
+                  .alive = offsetof(armoured_record, health), .blast_wear = 10},
     k_enemy1   = {.handlers = 0x4709f8, .count = ENEMIES1_COUNT, .hit = enemy1_hit, .tables = 0x470dc0, .damage = {4, 0, 10, 3, 6, 5, 8, 0, 0, 0, 3},
                   .layer = 1, .blast_layer = 1, .blast_wear = 6},
     k_enemy2   = {.handlers = 0x470a24, .count = ENEMIES2_COUNT, .hit = enemy2_hit, .tables = 0x470dde, .damage = {5, 0, 10, 4, 8, 7, 10, 0, 0, 0, 5},
@@ -172,7 +172,7 @@ static const target
                   .damage = {8, 0, 30, 14, 25, 7, 35, 0, 0, 0, 10}, .layer = 2, .alive = ALWAYS, .blast_wear = 10, .boss = true},
     k_core     = {.handlers = 0x470d10, .count = FB_AT(core), .count32 = true, .hit = final_core_hit, .tables = 0x470fd4,
                   .damage = {8, 0, 30, 14, 25, 7, 35, 0, 0, 0, 10}, .layer = 2, .alive = ALWAYS, .blast_wear = 10, .boss = true},
-    k_mover    = {.handlers = 0x470d94, .count = 0x4aa27c, .alive = ALWAYS, .blast_wear = 10},
+    k_mover    = {.handlers = 0x470d94, .count = MOVERS_COUNT, .alive = ALWAYS, .blast_wear = 10},
     /* those that only stop beams and sweeping ships: their end is brought on (absorbed, below) */
     k_shot     = {.handlers = 0x470898, .count = BULLETS_COUNT},
     k_hazard   = {.handlers = 0x4708c4, .count = HAZARDS_COUNT},
@@ -514,7 +514,7 @@ static state any(uint32_t e) { return rd16(e) ? TESTED : FREE; }
 static state only_1(uint32_t e) { return rd16(e) == 1 ? TESTED : FREE; }
 static state unless_6(uint32_t e) { return !rd16(e) ? FREE : F(6) ? SKIPPED : TESTED; }
 static state unless_14(uint32_t e) { return !rd16(e) ? FREE : F(0x14) ? SKIPPED : TESTED; }
-static state whole(uint32_t e) { return !rd16(e) ? FREE : rd16(e) != 1 || F(6) ? SKIPPED : TESTED; }
+static state whole(uint32_t e) { return !rd16(e) ? FREE : rd16(e) != 1 || GET(gun_object, e, no_fire) ? SKIPPED : TESTED; }
 static state bit_1(uint32_t e) { return !rd16(e) ? FREE : rd16(e) & 2 ? TESTED : SKIPPED; }
 
 /* Enemy shots, hazards and shapes, by their type records, until their end. */
@@ -558,11 +558,26 @@ static box shape_box(uint32_t e)
                  GET(shape_spec, ty, box_w), GET(shape_spec, ty, box_h));
 }
 
-static box pickup_box(uint32_t e) { return sized(F(2) - scroll() + 2, y30(e + 4) - 0x20, 0x28, 0xe); }
-static box object1_box(uint32_t e) { return sized(F(2) + 8 - scroll(), y30(e + 4) - 0x2c, 0x28, 0x24); }
-static box object2_box(uint32_t e) { return sized(y30(e + 0x10) - scroll() + F(0x24), y30(e + 0x12) + F(0x26), F(0x28), F(0x2a)); }
-static box object34_box(uint32_t e) { return sized(F(0xa) - scroll() + F(0x2e), y30(e + 0xc) + F(0x30), F(0x32), F(0x34)); }
-static box armoured_box(uint32_t e) { return sized(sar(F(2), 5) + F(0x1c) - scroll(), y30(e + 4) + F(0x1e), F(0x20), F(0x22)); }
+static box pickup_box(uint32_t e) { return sized(GET(capsule_record, e, x) - scroll() + 2, y30(AT(capsule_record, e, y)) - 0x20, 0x28, 0xe); }
+static box carrier_box(uint32_t e) { return sized(GET(carrier_record, e, x) + 8 - scroll(), y30(AT(carrier_record, e, y)) - 0x2c, 0x28, 0x24); }
+static box object1_box(uint32_t e)
+{
+    return sized(y30(AT(object1_record, e, x)) - scroll() + GET(object1_record, e, kind.box_x),
+                 y30(AT(object1_record, e, y)) + GET(object1_record, e, kind.box_y),
+                 GET(object1_record, e, kind.box_w), GET(object1_record, e, kind.box_h));
+}
+static box gun_object_box(uint32_t e)
+{
+    return sized(GET(gun_object, e, x) - scroll() + GET(gun_object, e, box_x),
+                 y30(AT(gun_object, e, y)) + GET(gun_object, e, box_y),
+                 GET(gun_object, e, box_w), GET(gun_object, e, box_h));
+}
+static box armoured_box(uint32_t e)
+{
+    return sized(sar(GET(armoured_record, e, x), 5) + GET(armoured_record, e, box_x) - scroll(),
+                 y30(AT(armoured_record, e, y)) + GET(armoured_record, e, box_y),
+                 GET(armoured_record, e, box_w), GET(armoured_record, e, box_h));
+}
 
 /* The enemy classes: as the register-level hitbox routines the contacts use (hitbox.c). */
 static box enemy1_box(uint32_t e)
@@ -746,12 +761,12 @@ static void pass_final(void)
 LIST(434c32, &k_shot,     BULLETS_COUNT, BULLETS, sizeof(bullet_record), shot_state, shot_target_box)
 LIST(434cc7, &k_hazard,   HAZARDS_COUNT, HAZARDS, sizeof(hazard_record), hazard_state, hazard_box)
 LIST(434d5c, &k_shape,    SHAPES_COUNT, SHAPES, sizeof(shape_record), shape_state, shape_box)
-LIST(434df0, &k_pickup,   0x471006, 0x51f3b8, 0x08, only_1, pickup_box)
-LIST(434e68, &k_object1,  0x4711b6, 0x528f14, 0x14, only_1, object1_box)
-LIST(434ee0, &k_object2,  0x496334, 0x52a908, 0x44, unless_6, object2_box)
-LIST(434f67, &k_object3,  0x496650, 0x52aba2, 0x52, whole, object34_box)
-LIST(434fec, &k_object4,  0x4967fc, 0x52aed4, 0x54, whole, object34_box)
-LIST(435071, &k_armoured, 0x496eb8, 0x52b224, 0x4c, bit_1, armoured_box)
+LIST(434df0, &k_pickup,   CAPSULES_CLOSED, CAPSULES, sizeof(capsule_record), only_1, pickup_box)
+LIST(434e68, &k_carrier,  CARRIERS_COUNT, CARRIERS, sizeof(carrier_record), only_1, carrier_box)
+LIST(434ee0, &k_object1,  OBJECTS1_COUNT, OBJECTS1, sizeof(object1_record), unless_6, object1_box)
+LIST(434f67, &k_object2,  OBJECTS2_COUNT, OBJECTS2, sizeof(object2_record), whole, gun_object_box)
+LIST(434fec, &k_object3,  OBJECTS3_COUNT, OBJECTS3, sizeof(object3_record), whole, gun_object_box)
+LIST(435071, &k_armoured, ARMOURED_COUNT, ARMOURED, sizeof(armoured_record), bit_1, armoured_box)
 LIST(4350f4, &k_enemy1,   ENEMIES1_COUNT, ENEMIES1, sizeof(enemy1_record), any, enemy1_box)
 LIST(43514c, &k_enemy2,   ENEMIES2_COUNT, ENEMIES2, sizeof(enemy2_record), unless_6, enemy2_box)
 LIST(4351ae, &k_enemy3,   ENEMIES3_COUNT, ENEMIES3, sizeof(enemy3_record), unless_6, enemy3_box)

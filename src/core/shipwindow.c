@@ -34,12 +34,6 @@
 #define G_FACE_CENTRE   0x4b4618u
 #define G_COUNT         0x46ffa4u   /* word: vertices to rotate, then faces to draw */
 
-#define P1_PART_TIME    0x4b063cu   /* word, one per player: the part's countdown */
-#define G_PART          0x4b0624u   /* dword: the part collected last, */
-#define G_PART_ROWS     0x4b0630u   /* word: its picture's rows */
-#define G_PART_PICTURE  0x4b0632u   /* dword: and the picture */
-#define G_PART_OFFSET   0x4b0638u   /* dword: its place in the window */
-#define G_PART_PLACES   0x4b0640u   /* words: its place in the list, by part */
 #define SHIP_PICTURES   0x2ec0du    /* in the arena: the ships with no part, 0x900 bytes each */
 
 /* What differs between the players besides the fields. */
@@ -60,8 +54,8 @@ void ship_window_open(unsigned p)
 /* Core_MaskBlit (0x415a58): the collected part into player p's list. */
 static void part_into_list(unsigned p)
 {
-    const uint32_t place = rd16(G_PART_PLACES + 2 * rd32(G_PART));
-    mask_rows(place + k_side[p].list + 4 + rd32(G_ARENA_BASE), rd32(G_PART_PICTURE), rd16(G_PART_ROWS), 4, 8, 0x370,
+    const uint32_t place = SP_GET(list_places[SP_GET(collected)]);
+    mask_rows(place + k_side[p].list + 4 + rd32(G_ARENA_BASE), SP_GET(picture), SP_GET(h), 4, 8, 0x370,
               0x20);
 }
 
@@ -158,7 +152,7 @@ void ship_window_select(unsigned p)
         return;
     }
     if (PL_GET(p, window) == 2) {                      /* a part was being shown */
-        wr16(P1_PART_TIME + 2 * p, 0);
+        SP_SET(time[p], 0);
         part_into_list(p);
     }
     PL_SET(p, window, 1);
@@ -207,10 +201,9 @@ static bool can_assemble(unsigned p)
  * window closes. False when it has. */
 static bool show_part(unsigned p)
 {
-    const uint32_t time = P1_PART_TIME + 2 * p;
-    if (!rd16(time)) wr16(time, 0x90);
-    const uint16_t left = (uint16_t)(rd16(time) - 1);
-    wr16(time, left);
+    if (!SP_GET(time[p])) SP_SET(time[p], 0x90);
+    const uint16_t left = (uint16_t)(SP_GET(time[p]) - 1);
+    SP_SET(time[p], left);
     if (!left) {
         PL_SET(p, turned, 0);
         PL_SET(p, window, 0);
@@ -218,8 +211,8 @@ static bool show_part(unsigned p)
     }
     if (left == 0x4b) part_into_list(p);
     else if (left > 0x4b && (left & 8))
-        mask_rows(rd32(G_FRAME_BUFFER) + k_side[p].screen + 4 + rd32(G_PART_OFFSET), rd32(G_PART_PICTURE),
-                  rd16(G_PART_ROWS), 4, 4, 0x140, 0x20);
+        mask_rows(rd32(G_FRAME_BUFFER) + k_side[p].screen + 4 + SP_GET(place), SP_GET(picture),
+                  SP_GET(h), 4, 4, 0x140, 0x20);
     return true;
 }
 

@@ -157,11 +157,11 @@ static void find_targets(void)
         r = next_live(r, sizeof(enemy3_record));
         if (!GET(enemy3_record, r, far)) target(sx(GET(enemy3_record, r, x) - 0x16u - scroll) << 5, (s16(AT(enemy3_record, r, y)) - 0x13) << 5);
     }
-    r = 0x51f3b8;                                    /* capsules (state 1) */
-    for (uint16_t n = rd16(0x471006); n; n--) {
-        r = next_one(r, 8);
-        if (rd16(r + 4) & 0x8000) continue;
-        target((s16(r + 2) - (int32_t)(scroll - 2)) << 5, (int32_t)((rd16(r + 4) << 6) / 0x3c - 0x540));
+    r = CAPSULES;                                    /* capsules (state 1) */
+    for (uint16_t n = rd16(CAPSULES_CLOSED); n; n--) {
+        r = next_one(r, sizeof(capsule_record));
+        if (GET(capsule_record, r, y) & 0x8000) continue;
+        target((s16(AT(capsule_record, r, x)) - (int32_t)(scroll - 2)) << 5, (int32_t)((GET(capsule_record, r, y) << 6) / 0x3c - 0x540));
     }
     r = ENEMIES4;                                    /* class 4 */
     for (uint16_t n = rd16(ENEMIES4_COUNT); n; n--) {
@@ -169,10 +169,10 @@ static void find_targets(void)
         target_box((uint32_t)(s16(AT(enemy4_record, r, x)) >> 5) - scroll + GET(enemy4_record, r, kind.w),
                    (uint32_t)(2 * s16(AT(enemy4_record, r, y))) + GET(enemy4_record, r, kind.h));
     }
-    r = 0x528f14;                                    /* items (state 1) */
-    for (uint16_t n = rd16(0x4711b6); n; n--) {
-        r = next_one(r, 0x14);
-        target((s16(r + 2) - (int32_t)(scroll - 2)) << 5, (int32_t)((rd16(r + 4) << 6) / 0x3c - 0x580));
+    r = CARRIERS;                                    /* carriers (state 1) */
+    for (uint16_t n = rd16(CARRIERS_COUNT); n; n--) {
+        r = next_one(r, sizeof(carrier_record));
+        target((s16(AT(carrier_record, r, x)) - (int32_t)(scroll - 2)) << 5, (int32_t)((GET(carrier_record, r, y) << 6) / 0x3c - 0x580));
     }
     r = ENEMIES5;                                    /* class 5 */
     for (uint16_t n = rd16(ENEMIES5_COUNT); n; n--) {
@@ -208,17 +208,18 @@ static void find_targets(void)
         target_box(rd16(AT(enemy8_record, r, x) + 2) - scroll + GET(enemy8_record, r, w),
                    rd16(AT(enemy8_record, r, y) + 2) + GET(enemy8_record, r, h));
     }
-    r = 0x52a908;                                    /* the objects at 0x52a908 */
-    for (uint16_t n = rd16(0x496334); n; n--) {
-        r = next_live(r, 0x44);
-        if (rd16(r + 6)) continue;
-        target_box(div30(r + 0x10) - scroll + rd16(r + 0x20), div30(r + 0x12) + rd16(r + 0x22));
+    r = OBJECTS1;                                    /* objects 1 */
+    for (uint16_t n = rd16(OBJECTS1_COUNT); n; n--) {
+        r = next_live(r, sizeof(object1_record));
+        if (GET(object1_record, r, no_fire)) continue;
+        target_box(div30(AT(object1_record, r, x)) - scroll + GET(object1_record, r, kind.w),
+                   div30(AT(object1_record, r, y)) + GET(object1_record, r, kind.h));
     }
-    r = 0x52aba2;                                    /* the objects at 0x52aba2 (state 1) */
-    for (uint16_t n = rd16(0x496650); n; n--) {
-        r = next_live(r, 0x52);
-        if (rd16(r) != 1 || rd16(r + 6)) continue;
-        target_box(rd16(r + 0xa) - scroll + rd16(r + 0x2a), div30(r + 0xc) + rd16(r + 0x2c));
+    r = OBJECTS2;                                    /* objects 2 (state 1) */
+    for (uint16_t n = rd16(OBJECTS2_COUNT); n; n--) {
+        r = next_live(r, sizeof(object2_record));
+        if (GET(gun_object, r, state) != 1 || GET(gun_object, r, no_fire)) continue;
+        target_box(GET(gun_object, r, x) - scroll + GET(gun_object, r, w), div30(AT(gun_object, r, y)) + GET(gun_object, r, h));
     }
     if (B2_GET(health))
         target(sar((int32_t)B2_GET(x), 10) - 0x2c0, sar((int32_t)B2_GET(y), 10) - 0x260);
@@ -228,11 +229,11 @@ static void find_targets(void)
         target_box((uint32_t)sar((int32_t)GET(enemy9_record, r, x), 15) - scroll + GET(enemy9_record, r, kind.w),
                    (uint32_t)sar((int32_t)GET(enemy9_record, r, y), 15) + GET(enemy9_record, r, kind.h));
     }
-    r = 0x52aed4;                                    /* the objects at 0x52aed4 (state 1) */
-    for (uint16_t n = rd16(0x4967fc); n; n--) {
-        r = next_live(r, 0x54);
-        if (rd16(r) != 1 || rd16(r + 6)) continue;
-        target_box(rd16(r + 0xa) - scroll + rd16(r + 0x2a), div30(r + 0xc) + rd16(r + 0x2c));
+    r = OBJECTS3;                                    /* objects 3 (state 1) */
+    for (uint16_t n = rd16(OBJECTS3_COUNT); n; n--) {
+        r = next_live(r, sizeof(object3_record));
+        if (GET(gun_object, r, state) != 1 || GET(gun_object, r, no_fire)) continue;
+        target_box(GET(gun_object, r, x) - scroll + GET(gun_object, r, w), div30(AT(gun_object, r, y)) + GET(gun_object, r, h));
     }
     r = ENEMIES10;                                   /* class 10 */
     for (uint16_t n = rd16(ENEMIES10_COUNT); n; n--) {

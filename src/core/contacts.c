@@ -633,29 +633,29 @@ static void contacts(unsigned p, uint32_t esp)
  * counts them. */
 static void pickups(void)
 {
-    uint16_t bp = rd16(0x47100a);
+    uint16_t bp = rd16(PICKUPS_COUNT);
     set16(R_EBP, bp);
     if (!bp) return;
-    uint32_t e = 0x51f3b8;
+    uint32_t e = CAPSULES;
     set32(R_EDI, e);
     do {
-        do e += 8; while (rd16(e) != 0x10 || rd16(e + 6) == 0x8000);
+        do e += sizeof(capsule_record); while (GET(capsule_record, e, state) != 0x10 || GET(capsule_record, e, contents) == 0x8000);
         set32(R_EDI, e);
-        const int16_t top = (int16_t)((int16_t)rd16(e + 4) / 30 - 0x22);
-        set16(R_EDX, (uint32_t)((int16_t)rd16(e + 4) % 30));
+        const int16_t top = (int16_t)((int16_t)GET(capsule_record, e, y) / 30 - 0x22);
+        set16(R_EDX, (uint32_t)((int16_t)GET(capsule_record, e, y) % 30));
         set16(R_EAX, (uint32_t)top);
         set16(R_EBX, (uint32_t)(top + 0x14));
-        set16(R_ECX, (uint32_t)(0xc + rd16(e + 2) - rd16(G_SCROLL_X)));
+        set16(R_ECX, (uint32_t)(0xc + GET(capsule_record, e, x) - rd16(G_SCROLL_X)));
         set16(R_EDX, (uint32_t)(r16(R_ECX) + 0x1a));
         if (overlaps()) {
             sound(0x4476a3, 0);
-            const uint32_t kind = rd16(e + 6);
+            const uint32_t kind = GET(capsule_record, e, contents);
             wr32(G_HANDLER, rd32(rd32(rd32(G_SHOT_OWNER) + 0x47100cu) + kind * 4));   /* (the original calls it) */
             pickup_take(rd32(G_SHOT_OWNER) ? 1 : 0, kind, (uint16_t)r16(R_ECX), (uint16_t)top);
             set32(R_EDI, e);
             set16(R_EBP, bp);
-            wr16(e + 6, 0x8000);
-            wr16(0x47100a, (uint16_t)(rd16(0x47100a) - 1));
+            SET(capsule_record, e, contents, 0x8000);
+            wr16(PICKUPS_COUNT, (uint16_t)(rd16(PICKUPS_COUNT) - 1));
         }
         set16(R_EBP, --bp);
     } while (bp);
@@ -690,20 +690,20 @@ static bool part_piece(uint16_t dir, uint16_t x, uint16_t y, uint32_t frames, ui
     return true;
 }
 
-/* Part_Collect (0x4346d4): the floating ship part (0x4b0620: part + 1),
+/* Part_Collect (0x4346d4): the floating ship part (ship_part_state),
  * touched: two sparks fly off, a sound by ship, and the part is the
  * player's: the ship window opens on its ship's row (moving towards it),
  * its bit is set, a set of three completes its ship, and the window's
  * pictures of the ships whose sets are partly collected are redrawn. */
 static void part_collect(unsigned p)
 {
-    if (!rd8(0x4b0620)) return;
-    set16(R_EAX, (uint16_t)(0x5dc + rd16(0x4b062a)));
-    const uint16_t q = (uint16_t)((uint16_t)(0x5dc + rd16(0x4b062a)) / 0x1e);
-    set16(R_EDX, (uint16_t)((uint16_t)(0x5dc + rd16(0x4b062a)) % 0x1e));
+    if (!SP_GET(which)) return;
+    set16(R_EAX, (uint16_t)(0x5dc + SP_GET(y)));
+    const uint16_t q = (uint16_t)((uint16_t)(0x5dc + SP_GET(y)) / 0x1e);
+    set16(R_EDX, (uint16_t)((uint16_t)(0x5dc + SP_GET(y)) % 0x1e));
     set16(R_EAX, (uint16_t)(q - 0x20));
-    set16(R_EBX, (uint16_t)(q - 0x20 + 2 * rd16(0x4b0630) - 0x16));
-    set16(R_ECX, (uint16_t)(0xe + rd16(0x4b0628) - rd16(G_SCROLL_X)));
+    set16(R_EBX, (uint16_t)(q - 0x20 + 2 * SP_GET(h) - 0x16));
+    set16(R_ECX, (uint16_t)(0xe + SP_GET(x) - rd16(G_SCROLL_X)));
     set16(R_EDX, (uint16_t)(r16(R_ECX) + 4));
     if (!overlaps()) return;
     const uint16_t px = (uint16_t)((int16_t)(uint16_t)(r16(R_ECX) + r16(R_EDX)) >> 2);
@@ -714,14 +714,14 @@ static void part_collect(unsigned p)
         part_piece(0xfffe, px, py, 0x4abc6c, 0xffdc);
     }
     /* 0x43492e: the sound of the part's ship */
-    const uint32_t part = rd8(0x4b0620) - 1u;
+    const uint32_t part = SP_GET(which) - 1u;
     set32(R_EAX, part / 9);
     set16(R_EDX, part % 9);
     cue_ecx(rd32((part / 9) * 4 + 0x4bbab3u), 0);
     /* 0x434961 / 0x434a73: the player's window */
     PL_SET(p, window, 2);
     if (!PL_GET(p, turned)) ship_window_open(p);
-    wr32(0x4b0624, part);
+    SP_SET(collected, part);
     const uint16_t row = (uint16_t)((part / 3 + 1) * 0x50);
     uint16_t dir = 0xfff0;
     PL_SET(p, window_sel, (uint16_t)(PL_GET(p, window_sel) & 0xfff0));
@@ -733,7 +733,7 @@ static void part_collect(unsigned p)
     }
     PL_SET(p, window_slot, dir);
     PL_SET(p, window_cur, row);
-    wr8(0x4b0620, 0);
+    SP_SET(which, 0);
     /* its bit; a set of three completes the ship */
     const uint32_t parts = PL_AT(p, parts), done = PL_AT(p, parts_done);
     wr8(parts + (part >> 3), (uint8_t)(rd8(parts + (part >> 3)) | (1u << (part & 7))));

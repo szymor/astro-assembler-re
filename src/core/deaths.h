@@ -43,10 +43,10 @@ void final_turret_hit(uint32_t e, const blow *b);    /* 0x43f263 */
 void final_core_hit(uint32_t e, const blow *b);      /* 0x43f66e */
 /* These go at the first hit, whatever its damage (b may be NULL). */
 void pickup_hit(uint32_t e, const blow *b);          /* 0x437774 */
-void object1_hit(uint32_t e, const blow *b);         /* 0x4379a8 */
-void object2_hit(uint32_t e, const blow *b);         /* 0x437c3a */
-void object3_hit(uint32_t e, const blow *b);         /* 0x437ea0 */
-void object4_hit(uint32_t e, const blow *b);         /* 0x4384b7 */
+void carrier_hit(uint32_t e, const blow *b);         /* 0x4379a8 */
+void object1_hit(uint32_t e, const blow *b);         /* 0x437c3a */
+void object2_hit(uint32_t e, const blow *b);         /* 0x437ea0 */
+void object3_hit(uint32_t e, const blow *b);         /* 0x4384b7 */
 
 /* The record at e, an enemy of class 1..10, dies at once: its points (or the
  * bonus they are worth), its death handler, and the record is free. */

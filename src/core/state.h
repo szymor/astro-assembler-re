@@ -1509,3 +1509,213 @@ LAYOUT_AT(final_state, core, 0x3dc);
 #define FB_GET(f)           GET(final_state, FINAL, f)
 #define FB_SET(f, v)        SET(final_state, FINAL, f, v)
 #define FB_AT(f)            AT(final_state, FINAL, f)
+
+/* ---- the capsules and the ship part ---------------------------------------------- */
+#pragma pack(push, 1)
+
+/* A capsule, then the pickup it lets out. */
+typedef struct {
+    uint16_t state;             /* 0 free, 1 closed, 2.. opening, 0x10 open */
+    uint16_t x, y;              /* half pixels of the level, 1/30 of them */
+    uint16_t contents;          /* a ship part (high byte) or a pickup (low); 0x8000: nothing */
+} capsule_record;
+
+/* The ship part that floats on the screen, and what the ship window shows of
+ * the one collected last. */
+typedef struct {
+    uint8_t which, pad_01[3];   /* 1 to 27; 0: none */
+    uint32_t collected;         /* the last one, from 0 */
+    uint16_t x, y;
+    uint16_t spark_y, spark_x;  /* 0x0c */
+    uint16_t h;
+    uint32_t picture;           /* its data */
+    uint16_t hold;              /* 0x16: frames it sparkles and follows the fast landscape */
+    uint32_t place;             /* in the ship window */
+    uint16_t time[2];           /* 0x1c: by player, it blinks in the window */
+    uint16_t list_places[27];   /* by part */
+    uint16_t pad_56;
+} ship_part_state;
+
+typedef struct {
+    uint16_t up, h;             /* from the capsule's y */
+    uint16_t spark_y, spark_x;
+    uint32_t picture, place;    /* offsets */
+} ship_part_kind;
+
+/* ---- the level script's objects -------------------------------------------------- */
+
+/* A carrier: it follows a list of steps, or falls, shot down. */
+typedef struct {
+    uint16_t state;             /* 0 free, 1 whole, 2 falling */
+    uint16_t x, y;              /* y in 1/30 half pixels */
+    uint16_t dx, dy;            /* falling: the frames (from below 0), the body's picture */
+    uint16_t frames;            /* of the step; 0: for good */
+    uint32_t steps;             /* x and y step and their frames, 6 bytes each */
+    uint16_t light;             /* 0x10: its picture */
+    uint16_t fire_left;
+} carrier_record;
+
+/* The part of objects 1 their templates hold. */
+typedef struct {
+    uint32_t pictures, sprites;
+    uint16_t w, h;
+    uint16_t box_x, box_y, box_w, box_h;
+    uint32_t points, handler;   /* 0x14 */
+    uint16_t gun_x, gun_y, shot_type;
+    uint16_t fires, last, first;        /* 0x22: pictures: the one that fires, the last, the first */
+    uint16_t every;             /* frames per picture */
+} object1_kind;
+
+typedef struct {
+    uint16_t state;             /* 0 free */
+    uint32_t moves;             /* the list: 10 bytes each, copied to no_fire .. dy; -1 ends it */
+    uint16_t no_fire, picture, frames;
+    uint16_t dx, dy;            /* 0x0c */
+    uint16_t x, y;              /* 1/30 half pixels */
+    uint16_t fire_left, fire_delay;
+    object1_kind kind;          /* 0x18 */
+    uint16_t clock;             /* frames of the picture */
+} object1_record;
+
+/* What objects 2 and 3 begin with. */
+typedef struct {
+    uint16_t state;             /* 0 free, 1 whole, 2 shot down */
+    uint32_t pairs;             /* the list of (no_fire, frames) */
+    uint16_t no_fire, frames;
+    uint16_t x, y;              /* 0x0a: y in 1/30 half pixels */
+    uint16_t picture;
+    uint16_t clock;             /* frames of the picture (shot down: from below 0) */
+    uint16_t fire_left, fire_delay;
+    uint16_t angle, step, shots;        /* 0x16: the fan's or ring's */
+    uint16_t mode;              /* low byte: 0 bullets, 1 a fan, 2 a hazard, 3 a ring of them;
+                                 * bit 15: fire_left goes down one a frame */
+    uint32_t pictures, end_pictures, sprites;   /* 0x1e: from here on by template */
+    uint16_t w, h;              /* 0x2a */
+    uint16_t box_x, box_y, box_w, box_h;
+    uint32_t points, handler;   /* 0x36 */
+    uint16_t gun_x, gun_y, shot_type;
+} gun_object;
+
+typedef struct {
+    gun_object o;
+    uint16_t rest, fires, starts;       /* 0x44: pictures: at rest, the one that fires, the first */
+    uint16_t end_picture;
+    uint16_t every, end_every;  /* frames per picture */
+    uint16_t shot_max;          /* the shots' fastest speed */
+} object2_record;
+
+typedef struct {
+    gun_object o;
+    uint16_t end_picture, end_every;    /* 0x44 */
+    uint16_t radius;            /* of the gun from the centre */
+    uint16_t centre_y;          /* 1/30 half pixels below y */
+    uint16_t shot_max;
+    uint16_t to, way, direction;        /* 0x4e: 1/72 turns */
+} object3_record;
+
+/* Animated sprites that scroll with the level (the last one's). */
+typedef struct {
+    uint16_t used, x, y;
+    uint32_t wait;              /* frames before it appears */
+    uint32_t at, start;         /* in its list of sprites (-1 starts again) */
+    uint32_t list, sprites;     /* 0x12 */
+    uint16_t w, h;
+    uint16_t blend;             /* 8 + the colour table's offset; less: solid */
+} object4_record;
+
+/* The armoured objects. */
+typedef struct {
+    uint16_t flags;             /* 0 free; bits: 1 can be hit, 2 follows its steps, 3 has a plate */
+    uint16_t x, y;              /* 1/32 and 1/30 half pixels */
+    uint16_t flash, flash_from; /* counts down by 2, choosing the picture */
+    uint32_t flash_pictures, pictures, sprites;         /* 0x0a */
+    uint16_t w, h;
+    uint16_t health;            /* 0x1a */
+    uint16_t box_x, box_y, box_w, box_h;
+    uint32_t points, handlers[2];       /* 0x24 */
+    uint16_t plate_least, per_plate;    /* 0x30: a new plate: this and health / per_plate */
+    uint16_t per_puff;          /* health lost for each smoke particle */
+    uint16_t smoke_x, smoke_y, smoke_flags;
+    uint16_t plate, full_health;        /* 0x3c */
+    uint16_t dx, dy, frames;    /* 0x40 */
+    uint32_t steps;             /* x and y step and their frames, 6 bytes each */
+    uint16_t blend;             /* as object4_record's */
+} armoured_record;
+
+/* The moving objects of movers.c. */
+typedef struct {
+    uint32_t age;               /* frames lived; 0 free */
+    uint32_t x, y;              /* 1/0x8000 and 1/0x10000 pixels */
+    uint32_t dx, dy;
+    uint32_t frame, last;       /* 0x14: byte offsets */
+    uint32_t sprites, frames;   /* 0x1c: their data, and its offsets by frame */
+    uint16_t box_x, box_y, box_w, box_h;        /* boxed; else two dwords: the outlines' offsets by frame, their data */
+    uint32_t every;             /* 0x2c: frames per picture */
+    uint32_t frame_step;
+    uint32_t w, h;
+    uint32_t target_x, target_y;        /* 0x3c */
+    uint16_t boxed;
+} mover_record;
+
+#pragma pack(pop)
+
+_Static_assert(sizeof(capsule_record) == 8, "capsule_record is 8 bytes");
+_Static_assert(sizeof(ship_part_state) == 0x58, "ship_part_state is 0x58 bytes");
+_Static_assert(sizeof(ship_part_kind) == 0x10, "ship_part_kind is 0x10 bytes");
+_Static_assert(sizeof(carrier_record) == 0x14, "carrier_record is 0x14 bytes");
+_Static_assert(sizeof(object1_kind) == 0x2a, "object1_kind is 0x2a bytes");
+_Static_assert(sizeof(object1_record) == 0x44, "object1_record is 0x44 bytes");
+_Static_assert(sizeof(gun_object) == 0x44, "gun_object is 0x44 bytes");
+_Static_assert(sizeof(object2_record) == 0x52, "object2_record is 0x52 bytes");
+_Static_assert(sizeof(object3_record) == 0x54, "object3_record is 0x54 bytes");
+_Static_assert(sizeof(object4_record) == 0x20, "object4_record is 0x20 bytes");
+_Static_assert(sizeof(armoured_record) == 0x4c, "armoured_record is 0x4c bytes");
+_Static_assert(sizeof(mover_record) == 0x46, "mover_record is 0x46 bytes");
+LAYOUT_AT(ship_part_state, hold, 0x16);
+LAYOUT_AT(ship_part_state, time, 0x1c);
+LAYOUT_AT(ship_part_state, list_places, 0x20);
+LAYOUT_AT(object1_record, dx, 0x0c);
+LAYOUT_AT(object1_record, kind, 0x18);
+LAYOUT_AT(object1_record, kind.points, 0x2c);
+LAYOUT_AT(object1_record, kind.fires, 0x3a);
+LAYOUT_AT(gun_object, x, 0x0a);
+LAYOUT_AT(gun_object, angle, 0x16);
+LAYOUT_AT(gun_object, pictures, 0x1e);
+LAYOUT_AT(gun_object, w, 0x2a);
+LAYOUT_AT(gun_object, points, 0x36);
+LAYOUT_AT(object3_record, to, 0x4e);
+LAYOUT_AT(object4_record, list, 0x12);
+LAYOUT_AT(armoured_record, flash_pictures, 0x0a);
+LAYOUT_AT(armoured_record, health, 0x1a);
+LAYOUT_AT(armoured_record, points, 0x24);
+LAYOUT_AT(armoured_record, plate, 0x3c);
+LAYOUT_AT(mover_record, frame, 0x14);
+LAYOUT_AT(mover_record, box_x, 0x24);
+LAYOUT_AT(mover_record, every, 0x2c);
+LAYOUT_AT(mover_record, target_x, 0x3c);
+
+#define CAPSULES            0x51f3b8u   /* @place capsule_record 51f3c0 16 */
+#define CAPSULES_CLOSED     0x471006u   /* words: how many are closed, */
+#define CAPSULES_OPENED     0x471008u   /* how many are not, */
+#define PICKUPS_COUNT       0x47100au   /* and the pickups not taken yet */
+#define SHIP_PART           0x4b0620u   /* @place ship_part_state 4b0620 1 */
+#define SHIP_PART_KINDS     0x4b0678u   /* @place ship_part_kind 4b0678 27: (the first, by part) */
+#define SP_GET(f)           GET(ship_part_state, SHIP_PART, f)
+#define SP_SET(f, v)        SET(ship_part_state, SHIP_PART, f, v)
+#define SP_AT(f)            AT(ship_part_state, SHIP_PART, f)
+
+#define CARRIERS            0x528f14u   /* @place carrier_record 528f28 10 */
+#define CARRIERS_COUNT      0x4711b6u   /* the whole ones */
+#define CARRIERS_FALLING    0x4711b8u
+#define OBJECTS1            0x52a908u   /* @place object1_record 52a94c 10 */
+#define OBJECTS1_COUNT      0x496334u
+#define OBJECTS2            0x52aba2u   /* @place object2_record 52abf4 10 */
+#define OBJECTS2_COUNT      0x496650u
+#define OBJECTS3            0x52aed4u   /* @place object3_record 52af28 10 */
+#define OBJECTS3_COUNT      0x4967fcu
+#define OBJECTS4            0x52d0a8u   /* @place object4_record 52d0c8 4 */
+#define OBJECTS4_COUNT      0x4a9528u
+#define ARMOURED            0x52b224u   /* @place armoured_record 52b270 20 */
+#define ARMOURED_COUNT      0x496eb8u
+#define MOVERS              0x51bfa2u   /* @place mover_record 51bfe8 100 */
+#define MOVERS_COUNT        0x4aa27cu

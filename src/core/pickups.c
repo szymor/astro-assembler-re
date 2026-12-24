@@ -1,10 +1,10 @@
 /*
  * The capsules and what is in them (stage C, docs/plan.md), in plain C.
  *
- * A capsule (0x51f3b8, 8 bytes: state, x, y, contents; state 1 until it is
- * shot, then 2 to 0x10 while it opens) moves down with the landscape. Open, it
- * lets out a ship part (the contents' high byte, 1 to 0x1b; one at a time, at
- * 0x4b0620) or becomes a pickup (the low byte; 0xff: chosen by what the player
+ * A capsule (capsule_record, state.h; state 1 until it is shot, then 2 to 0x10
+ * while it opens) moves down with the landscape. Open, it
+ * lets out a ship part (the contents' high byte, 1 to 0x1b; one at a time,
+ * ship_part_state) or becomes a pickup (the low byte; 0xff: chosen by what the player
  * needs). The contacts (contacts.c) find what a player touches.
  *
  * The original has two tables of 32 handlers (0x471014, a player each); they
@@ -16,9 +16,6 @@
 #include "pickups.h"
 #include "render.h"
 
-#define G_CLOSED      0x471006u  /* words: how many capsules are closed, */
-#define G_OPENED      0x471008u  /* how many are not, */
-#define G_PICKUPS     0x47100au  /* and the pickups not taken yet */
 #define G_SPEEDS_OUT  0x4711b4u  /* word: the speed pickups given because the ship is slow */
 #define G_MIX         0x471194u  /* 16 bytes: the kinds to choose from */
 #define G_ADVANCE     0x4b1f98u  /* word: this frame's scroll */
@@ -26,25 +23,10 @@
 #define G_SPEED_LIST  0x46ffc0u  /* dword: its position */
 #define G_ALONE       0x470004u  /* dword: the pickups are chosen for player 2 */
 
-/* A capsule's fields. */
-#define STATE    0u
-#define AT_X     2u              /* pixels of the level */
-#define AT_Y     4u              /* 1/30 pixels */
-#define CONTENTS 6u
+/* A capsule's state and contents. */
 #define CLOSED   1
 #define OPEN     0x10
 #define EMPTY    0x8000u
-
-/* The ship part that floats on the screen. */
-#define PART         0x4b0620u   /* byte: which (1-27), 0 none */
-#define PART_X       0x4b0628u   /* words */
-#define PART_Y       0x4b062au
-#define PART_SPARK_Y 0x4b062cu
-#define PART_SPARK_X 0x4b062eu
-#define PART_H       0x4b0630u
-#define PART_PICTURE 0x4b0632u   /* dword */
-#define PART_HOLD    0x4b0636u   /* word: frames it sparkles and follows the fast landscape */
-#define PART_38      0x4b0638u   /* dword */
 
 
 static bool for_player2(void) { return rd32(G_ALONE) != 0; }
@@ -235,41 +217,41 @@ static uint8_t choose(unsigned p)
  * have it. */
 static void release_part(uint32_t e, uint8_t n)
 {
-    wr8(PART, n);
+    SP_SET(which, n);
     const uint32_t bit = 1u << (n - 1);
     if (PL_GET(0, parts) & PL_GET(1, parts) & bit) {
-        wr8(PART, 0);
+        SP_SET(which, 0);
         return;
     }
-    const uint32_t k = 0x4b0678u + 0x10u * (n - 1);                 /* y, height, spark y, x, picture, ? */
-    wr16(PART_X, (uint16_t)(rd16(e + AT_X) + 0xa));
-    wr16(PART_Y, (uint16_t)(rd16(e + AT_Y) - rd16(k)));
-    wr16(PART_H, rd16(k + 2));
-    wr16(PART_SPARK_Y, rd16(k + 4));
-    wr16(PART_SPARK_X, rd16(k + 6));
-    wr32(PART_PICTURE, rd32(G_ARENA_BASE) + 0x33dcdu + rd32(k + 8));
-    wr32(PART_38, rd32(k + 0xc));
-    wr16(PART_HOLD, 0x4f);
+    const uint32_t k = SHIP_PART_KINDS + (uint32_t)sizeof(ship_part_kind) * (n - 1);
+    SP_SET(x, (uint16_t)(GET(capsule_record, e, x) + 0xa));
+    SP_SET(y, (uint16_t)(GET(capsule_record, e, y) - GET(ship_part_kind, k, up)));
+    SP_SET(h, GET(ship_part_kind, k, h));
+    SP_SET(spark_y, GET(ship_part_kind, k, spark_y));
+    SP_SET(spark_x, GET(ship_part_kind, k, spark_x));
+    SP_SET(picture, rd32(G_ARENA_BASE) + 0x33dcdu + GET(ship_part_kind, k, picture));
+    SP_SET(place, GET(ship_part_kind, k, place));
+    SP_SET(hold, 0x4f);
 }
 
 /* A capsule is open now. */
 static void opened(uint32_t e)
 {
-    const uint16_t contents = rd16(e + CONTENTS);
+    const uint16_t contents = GET(capsule_record, e, contents);
     const uint8_t part = (uint8_t)(contents >> 8);
     if (contents == EMPTY) return;
     if (part && part <= 0x1b) {
         if (!rd16(G_SPEED_LIST_ON)) release_part(e, part);
-        wr16(e + CONTENTS, EMPTY);
+        SET(capsule_record, e, contents, EMPTY);
         return;
     }
-    add16_at(G_PICKUPS, 1);
-    wr8(e + CONTENTS + 1, 0);
+    add16_at(PICKUPS_COUNT, 1);
+    wr8(AT(capsule_record, e, contents) + 1, 0);
     const unsigned p = for_player2();
-    if ((uint8_t)contents == 0xff) wr8(e + CONTENTS, choose(p));
+    if ((uint8_t)contents == 0xff) wr8(AT(capsule_record, e, contents), choose(p));
     /* Some give a slow ship a speed pickup instead, one at a time. */
     if (part == 0xff && rd16(PL_AT(p, speed)) <= 2 && !rd16(G_SPEEDS_OUT)) {
-        wr16(e + CONTENTS, 6);
+        SET(capsule_record, e, contents, 6);
         add16_at(G_SPEEDS_OUT, 1);
     }
 }
@@ -277,57 +259,59 @@ static void opened(uint32_t e)
 /* 0x4234be: the capsules, what was in them, and the floating part. */
 static void move(void)
 {
-    uint32_t e = 0x51f3b8;
-    for (uint16_t n = (uint16_t)(rd16(G_CLOSED) + rd16(G_OPENED)); n; n--) {
-        do e += 8; while (!rd16(e));
-        pick_nearer_player((uint16_t)((int16_t)rd16(e + AT_Y) / 30 - 0x19), (uint16_t)(rd16(e + AT_X) + 0x1c - rd16(G_SCROLL_X)));
-        const uint16_t state = rd16(e);
+    uint32_t e = CAPSULES;
+    for (uint16_t n = (uint16_t)(rd16(CAPSULES_CLOSED) + rd16(CAPSULES_OPENED)); n; n--) {
+        do e += sizeof(capsule_record); while (!GET(capsule_record, e, state));
+        pick_nearer_player((uint16_t)((int16_t)GET(capsule_record, e, y) / 30 - 0x19),
+                           (uint16_t)(GET(capsule_record, e, x) + 0x1c - rd16(G_SCROLL_X)));
+        const uint16_t state = GET(capsule_record, e, state);
         if (state != CLOSED && state != OPEN) {
-            wr16(e, (uint16_t)(state + 1));
+            SET(capsule_record, e, state, (uint16_t)(state + 1));
             if (state + 1 == OPEN) opened(e);
         }
-        add16_at(e + AT_Y, rd16(G_ADVANCE));
-        if ((int16_t)rd16(e + AT_Y) < 0x34bc) continue;
-        if (rd16(e) == CLOSED) {                                    /* it is off the screen */
-            add16_at(G_CLOSED, -1);
+        add16_at(AT(capsule_record, e, y), rd16(G_ADVANCE));
+        if ((int16_t)GET(capsule_record, e, y) < 0x34bc) continue;
+        if (GET(capsule_record, e, state) == CLOSED) {    /* it is off the screen */
+            add16_at(CAPSULES_CLOSED, -1);
         } else {
-            add16_at(G_OPENED, -1);
-            if (rd16(e) == OPEN && rd16(e + CONTENTS) != EMPTY) {
-                add16_at(G_PICKUPS, -1);
-                if (rd16(e + CONTENTS) == 6) speed_gone();
+            add16_at(CAPSULES_OPENED, -1);
+            if (GET(capsule_record, e, state) == OPEN && GET(capsule_record, e, contents) != EMPTY) {
+                add16_at(PICKUPS_COUNT, -1);
+                if (GET(capsule_record, e, contents) == 6) speed_gone();
             }
         }
-        wr16(e, 0);
+        SET(capsule_record, e, state, 0);
     }
-    if (!rd8(PART)) return;
+    if (!SP_GET(which)) return;
     uint16_t dy = rd16(G_ADVANCE);
-    if (rd16(PART_HOLD)) {
-        add16_at(PART_HOLD, -1);
+    if (SP_GET(hold)) {
+        add16_at(SP_AT(hold), -1);
         dy = rd16(0x4b1f96u);
     }
-    add16_at(PART_Y, dy);
-    if ((int16_t)rd16(PART_Y) >= 0x2ee0) wr8(PART, 0);
+    add16_at(SP_AT(y), dy);
+    if ((int16_t)SP_GET(y) >= 0x2ee0) SP_SET(which, 0);
 }
 
 /* 0x423bb0 */
 static void draw(void)
 {
     const uint32_t arena = rd32(G_ARENA_BASE);
-    uint32_t e = 0x51f3b8;
-    for (uint16_t n = (uint16_t)(rd16(G_CLOSED) + rd16(G_OPENED)); n; n--) {
-        do e += 8; while (!rd16(e));
-        const uint16_t x = (uint16_t)((int16_t)(rd16(e + AT_X) - rd16(G_SCROLL_X)) >> 1), y = (uint16_t)((int16_t)rd16(e + AT_Y) / 60 - 0x19);
-        sprite_draw((rd16(e) == CLOSED ? 0x1f5f64u : 0x1f61c4u) + arena, x, y, 0x1c, 0x19);
-        if (rd16(e) == OPEN && !(rd16(e + CONTENTS) & 0x8000))
-            sprite_draw(rd32(0x471114u + 4u * rd16(e + CONTENTS)) + arena, (uint16_t)(x + 4), (uint16_t)(y + 4), 0x14, 0x10);
+    uint32_t e = CAPSULES;
+    for (uint16_t n = (uint16_t)(rd16(CAPSULES_CLOSED) + rd16(CAPSULES_OPENED)); n; n--) {
+        do e += sizeof(capsule_record); while (!GET(capsule_record, e, state));
+        const uint16_t x = (uint16_t)((int16_t)(GET(capsule_record, e, x) - rd16(G_SCROLL_X)) >> 1);
+        const uint16_t y = (uint16_t)((int16_t)GET(capsule_record, e, y) / 60 - 0x19);
+        sprite_draw((GET(capsule_record, e, state) == CLOSED ? 0x1f5f64u : 0x1f61c4u) + arena, x, y, 0x1c, 0x19);
+        if (GET(capsule_record, e, state) == OPEN && !(GET(capsule_record, e, contents) & 0x8000))
+            sprite_draw(rd32(0x471114u + 4u * GET(capsule_record, e, contents)) + arena, (uint16_t)(x + 4), (uint16_t)(y + 4), 0x14, 0x10);
     }
-    const uint32_t part = rd8(PART);
+    const uint32_t part = SP_GET(which);
     if (!part) return;
-    const uint16_t y = (uint16_t)((uint16_t)(0x5dc + rd16(PART_Y)) / 0x3c - 0x19), x = (uint16_t)((int16_t)(rd16(PART_X) - rd16(G_SCROLL_X)) >> 1);
-    const uint16_t hold = rd16(PART_HOLD), h = rd16(PART_H);
+    const uint16_t y = (uint16_t)((uint16_t)(0x5dc + SP_GET(y)) / 0x3c - 0x19), x = (uint16_t)((int16_t)(SP_GET(x) - rd16(G_SCROLL_X)) >> 1);
+    const uint16_t hold = SP_GET(hold), h = SP_GET(h);
     if (hold)
-        sprite_remap(8, arena + 0x1d45c9u + 0x70u * (hold >> 2 & 1), (uint16_t)(x + rd16(PART_SPARK_X)),
-                     (uint16_t)(y - rd16(PART_SPARK_Y) + h), 8, 0xa);
+        sprite_remap(8, arena + 0x1d45c9u + 0x70u * (hold >> 2 & 1), (uint16_t)(x + SP_GET(spark_x)),
+                     (uint16_t)(y - SP_GET(spark_y) + h), 8, 0xa);
     sprite_draw(rd32(0x4b0828u + 4 * (part - 1)) + arena, x, y, 0x10, h);
 }
 

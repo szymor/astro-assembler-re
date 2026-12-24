@@ -185,7 +185,7 @@ typedef struct {
     uint16_t dy;
     uint8_t smoke_dx, smoke_wait;
     bool wreck_first;
-    uint16_t drift;             /* its new +0x10 */
+    uint16_t drift;             /* its clock from then on */
 } object_end;
 
 static const object_end k_object_ends[] = {
@@ -201,7 +201,7 @@ static const object_end k_object_ends[] = {
 
 static void object_ends(const object_end *k, uint32_t e)
 {
-    const uint16_t x = rd16(e + 0xa), fy = rd16(e + 0xc);
+    const uint16_t x = GET(gun_object, e, x), fy = GET(gun_object, e, y);
     const uint16_t flash_x = (uint16_t)(x - k->flash_dx), flash_y = (uint16_t)(fy - k->flash_dy);
     const uint16_t wreck_x = (uint16_t)(x - k->dx), wreck_y = (uint16_t)(fy - k->dy);
     cue_add(0x4bbf4d, 0);
@@ -209,15 +209,16 @@ static void object_ends(const object_end *k, uint32_t e)
         ? piece(k->wreck, 0, wreck_x, wreck_y, &k_wreck) && piece(0x4ae240, 4, flash_x, flash_y, &k_flash2)
         : piece(0x4ae240, 4, flash_x, flash_y, &k_flash2) && piece(k->wreck, 0, wreck_x, wreck_y, &k_wreck);
     if (room) piece(0x4b0188, k->smoke_wait, (uint16_t)(x - k->smoke_dx), wreck_y, &k_wreck_smoke);
-    wr16(e + 0x10, k->drift);
-    sound_panned(0x447559, pan_of(rd16(e + 0xa)), 0x3c0);
+    SET(gun_object, e, clock, k->drift);
+    sound_panned(0x447559, pan_of(GET(gun_object, e, x)), 0x3c0);
 }
 
-static void object2_ends(uint32_t e)                                /* 0x437c67 */
+static void object1_ends(uint32_t e)                                /* 0x437c67 */
 {
     cue_add(0x4bbf93, 0);
-    const uint16_t x = (uint16_t)((int16_t)rd16(e + 0x10) / 30 + rd16(e + 0x22));
-    const uint16_t fy = (uint16_t)(rd16(e + 0x20) * 0x1e + rd16(e + 0x12));
+    /* (the original adds the height to x and the width to y) */
+    const uint16_t x = (uint16_t)((int16_t)GET(object1_record, e, x) / 30 + GET(object1_record, e, kind.h));
+    const uint16_t fy = (uint16_t)(GET(object1_record, e, kind.w) * 0x1e + GET(object1_record, e, y));
     burst_at_fine(x, fy);
     (void)(piece(0x4ae23c, 4, (uint16_t)(x - 0x6d), (uint16_t)(fy - 0xae6), &k_flash2)
            && piece(0x4b0468, 0, (uint16_t)(x - 0x46), (uint16_t)(fy - 0x708), &k_wreck));
@@ -226,9 +227,9 @@ static void object2_ends(uint32_t e)                                /* 0x437c67 
 
 static void armoured_explodes(uint32_t e)                           /* 0x43a7a0 */
 {
-    const uint16_t x = sar(rd16(e + 2), 5);
-    piece(0x4b02f8, 0, (uint16_t)(x - 2), (uint16_t)(rd16(e + 4) - 0xf78), &k_plate);
-    explosion((uint16_t)(x + rd16(e + 0x16)), (uint16_t)(rd16(e + 4) - rd16(e + 0x18) * 0x1e));
+    const uint16_t x = sar(GET(armoured_record, e, x), 5);
+    piece(0x4b02f8, 0, (uint16_t)(x - 2), (uint16_t)(GET(armoured_record, e, y) - 0xf78), &k_plate);
+    explosion((uint16_t)(x + GET(armoured_record, e, w)), (uint16_t)(GET(armoured_record, e, y) - GET(armoured_record, e, h) * 0x1e));
 }
 
 /* A death handler, from the record at e. */
@@ -245,7 +246,7 @@ static void run_handler(uint32_t handler, uint32_t e)
     case 0x43a186: enemy5_explodes(e); return;
     case 0x43a7a0: armoured_explodes(e); return;
     case 0x43a819: return;                                          /* nothing more */
-    case 0x437c67: object2_ends(e); return;
+    case 0x437c67: object1_ends(e); return;
     default:                                                        /* none of the game's: register-level */
         WR_REG(R_EDI, 4, e);
         core_callind(handler, 0x438c54u);
@@ -336,83 +337,85 @@ void class10_hit(uint32_t e, const blow *b) { enemy_hit(10, e, b); }
 
 /* ---- the objects --------------------------------------------------------------------------- */
 
-/* Armoured (flag 8): a plate (+0x3c) that breaks off in smoke, the lower the
- * health the sooner, over its health (+0x1a). */
+/* Armoured (flag 8): a plate that breaks off in smoke, the lower the health
+ * the sooner, over its health. */
 void armoured_hit(uint32_t e, const blow *b)
 {
-    if (!rd16(e + 0x1a)) return;
-    if (!rd16(e + 6)) wr16(e + 6, rd16(e + 8));
-    wr16(e + 0x1a, (uint16_t)(rd16(e + 0x1a) - b->damage));
-    if (rd32(e) & 8) {
-        const int plate = (int16_t)rd16(e + 0x3c) - (int16_t)b->armour;
-        wr16(e + 0x3c, (uint16_t)plate);
+    if (!GET(armoured_record, e, health)) return;
+    if (!GET(armoured_record, e, flash)) SET(armoured_record, e, flash, GET(armoured_record, e, flash_from));
+    SET(armoured_record, e, health, (uint16_t)(GET(armoured_record, e, health) - b->damage));
+    if (rd32(AT(armoured_record, e, flags)) & 8) {
+        const int plate = (int16_t)GET(armoured_record, e, plate) - (int16_t)b->armour;
+        SET(armoured_record, e, plate, (uint16_t)plate);
         if (plate <= 0) {
-            const uint16_t health = rd16(e + 0x1a), per_plate = rd16(e + 0x32), per_puff = rd16(e + 0x34);
+            const uint16_t health = GET(armoured_record, e, health);
+            const uint16_t per_plate = GET(armoured_record, e, per_plate), per_puff = GET(armoured_record, e, per_puff);
             if (!per_plate || !per_puff) rt_divide_error();
-            wr16(e + 0x3c, (uint16_t)(health / per_plate + rd16(e + 0x30)));
-            const uint16_t lost = (uint16_t)(rd16(e + 0x3e) - health);
-            const puff_kind smoke = {0x2c, (uint16_t)(lost / per_puff + 1), 2, 1, 0, rd16(e + 0x3a)};
-            puff((uint16_t)(sar(rd16(e + 2), 5) + rd16(e + 0x36)), (uint16_t)(rd16(e + 4) + rd16(e + 0x38)), &smoke);
+            SET(armoured_record, e, plate, (uint16_t)(health / per_plate + GET(armoured_record, e, plate_least)));
+            const uint16_t lost = (uint16_t)(GET(armoured_record, e, full_health) - health);
+            const puff_kind smoke = {0x2c, (uint16_t)(lost / per_puff + 1), 2, 1, 0, GET(armoured_record, e, smoke_flags)};
+            puff((uint16_t)(sar(GET(armoured_record, e, x), 5) + GET(armoured_record, e, smoke_x)),
+                 (uint16_t)(GET(armoured_record, e, y) + GET(armoured_record, e, smoke_y)), &smoke);
         }
     }
-    if ((int16_t)rd16(e + 0x1a) > 0) return;
-    add_score(rd32(e + 0x24));
-    run_handler(rd32(e + 0x28), e);
-    run_handler(rd32(e + 0x2c), e);
-    wr16(e, 0);
-    wr16(0x496eb8, (uint16_t)(rd16(0x496eb8) - 1));
+    if ((int16_t)GET(armoured_record, e, health) > 0) return;
+    add_score(GET(armoured_record, e, points));
+    run_handler(GET(armoured_record, e, handlers[0]), e);
+    run_handler(GET(armoured_record, e, handlers[1]), e);
+    SET(armoured_record, e, flags, 0);
+    wr16(ARMOURED_COUNT, (uint16_t)(rd16(ARMOURED_COUNT) - 1));
 }
 
 void pickup_hit(uint32_t e, const blow *b)
 {
     (void)b;
-    if (rd16(e) == 2) return;
+    if (GET(capsule_record, e, state) == 2) return;
     add_score(0x32);
     cue_add(0x4bbf25, 0);
-    const uint16_t x = (uint16_t)(rd16(e + 2) - 0xa), fy = (uint16_t)(rd16(e + 4) - 0x6cc);
+    const uint16_t x = (uint16_t)(GET(capsule_record, e, x) - 0xa), fy = (uint16_t)(GET(capsule_record, e, y) - 0x6cc);
     (void)(piece(0x4b0154, 0, x, fy, &k_gem) && piece(0x4b0160, 6, x, fy, &k_gem_smoke));
-    wr16(e, 2);
-    wr16(0x471008, (uint16_t)(rd16(0x471008) + 1));
-    wr16(0x471006, (uint16_t)(rd16(0x471006) - 1));
-    sound_panned(0x4474dd, pan_of((uint16_t)(rd16(e + 2) + 0xa)), 0x3c0);
+    SET(capsule_record, e, state, 2);
+    wr16(CAPSULES_OPENED, (uint16_t)(rd16(CAPSULES_OPENED) + 1));
+    wr16(CAPSULES_CLOSED, (uint16_t)(rd16(CAPSULES_CLOSED) - 1));
+    sound_panned(0x4474dd, pan_of((uint16_t)(GET(capsule_record, e, x) + 0xa)), 0x3c0);
+}
+
+void carrier_hit(uint32_t e, const blow *b)
+{
+    (void)b;
+    if (GET(carrier_record, e, state) == 2) return;
+    add_score(0xc8);
+    cue_add(0x4bbf4d, 0);
+    const uint16_t x = GET(carrier_record, e, x), fy = GET(carrier_record, e, y);
+    (void)(piece(0x4ae240, 4, (uint16_t)(x - 0x51), (uint16_t)(fy - 0xe6a), &k_flash2)
+           && piece(0x4b01b4, 0, (uint16_t)(x - 0x2a), (uint16_t)(fy - 0xa8c), &k_wreck)
+           && piece(0x4b0188, 0xa, (uint16_t)(x - 0x2a), (uint16_t)(fy - 0xa8c), &k_wreck_smoke));
+    SET(carrier_record, e, state, 2);
+    SET(carrier_record, e, dx, 0xfff7);
+    SET(carrier_record, e, dy, 4);
+    wr16(CARRIERS_FALLING, (uint16_t)(rd16(CARRIERS_FALLING) + 1));
+    wr16(CARRIERS_COUNT, (uint16_t)(rd16(CARRIERS_COUNT) - 1));
+    sound_panned(0x447559, pan_of(GET(carrier_record, e, x)), 0x3b6);
 }
 
 void object1_hit(uint32_t e, const blow *b)
 {
     (void)b;
-    if (rd16(e) == 2) return;
-    add_score(0xc8);
-    cue_add(0x4bbf4d, 0);
-    const uint16_t x = rd16(e + 2), fy = rd16(e + 4);
-    (void)(piece(0x4ae240, 4, (uint16_t)(x - 0x51), (uint16_t)(fy - 0xe6a), &k_flash2)
-           && piece(0x4b01b4, 0, (uint16_t)(x - 0x2a), (uint16_t)(fy - 0xa8c), &k_wreck)
-           && piece(0x4b0188, 0xa, (uint16_t)(x - 0x2a), (uint16_t)(fy - 0xa8c), &k_wreck_smoke));
-    wr16(e, 2);
-    wr16(e + 6, 0xfff7);
-    wr16(e + 8, 4);
-    wr16(0x4711b8, (uint16_t)(rd16(0x4711b8) + 1));
-    wr16(0x4711b6, (uint16_t)(rd16(0x4711b6) - 1));
-    sound_panned(0x447559, pan_of(rd16(e + 2)), 0x3b6);
-}
-
-void object2_hit(uint32_t e, const blow *b)
-{
-    (void)b;
-    if (!rd16(e)) return;
-    add_score(rd32(e + 0x2c));
-    run_handler(rd32(e + 0x30), e);
-    wr16(e, 0);
-    wr16(0x496334, (uint16_t)(rd16(0x496334) - 1));
+    if (!GET(object1_record, e, state)) return;
+    add_score(GET(object1_record, e, kind.points));
+    run_handler(GET(object1_record, e, kind.handler), e);
+    SET(object1_record, e, state, 0);
+    wr16(OBJECTS1_COUNT, (uint16_t)(rd16(OBJECTS1_COUNT) - 1));
 }
 
 /* The other two stay, as a falling wreck. */
 static void object_falls(uint32_t e, uint32_t frames_at)
 {
-    if (rd16(e) != 1) return;
-    add_score(rd32(e + 0x36));
-    run_handler(rd32(e + 0x3a), e);
-    wr16(e + 0xe, rd16(e + frames_at));
-    wr16(e, 2);
+    if (GET(gun_object, e, state) != 1) return;
+    add_score(GET(gun_object, e, points));
+    run_handler(GET(gun_object, e, handler), e);
+    SET(gun_object, e, picture, rd16(e + frames_at));
+    SET(gun_object, e, state, 2);
 }
-void object3_hit(uint32_t e, const blow *b) { (void)b; object_falls(e, 0x4a); }
-void object4_hit(uint32_t e, const blow *b) { (void)b; object_falls(e, 0x44); }
+void object2_hit(uint32_t e, const blow *b) { (void)b; object_falls(e, offsetof(object2_record, end_picture)); }
+void object3_hit(uint32_t e, const blow *b) { (void)b; object_falls(e, offsetof(object3_record, end_picture)); }

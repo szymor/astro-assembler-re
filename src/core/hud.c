@@ -183,8 +183,6 @@ HAND_FN(415ed2)
 #define G_MARKER_SETS    0x4ba784u
 #define G_MARKER_MODEL   0x4ba7a8u   /* 16 vertices, then 4 faces (colour at +10 of each 0x14) */
 #define G_MARKER_FACES   0x4ba868u
-#define G_CAPSULES       0x471006u   /* word: capsules */
-#define CAPSULES         0x51f3b8u   /* records of 8: state (1: closed), x, y x 0x3c, ... */
 #define G_VERTICES       0x4b5d94u
 #define G_PROJECTED      0x4b7504u
 #define G_LENGTHS        0x4b7cd4u
@@ -206,13 +204,13 @@ static bool lined_up(uint16_t x, uint16_t y)
  * up with, unless it has one. */
 static void new_markers(void)
 {
-    if (rd16(G_MARKERS) == MARKERS_MAX || !rd16(G_CAPSULES)) return;
+    if (rd16(G_MARKERS) == MARKERS_MAX || !rd16(CAPSULES_CLOSED)) return;
     uint32_t c = CAPSULES;
-    for (wr16(G_COUNT, rd16(G_CAPSULES)); rd16(G_COUNT); wr16(G_COUNT, (uint16_t)(rd16(G_COUNT) - 1))) {
-        do c += 8; while (rd16(c) != 1);
-        const int16_t y = (int16_t)rd16(c + 4);
+    for (wr16(G_COUNT, rd16(CAPSULES_CLOSED)); rd16(G_COUNT); wr16(G_COUNT, (uint16_t)(rd16(G_COUNT) - 1))) {
+        do c += sizeof(capsule_record); while (GET(capsule_record, c, state) != 1);
+        const int16_t y = (int16_t)GET(capsule_record, c, y);
         if (y < 0) continue;
-        if (!lined_up((uint16_t)(rd16(c + 2) - rd16(G_SCROLL_X) + 0x1c), (uint16_t)(y / 0x1e - 0x19))) continue;
+        if (!lined_up((uint16_t)(GET(capsule_record, c, x) - rd16(G_SCROLL_X) + 0x1c), (uint16_t)(y / 0x1e - 0x19))) continue;
         if (rd16(G_MARKERS) == MARKERS_MAX) continue;
         uint32_t e = MARKERS;
         bool has = false;
@@ -227,8 +225,8 @@ static void new_markers(void)
         wr32(e + 0xa, 0x1900000);
         wr32(e + 0xe, c);
         wr16(e + 0x12, 1);
-        wr32(e + 0x14, c + 2);
-        wr32(e + 0x18, c + 4);
+        wr32(e + 0x14, AT(capsule_record, c, x));
+        wr32(e + 0x18, AT(capsule_record, c, y));
         wr16(e + 0x1c, 1);
         wr16(e + 0x1e, 0x3c);
         wr16(e + 0x20, 0xd);

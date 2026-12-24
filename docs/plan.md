@@ -559,6 +559,16 @@ Order from here:
           Compiled code: the same but for the attacks' waiting times passed
           by address instead of offset, smaller tables, and the registers
           used
+    - [x] The pickups and the level script's objects, in 15 files: the
+          capsules, the floating ship part (`ship_part_state`), the carriers,
+          objects 1 to 4 (2 and 3 share `gun_object`), the armoured objects
+          and the moving ones (`mover_record`). Objects 1 to 3 and the
+          armoured ones lie one after the other, which confirms sizes and
+          counts. The hit routines are now named after these lists
+          (`carrier_hit`, `object1_hit` to `object3_hit`; they counted the
+          carriers as objects 1). Compiled code: the same but for those names,
+          the registers used in one function and a mask in another
+    - [ ] The effects
 - [x] **Build without the recompiler**: the generated code moves to an
       optional reference build (kept as the oracle for checks); the default
       build needs neither the Ghidra export nor `recomp.py`. Done:

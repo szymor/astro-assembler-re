@@ -13,19 +13,7 @@
  *   0x435c2e  each boxed one against the players' shots (the scan in
  *             collide.c)
  *
- * The record, 0x46 bytes from 0x51bfa2 (the first one unused), 100 of them,
- * the count at 0x4aa27c:
- *   +0x00 dword  frames lived (0: free)       +0x2c dword  frames per animation step
- *   +0x04 dword  x (1/0x8000 px)              +0x30 dword  animation step (bytes)
- *   +0x08 dword  y (1/0x10000 px)             +0x34 dword  width
- *   +0x0c dword  x step                       +0x38 dword  height
- *   +0x10 dword  y step                       +0x3c dword  target x
- *   +0x14 dword  frame (byte offset)          +0x40 dword  target y
- *   +0x18 dword  last frame                   +0x44 word   boxed (else outlined)
- *   +0x1c dword  sprite data offset (in the arena)
- *   +0x20 dword  sprites' frame table
- *   +0x24 dword  outlines' frame table, or (boxed) words: box x, y from the position
- *   +0x28 dword  outline data offset, or (boxed) words: box width, height
+ * The record is mover_record (state.h).
  *
  * The register-level callees read: the hitboxes EDI (some the flags of the
  * scan's CMP), Core_Cross4 EAX EBX EBP EDI, the player's hit DL CX and EBP's
@@ -36,9 +24,6 @@
 #include "deaths.h"
 #include "render.h"
 
-#define G_MOVERS        0x4aa27cu   /* word: live records */
-#define MOVER0          0x51bfa2u   /* the records start one size later */
-#define MOVER_SIZE      0x46u
 
 #define G_OUTLINE       0x46ff84u   /* dword: the outline being tested (count word, then x, y words) */
 #define G_OUTLINE_X     0x46ff88u   /* dwords: the object's position on screen (half pixels across) */
@@ -68,47 +53,47 @@ static uint32_t sxw(uint32_t va) { return (uint32_t)(int32_t)(int16_t)rd16(va); 
  * arithmetic, as DX), and y. EDX and EBX as the original leaves them. */
 static uint16_t screen_x(uint32_t m, uint32_t *edx)
 {
-    *edx = sar32(rd32(m + 4) + 0x8000u, 15);
+    *edx = sar32(GET(mover_record, m, x) + 0x8000u, 15);
     const uint16_t dx = (uint16_t)((int16_t)(uint16_t)(*edx - rd16(G_SCROLL_X)) >> 1);
     *edx = (*edx & 0xffff0000u) | dx;
     return dx;
 }
-static uint32_t screen_y(uint32_t m) { return sar32(rd32(m + 8) + 0x8000u, 16); }
+static uint32_t screen_y(uint32_t m) { return sar32(GET(mover_record, m, y) + 0x8000u, 16); }
 
 /* ---- 0x413f42: move, animate, draw ----------------------------------------------------- */
 
 static void movers_step(void)
 {
-    uint16_t left = rd16(G_MOVERS);
+    uint16_t left = rd16(MOVERS_COUNT);
     if (!left) return;
-    uint32_t m = MOVER0, eax = EAX;
+    uint32_t m = MOVERS, eax = EAX;
     do {
-        do m += MOVER_SIZE; while (!rd32(m));
-        wr32(m, rd32(m) + 1);
-        uint32_t x = rd32(m + 4), y = rd32(m + 8);
+        do m += sizeof(mover_record); while (!GET(mover_record, m, age));
+        SET(mover_record, m, age, GET(mover_record, m, age) + 1);
+        uint32_t x = GET(mover_record, m, x), y = GET(mover_record, m, y);
         eax = x;
-        if (x == rd32(m + 0x3c) && y == rd32(m + 0x40)) {          /* arrived */
-            wr32(m, 0);
-            wr16(G_MOVERS, (uint16_t)(rd16(G_MOVERS) - 1));
+        if (x == GET(mover_record, m, target_x) && y == GET(mover_record, m, target_y)) {    /* arrived */
+            SET(mover_record, m, age, 0);
+            wr16(MOVERS_COUNT, (uint16_t)(rd16(MOVERS_COUNT) - 1));
             continue;
         }
-        x += rd32(m + 0xc);
-        y += rd32(m + 0x10);
-        wr32(m + 4, x);
-        wr32(m + 8, y);
-        const uint32_t period = rd32(m + 0x2c);
+        x += GET(mover_record, m, dx);
+        y += GET(mover_record, m, dy);
+        SET(mover_record, m, x, x);
+        SET(mover_record, m, y, y);
+        const uint32_t period = GET(mover_record, m, every);
         if (!period) rt_divide_error();
-        eax = rd32(m) / period;
-        if (rd32(m) % period == 0) {                                /* the next frame, wrapping both ways */
-            const uint32_t last = rd32(m + 0x18);
-            eax = rd32(m + 0x14) + rd32(m + 0x30);
+        eax = GET(mover_record, m, age) / period;
+        if (GET(mover_record, m, age) % period == 0) {    /* the next frame, wrapping both ways */
+            const uint32_t last = GET(mover_record, m, last);
+            eax = GET(mover_record, m, frame) + GET(mover_record, m, frame_step);
             if (eax & 0x80000000u) eax = last;
             if (eax > last) eax = 0;
-            wr32(m + 0x14, eax);
+            SET(mover_record, m, frame, eax);
         }
         uint32_t edx;
-        const uint32_t data = rd32(rd32(m + 0x14) + rd32(m + 0x20)) + rd32(m + 0x1c) + rd32(G_ARENA_BASE);
-        sprite_draw(data, screen_x(m, &edx), (uint16_t)screen_y(m), (uint16_t)rd32(m + 0x34), (uint16_t)rd32(m + 0x38));
+        const uint32_t data = rd32(GET(mover_record, m, frame) + GET(mover_record, m, frames)) + GET(mover_record, m, sprites) + rd32(G_ARENA_BASE);
+        sprite_draw(data, screen_x(m, &edx), (uint16_t)screen_y(m), (uint16_t)GET(mover_record, m, w), (uint16_t)GET(mover_record, m, h));
     } while (--left);
     set32(R_EAX, eax);
 }
@@ -141,7 +126,7 @@ static void collide(uint32_t m, const handler *h)
 {
     const uint32_t ebp = EBP, edi = EDI, esi = ESI;
     set32(R_EBP, m);
-    if (rd16(m + 0x44)) {                                           /* boxed: box against box */
+    if (GET(mover_record, m, boxed)) {    /* boxed: box against box */
         if (!((int16_t)rd16(G_BOX_L) > (int16_t)rd16(G_MOVER_R) || (int16_t)rd16(G_BOX_R) < (int16_t)rd16(G_MOVER_L)
               || (int16_t)rd16(G_BOX_T) > (int16_t)rd16(G_MOVER_B) || (int16_t)rd16(G_BOX_B) < (int16_t)rd16(G_MOVER_T))) {
             set16(R_ECX, rd16(G_BOX_L));
@@ -261,17 +246,18 @@ static void against_enemies(uint32_t m, const enemy_list *k)
 
 static void movers_collide(void)
 {
-    uint16_t left = rd16(G_MOVERS);
+    uint16_t left = rd16(MOVERS_COUNT);
     if (!left) return;
-    uint32_t m = MOVER0;
+    uint32_t m = MOVERS;
     do {
-        do m += MOVER_SIZE; while (!rd32(m));
+        do m += sizeof(mover_record); while (!GET(mover_record, m, age));
         set32(R_EBP, m);
         uint32_t edx;
         const uint16_t x = screen_x(m, &edx);
         const uint32_t y = screen_y(m);
-        if (!rd16(m + 0x44)) {                                      /* its outline for this frame */
-            const uint32_t at = rd32(rd32(m + 0x14) + rd32(m + 0x24)) + rd32(m + 0x28) + rd32(G_ARENA_BASE);
+        if (!GET(mover_record, m, boxed)) {    /* its outline for this frame */
+            const uint32_t at = rd32(GET(mover_record, m, frame) + rd32(AT(mover_record, m, box_x)))
+                                + rd32(AT(mover_record, m, box_w)) + rd32(G_ARENA_BASE);
             set32(R_ESI, at);
             wr32(G_OUTLINE, at);
             edx = (uint32_t)(int32_t)(int16_t)x;
@@ -279,11 +265,11 @@ static void movers_collide(void)
             wr32(G_OUTLINE_Y, y);
             set32(R_EBX, y);
         } else {                                                    /* its box */
-            uint16_t dx = (uint16_t)(x + rd16(m + 0x24)), bx = (uint16_t)(y + rd16(m + 0x26));
+            uint16_t dx = (uint16_t)(x + GET(mover_record, m, box_x)), bx = (uint16_t)(y + GET(mover_record, m, box_y));
             wr16(G_MOVER_L, dx);
             wr16(G_MOVER_T, bx);
-            dx = (uint16_t)(dx + rd16(m + 0x28));
-            bx = (uint16_t)(bx + rd16(m + 0x2a));
+            dx = (uint16_t)(dx + GET(mover_record, m, box_w));
+            bx = (uint16_t)(bx + GET(mover_record, m, box_h));
             wr16(G_MOVER_R, dx);
             wr16(G_MOVER_B, bx);
             edx = (edx & 0xffff0000u) | dx;
@@ -300,16 +286,17 @@ static void movers_collide(void)
 
 static void movers_scan(void)
 {
-    const uint16_t n = rd16(G_MOVERS);
+    const uint16_t n = rd16(MOVERS_COUNT);
     if (!n) return;
     wr16(G_LOOP_LEFT, n);
-    uint32_t m = MOVER0;
+    uint32_t m = MOVERS;
     do {
-        do m += MOVER_SIZE; while (!rd16(m));                       /* (its low word only) */
-        if (rd16(m + 0x44)) {
+        do m += sizeof(mover_record); while (!rd16(AT(mover_record, m, age)));   /* (its low word only) */
+        if (GET(mover_record, m, boxed)) {
             uint32_t edx;
-            const uint16_t l = (uint16_t)(screen_x(m, &edx) + rd16(m + 0x24)), t = (uint16_t)(screen_y(m) + rd16(m + 0x26));
-            const uint16_t r = (uint16_t)(l + rd16(m + 0x28)), b = (uint16_t)(t + rd16(m + 0x2a));
+            const uint16_t l = (uint16_t)(screen_x(m, &edx) + GET(mover_record, m, box_x));
+            const uint16_t t = (uint16_t)(screen_y(m) + GET(mover_record, m, box_y));
+            const uint16_t r = (uint16_t)(l + GET(mover_record, m, box_w)), b = (uint16_t)(t + GET(mover_record, m, box_h));
             if (shots_against_mover(m, (uint16_t)(2 * l), (uint16_t)(2 * t), (uint16_t)(2 * r), (uint16_t)(2 * b))) return;
         }
         wr16(G_LOOP_LEFT, (uint16_t)(rd16(G_LOOP_LEFT) - 1));

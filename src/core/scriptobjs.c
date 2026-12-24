@@ -4,10 +4,10 @@
  * (collide.c) and then moves, aims and draws them (the script fills them in,
  * waves.c; kinds 0xc, 0x13, 0x14, 0x17):
  *
- *   carriers   0x422817  0x14 bytes from 0x528f14 (0x4711b6 whole, 0x4711b8 falling)
- *   objects 1  0x422aa5  0x44 bytes from 0x52a908 (0x496334)
- *   objects 2  0x422cb8  0x52 bytes from 0x52aba2 (0x496650)
- *   objects 3  0x422fd0  0x54 bytes from 0x52aed4 (0x4967fc), which turn to their aim
+ *   carriers   0x422817  carrier_record (state.h)
+ *   objects 1  0x422aa5  object1_record
+ *   objects 2  0x422cb8  object2_record
+ *   objects 3  0x422fd0  object3_record, which turn to their aim
  *
  * A record is in use while its first word is not 0 (2: shot down, playing its
  * end). Positions: x in half pixels of the playfield, y in 1/30 pixels (the
@@ -39,8 +39,6 @@
 #define G_CENTRE_X      0x46ff52u
 #define MUZZLE          0x4b0600u   /* the muzzle effect's pictures */
 
-#define CARRIERS        0x4711b6u   /* words: carriers whole, and falling */
-#define FALLING         0x4711b8u
 #define CARRIER_BLINK   0x4711bau   /* byte: frames per step of the light */
 #define CARRIER_FALL    0x4711bbu   /* byte: frames per step of the fall's pictures */
 #define CARRIER_DELAY   0x4711bcu   /* word: the gun's delay */
@@ -140,18 +138,13 @@ static void each(uint16_t count, uint32_t first, uint32_t stride, void (*step)(u
     } while (rd16(G_LEFT));
 }
 
-/* ---- the carriers (0x422817) ----------------------------------------------------------------
- *   +0 word 1, or 2 falling (shot down), +2 x, +4 y
- *   +6 word x step, +8 y step: from the list at +c (dword: an x and y step and
- *      their frames, 6 bytes each), for the frames in +a (0: for good);
- *      falling, +6 counts the frames and +8 is the body's picture
- *   +10 word the light's picture, +12 the gun's delay */
+/* ---- the carriers (0x422817) ---------------------------------------------------------------- */
 
 static void carrier_end(uint32_t e)
 {
-    const uint16_t was = rd16(e);
-    wr16(e, 0);
-    add_at(was == 1 ? CARRIERS : FALLING, 0xffff);
+    const uint16_t was = GET(carrier_record, e, state);
+    SET(carrier_record, e, state, 0);
+    add_at(was == 1 ? CARRIERS_COUNT : CARRIERS_FALLING, 0xffff);
 }
 
 /* The light blinks (and the body with it): the picture's offset. */
@@ -159,54 +152,55 @@ static uint16_t carrier_blink(uint32_t e)
 {
     const uint8_t t = rd8(G_FRAME);
     if (!rem8(t, rd8(CARRIER_BLINK))) {
-        if (rd16(e + 0x10) == 0xc) wr16(e + 0x10, 0xfffe);
-        add_at(e + 0x10, 2);
+        if (GET(carrier_record, e, light) == 0xc) SET(carrier_record, e, light, 0xfffe);
+        add_at(AT(carrier_record, e, light), 2);
     }
     return (uint16_t)((t / rd8(CARRIER_BLINK)) & 2);
 }
 
 static void carrier_step(uint32_t e)
 {
-    add_at(e + 4, rd16(G_DRIFT));
-    if (sw(e + 4) >= 0x3570) {
+    add_at(AT(carrier_record, e, y), rd16(G_DRIFT));
+    if (sw(AT(carrier_record, e, y)) >= 0x3570) {
         carrier_end(e);
         return;
     }
     uint16_t picture;
-    if (rd16(e) == 2) {
-        add_at(e + 6, 1);
-        if (sw(e + 6) >= 0) {
-            if (!rem8(rd8(e + 6), rd8(CARRIER_FALL)) && rd16(e + 8) != 0x14) add_at(e + 8, 2);
-            picture = rd16(e + 8);
+    if (GET(carrier_record, e, state) == 2) {
+        add_at(AT(carrier_record, e, dx), 1);
+        if (sw(AT(carrier_record, e, dx)) >= 0) {
+            if (!rem8(rd8(AT(carrier_record, e, dx)), rd8(CARRIER_FALL)) && GET(carrier_record, e, dy) != 0x14) add_at(AT(carrier_record, e, dy), 2);
+            picture = GET(carrier_record, e, dy);
         } else {
             picture = carrier_blink(e);
         }
     } else {
-        if (rd16(e + 0xa)) {
-            add_at(e + 0xa, 0xffff);
-            if (!rd16(e + 0xa)) {
-                const uint32_t s = rd32(e + 0xc);
-                wr32(e + 6, rd32(s));
-                wr16(e + 0xa, rd16(s + 4));
-                wr32(e + 0xc, s + 6);
+        if (GET(carrier_record, e, frames)) {
+            add_at(AT(carrier_record, e, frames), 0xffff);
+            if (!GET(carrier_record, e, frames)) {
+                const uint32_t s = GET(carrier_record, e, steps);
+                wr32(AT(carrier_record, e, dx), rd32(s));
+                SET(carrier_record, e, frames, rd16(s + 4));
+                SET(carrier_record, e, steps, s + 6);
             }
         }
-        add_at(e + 2, rd16(e + 6));
-        if (sw(e + 2) < -0x40 || sw(e + 2) > 0x320) {
+        add_at(AT(carrier_record, e, x), GET(carrier_record, e, dx));
+        if (sw(AT(carrier_record, e, x)) < -0x40 || sw(AT(carrier_record, e, x)) > 0x320) {
             carrier_end(e);
             return;
         }
-        add_at(e + 4, rd16(e + 8));
-        if (sw(e + 4) < 0 || sw(e + 4) > 0x3570) {
+        add_at(AT(carrier_record, e, y), GET(carrier_record, e, dy));
+        if (sw(AT(carrier_record, e, y)) < 0 || sw(AT(carrier_record, e, y)) > 0x3570) {
             carrier_end(e);
             return;
         }
         uint32_t dist;
         uint16_t step;
         if (!rd16(G_SPEED_LIST_ON)
-            && aim((uint16_t)(rd16(e + 4) / 0x1e - 0x22), (uint16_t)(rd16(e + 2) + 0x16), rd16(G_SHOT_MAX), 2, 5, &dist, &step)
-            && runs_out(e + 0x12, step)) {
-            wr16(e + 0x12, rd16(CARRIER_DELAY));
+            && aim((uint16_t)(GET(carrier_record, e, y) / 0x1e - 0x22), (uint16_t)(GET(carrier_record, e, x) + 0x16),
+                   rd16(G_SHOT_MAX), 2, 5, &dist, &step)
+            && runs_out(AT(carrier_record, e, fire_left), step)) {
+            SET(carrier_record, e, fire_left, rd16(CARRIER_DELAY));
             wr16(G_SHOT_SPREAD, 0);
             wr16(G_SHOT_ANGLE, 0);
             wr32(G_SHOT_EFFECT, MUZZLE);
@@ -216,128 +210,108 @@ static void carrier_step(uint32_t e)
         picture = carrier_blink(e);
     }
     const uint32_t sprites = rd32(CARRIER_SPRITES) + rd32(G_ARENA_BASE);
-    const uint16_t x = (uint16_t)((int16_t)(uint16_t)(rd16(e + 2) - rd16(G_SCROLL_X)) >> 1);
-    const uint16_t y = (uint16_t)(sw(e + 4) / 0x3c - 0x1c);
+    const uint16_t x = (uint16_t)((int16_t)(uint16_t)(GET(carrier_record, e, x) - rd16(G_SCROLL_X)) >> 1);
+    const uint16_t y = (uint16_t)(sw(AT(carrier_record, e, y)) / 0x3c - 0x1c);
     sprite_draw(rd16(CARRIER_FRAMES + picture) + sprites, x, y, 0x1e, 0x1c);
-    if (rd16(e) != 2) sprite_draw(rd16(CARRIER_LIGHTS + rd16(e + 0x10)) + sprites, (uint16_t)(x + 0xa), (uint16_t)(y + 0xc), 8, 2);
+    if (GET(carrier_record, e, state) != 2)
+        sprite_draw(rd16(CARRIER_LIGHTS + GET(carrier_record, e, light)) + sprites, (uint16_t)(x + 0xa), (uint16_t)(y + 0xc), 8, 2);
 }
 
-/* ---- objects 1 (0x422aa5) --------------------------------------------------------------------
- *   +2 dword the list of moves (10 bytes each, copied to +6; a first word of
- *      -1 ends the object), +6 word 0: it may fire, +8 the picture's offset,
- *   +a the move's frames, +c x step, +e y step, +10 x, +12 y (1/30 pixels)
- *   +14 the gun's delay, +16 its start, +18 the pictures, +1c their sprites,
- *   +20 width, +22 height, +34 / +36 the gun's place, +38 the bullets' type,
- *   +3a the picture that fires, +3c the last one, +3e the first, +40 frames
- *   per picture, +42 their count */
+/* ---- objects 1 (0x422aa5) -------------------------------------------------------------------- */
 
 static void object1_end(uint32_t e)
 {
-    wr16(e, 0);
-    add_at(0x496334u, 0xffff);
+    SET(object1_record, e, state, 0);
+    add_at(OBJECTS1_COUNT, 0xffff);
 }
 
 static void object1_step(uint32_t e)
 {
-    if (sw(e + 0x12) >= 0x2ee0) {
+    if (sw(AT(object1_record, e, y)) >= 0x2ee0) {
         object1_end(e);
         return;
     }
-    add_at(e + 0xa, 0xffff);
-    if (!rd16(e + 0xa)) {
-        const uint32_t s = rd32(e + 2);
+    add_at(AT(object1_record, e, frames), 0xffff);
+    if (!GET(object1_record, e, frames)) {
+        const uint32_t s = GET(object1_record, e, moves);
         if (rd16(s) == 0xffff) {
             object1_end(e);
             return;
         }
-        wr32(e + 6, rd32(s));
-        wr32(e + 0xa, rd32(s + 4));
-        wr16(e + 0xe, rd16(s + 8));
-        wr32(e + 2, s + 10);
+        wr32(AT(object1_record, e, no_fire), rd32(s));
+        wr32(AT(object1_record, e, frames), rd32(s + 4));
+        SET(object1_record, e, dy, rd16(s + 8));
+        SET(object1_record, e, moves, s + 10);
     }
-    add_at(e + 0x10, rd16(e + 0xc));
-    add_at(e + 0x12, (uint16_t)(rd16(e + 0xe) + rd16(G_DRIFT)));
+    add_at(AT(object1_record, e, x), GET(object1_record, e, dx));
+    add_at(AT(object1_record, e, y), (uint16_t)(GET(object1_record, e, dy) + rd16(G_DRIFT)));
     uint32_t dist;
     uint16_t step;
-    if (!rd16(G_SPEED_LIST_ON) && !rd16(e + 6)
-        && aim((uint16_t)(sw(e + 0x12) / 0x1e + rd16(e + 0x36)), (uint16_t)(sw(e + 0x10) / 0x1e + rd16(e + 0x34)),
-               rd16(G_SHOT_MAX), 2, 0xa, &dist, &step)) {
-        if (runs_out(e + 0x14, step)) {
-            wr16(e + 0x14, rd16(e + 0x16));
-            wr16(e + 8, rd16(e + 0x3e));
-            wr16(e + 0x42, 0);
+    if (!rd16(G_SPEED_LIST_ON) && !GET(object1_record, e, no_fire)
+        && aim((uint16_t)(sw(AT(object1_record, e, y)) / 0x1e + GET(object1_record, e, kind.gun_y)),
+               (uint16_t)(sw(AT(object1_record, e, x)) / 0x1e + GET(object1_record, e, kind.gun_x)), rd16(G_SHOT_MAX), 2, 0xa, &dist, &step)) {
+        if (runs_out(AT(object1_record, e, fire_left), step)) {
+            SET(object1_record, e, fire_left, GET(object1_record, e, fire_delay));
+            SET(object1_record, e, picture, GET(object1_record, e, kind.first));
+            SET(object1_record, e, clock, 0);
         }
-        if (rd16(e + 8) > rd16(e + 0x3c)) {
-            add_at(e + 0x42, 1);
-            if (!rem16(rd16(e + 0x42), rd16(e + 0x40))) {
-                if (rd16(e + 8) == rd16(e + 0x3a)) {
-                    bullets(dist, rd16(e + 0x38), 0, 0);
+        if (GET(object1_record, e, picture) > GET(object1_record, e, kind.last)) {
+            add_at(AT(object1_record, e, clock), 1);
+            if (!rem16(GET(object1_record, e, clock), GET(object1_record, e, kind.every))) {
+                if (GET(object1_record, e, picture) == GET(object1_record, e, kind.fires)) {
+                    bullets(dist, GET(object1_record, e, kind.shot_type), 0, 0);
                     sound(0x44777bu, 0);
                 }
-                add_at(e + 8, (uint16_t)-4);
+                add_at(AT(object1_record, e, picture), (uint16_t)-4);
             }
         }
     }
-    draw(rd32(rd16(e + 8) + rd32(e + 0x18)) + rd32(e + 0x1c) + rd32(G_ARENA_BASE),
-         (uint16_t)(sw(e + 0x10) / 0x1e), rd16(e + 0x12), rd16(e + 0x20), rd16(e + 0x22));
+    draw(rd32(GET(object1_record, e, picture) + GET(object1_record, e, kind.pictures)) + GET(object1_record, e, kind.sprites) + rd32(G_ARENA_BASE),
+         (uint16_t)(sw(AT(object1_record, e, x)) / 0x1e), GET(object1_record, e, y), GET(object1_record, e, kind.w), GET(object1_record, e, kind.h));
 }
 
-/* ---- objects 2 (0x422cb8) and 3 (0x422fd0) -----------------------------------------------------
- *   +2 dword the list of (+6, +8) pairs, +6 word 0: it may fire, +8 frames
- *   left of the pair, +a x, +c y (1/30 pixels), +e the picture's offset, +10
- *   frames since the gun started (shot down: since then), +12 the gun's
- *   delay, +14 its start, +16 the fan's angle, +18 the spread or step, +1a
- *   the pairs or count, +1c byte how it fires (0 bullets, 1 a fan, 2 a
- *   hazard, 3 a ring of hazards; bit 15: the delay runs one a frame), +1e
- *   the pictures, +22 the end's, +26 their sprites, +2a width, +2c height,
- *   +3e / +40 the gun's place, +42 the bullets' type
- * objects 2: +44 the first picture, +46 the one that fires, +48 the
- *   picture the gun starts at, +4c frames per picture, +4e frames per
- *   picture of the end, +50 the bullets' or hazards' fastest speed
- * objects 3: +46 frames per picture of the end, +48 the gun's distance from
- *   the centre, +4a the centre's y below the position, +4c the fastest
- *   speed, +4e the direction it turns to (0..0x47, 5 degrees each), +50 its
- *   step, +52 the direction it faces */
+/* ---- objects 2 (0x422cb8) and 3 (0x422fd0) ----------------------------------------------------- */
 
 static void object_end(uint32_t e, uint32_t count)
 {
-    wr16(e, 0);
+    SET(gun_object, e, state, 0);
     add_at(count, 0xffff);
 }
 
 /* The next pair of the list when its frames run out. */
 static void next_pair(uint32_t e)
 {
-    add_at(e + 8, 0xffff);
-    if (!rd16(e + 8)) {
-        const uint32_t s = rd32(e + 2);
-        wr32(e + 6, rd32(s));
-        wr32(e + 2, s + 4);
+    add_at(AT(gun_object, e, frames), 0xffff);
+    if (!GET(gun_object, e, frames)) {
+        const uint32_t s = GET(gun_object, e, pairs);
+        wr32(AT(gun_object, e, no_fire), rd32(s));
+        SET(gun_object, e, pairs, s + 4);
     }
 }
 
 static void object_draw(uint32_t e, uint32_t picture)
 {
-    draw(rd32(picture) + rd32(e + 0x26) + rd32(G_ARENA_BASE), rd16(e + 0xa), rd16(e + 0xc), rd16(e + 0x2a), rd16(e + 0x2c));
+    draw(rd32(picture) + GET(gun_object, e, sprites) + rd32(G_ARENA_BASE), GET(gun_object, e, x), GET(gun_object, e, y),
+         GET(gun_object, e, w), GET(gun_object, e, h));
 }
 
 static void object2_fire(uint32_t e, uint32_t dist)
 {
-    switch (rd8(e + 0x1c)) {
+    switch (rd8(AT(gun_object, e, mode))) {
     case 0:
-        bullets(dist, rd16(e + 0x42), rd16(e + 0x18), rd16(e + 0x1a));
+        bullets(dist, GET(gun_object, e, shot_type), GET(gun_object, e, step), GET(gun_object, e, shots));
         sound(0x447733u, 0);
         break;
     case 1:
-        fan(rd16(e + 0x16), rd16(e + 0x18), rd16(e + 0x1a), rd16(e + 0x42));
+        fan(GET(gun_object, e, angle), GET(gun_object, e, step), GET(gun_object, e, shots), GET(gun_object, e, shot_type));
         sound(0x447733u, 0);
         break;
     case 2: {
         wr16(G_SHOT_ANGLE, 0);
         wr32(G_AIM_X, 0u - rd32(G_AIM_X));
         const uint16_t angle = (uint16_t)(wrap_angle((uint16_t)(lookup_signed(dist) + rd16(G_SHOT_ANGLE))) << 2);
-        hazard_values(0x28, 4, 0x1e, rd16(e + 0x50), rd16(e + 0x50), 0, 0x2bc, 0);
-        hazard_spawn((uint16_t)(rd16(G_GUN_X) - rd16(G_SCROLL_X)), rd16(G_GUN_Y), angle, rd16(e + 0x42));
+        hazard_values(0x28, 4, 0x1e, GET(object2_record, e, shot_max), GET(object2_record, e, shot_max), 0, 0x2bc, 0);
+        hazard_spawn((uint16_t)(rd16(G_GUN_X) - rd16(G_SCROLL_X)), rd16(G_GUN_Y), angle, GET(gun_object, e, shot_type));
         sound(0x447757u, 0);
         break;
     }
@@ -346,68 +320,70 @@ static void object2_fire(uint32_t e, uint32_t dist)
 
 static void object2_step(uint32_t e)
 {
-    add_at(e + 0xc, rd16(G_DRIFT));
-    if (sw(e + 0xc) >= 0x2ee0) {
-        object_end(e, 0x496650u);
+    add_at(AT(gun_object, e, y), rd16(G_DRIFT));
+    if (sw(AT(gun_object, e, y)) >= 0x2ee0) {
+        object_end(e, OBJECTS2_COUNT);
         return;
     }
     next_pair(e);
-    if (rd16(e) == 2) {
-        add_at(e + 0x10, 1);
-        if (sw(e + 0x10) < 0) return;
-        if (!rem16(rd16(e + 0x10), rd16(e + 0x4e)) && rd16(e + 0xe)) add_at(e + 0xe, (uint16_t)-4);
-        object_draw(e, rd32(e + 0x22) + rd16(e + 0xe));
+    if (GET(gun_object, e, state) == 2) {
+        add_at(AT(gun_object, e, clock), 1);
+        if (sw(AT(gun_object, e, clock)) < 0) return;
+        if (!rem16(GET(gun_object, e, clock), GET(object2_record, e, end_every)) && GET(gun_object, e, picture))
+            add_at(AT(gun_object, e, picture), (uint16_t)-4);
+        object_draw(e, GET(gun_object, e, end_pictures) + GET(gun_object, e, picture));
         return;
     }
     uint32_t dist;
     uint16_t step;
-    if (!rd16(G_SPEED_LIST_ON) && !rd16(e + 6)) {
-        const uint16_t y = (uint16_t)(sw(e + 0xc) / 0x1e + rd16(e + 0x40)), x = (uint16_t)(rd16(e + 0xa) + rd16(e + 0x3e));
+    if (!rd16(G_SPEED_LIST_ON) && !GET(gun_object, e, no_fire)) {
+        const uint16_t y = (uint16_t)(sw(AT(gun_object, e, y)) / 0x1e + GET(gun_object, e, gun_y));
+        const uint16_t x = (uint16_t)(GET(gun_object, e, x) + GET(gun_object, e, gun_x));
         wr16(G_GUN_Y, y);
         wr16(G_GUN_X, x);
-        if (aim(y, x, rd16(e + 0x50), 4, 8, &dist, &step)) {
-            if (rd16(e + 0x1c) & 0x8000) step = 1;
-            if (runs_out(e + 0x12, step)) {
-                wr16(e + 0x12, rd16(e + 0x14));
-                wr16(e + 0xe, rd16(e + 0x48));
-                wr16(e + 0x10, 0);
+        if (aim(y, x, GET(object2_record, e, shot_max), 4, 8, &dist, &step)) {
+            if (GET(gun_object, e, mode) & 0x8000) step = 1;
+            if (runs_out(AT(gun_object, e, fire_left), step)) {
+                SET(gun_object, e, fire_left, GET(gun_object, e, fire_delay));
+                SET(gun_object, e, picture, GET(object2_record, e, starts));
+                SET(gun_object, e, clock, 0);
             }
-            add_at(e + 0x10, 1);
-            if (!rem16(rd16(e + 0x10), rd16(e + 0x4c))) {
-                if (rd16(e + 0xe) == rd16(e + 0x46)) object2_fire(e, dist);
-                add_at(e + 0xe, (uint16_t)-4);
-                if (sw(e + 0xe) < 0) wr16(e + 0xe, rd16(e + 0x44));
+            add_at(AT(gun_object, e, clock), 1);
+            if (!rem16(GET(gun_object, e, clock), GET(object2_record, e, every))) {
+                if (GET(gun_object, e, picture) == GET(object2_record, e, fires)) object2_fire(e, dist);
+                add_at(AT(gun_object, e, picture), (uint16_t)-4);
+                if (sw(AT(gun_object, e, picture)) < 0) SET(gun_object, e, picture, GET(object2_record, e, rest));
             }
         }
     }
-    object_draw(e, rd32(e + 0x1e) + rd16(e + 0xe));
+    object_draw(e, GET(gun_object, e, pictures) + GET(gun_object, e, picture));
 }
 
-/* Objects 3: the centre moved by `radius` (+48) along the direction `index`
+/* Objects 3: the centre moved by its radius along the direction `index`
  * of the sine/cosine pairs (Core_VectorOffset, 0x4233c9). */
 static void around(uint32_t e, uint16_t index, uint16_t *y, uint16_t *x)
 {
-    const uint32_t at = ((uint32_t)index << 2) + rd32(G_ARENA_BASE), radius = rd16(e + 0x48);
+    const uint32_t at = ((uint32_t)index << 2) + rd32(G_ARENA_BASE), radius = GET(object3_record, e, radius);
     const int32_t dy = (int32_t)((uint32_t)(int32_t)sw(at + 0x1f4f74) * radius * 0xd5u) >> 22;
     const int32_t dx = (int32_t)((uint32_t)(int32_t)sw(at + 0x1f4f76) * radius) >> 14;
     *x = (uint16_t)(rd16(G_CENTRE_X) + (uint16_t)dx);
     *y = (uint16_t)(rd16(G_CENTRE_Y) - (uint16_t)dy);
 }
 
-/* Objects 3 turn a step at a time (+50) to the direction (+4e); there, they
+/* Objects 3 turn a step (`way`) at a time to the direction `to`; there, they
  * look for the nearer player again: a new direction and the way to turn
  * (doubled, and both made even, when it crosses from below 0x24). */
 static void object3_turn(uint32_t e)
 {
-    if (rd16(e + 0x52) != rd16(e + 0x4e)) {
-        int16_t a = (int16_t)(uint16_t)(rd16(e + 0x52) + rd16(e + 0x50));
+    if (GET(object3_record, e, direction) != GET(object3_record, e, to)) {
+        int16_t a = (int16_t)(uint16_t)(GET(object3_record, e, direction) + GET(object3_record, e, way));
         if (a >= 0x48) a = (int16_t)(a - 0x48);
         else if (a < 0) a = (int16_t)(a + 0x48);
-        wr16(e + 0x52, (uint16_t)a);
+        SET(object3_record, e, direction, (uint16_t)a);
         return;
     }
-    const uint16_t x = (uint16_t)(rd16(e + 0xa) + rd16(e + 0x48) - rd16(G_SCROLL_X));
-    const uint16_t y = (uint16_t)((int16_t)(uint16_t)(rd16(e + 0xc) + rd16(e + 0x4a)) / 0x1e);
+    const uint16_t x = (uint16_t)(GET(gun_object, e, x) + GET(object3_record, e, radius) - rd16(G_SCROLL_X));
+    const uint16_t y = (uint16_t)((int16_t)(uint16_t)(GET(gun_object, e, y) + GET(object3_record, e, centre_y)) / 0x1e);
     pick_nearer_player(y, x);
     const uint32_t vx = (uint32_t)(int32_t)(int16_t)(uint16_t)(rd16(G_TARGET_X) + 0x20 - x) << 5;
     const uint32_t vy = (uint32_t)((int32_t)((uint32_t)(int32_t)(int16_t)(uint16_t)(y - (uint16_t)(rd16(G_TARGET_Y) + 0x24)) * 0x13333u) >> 11);
@@ -415,58 +391,58 @@ static void object3_turn(uint32_t e)
     if (a >= 0x2d0) a = (int16_t)(a - 0x2d0);
     else if (a < 0) a = (int16_t)(a + 0x2d0);
     const uint16_t to = (uint16_t)((uint16_t)a / 10);
-    const bool was_low = sw(e + 0x4e) < 0x24, now_low = (int16_t)to < 0x24;
-    wr16(e + 0x4e, to);
-    int16_t d = (int16_t)(uint16_t)(to - rd16(e + 0x52));
+    const bool was_low = sw(AT(object3_record, e, to)) < 0x24, now_low = (int16_t)to < 0x24;
+    SET(object3_record, e, to, to);
+    int16_t d = (int16_t)(uint16_t)(to - GET(object3_record, e, direction));
     if (d > 0x24) d = (int16_t)(d - 0x48);
     else if (d < -0x24) d = (int16_t)(d + 0x48);
     int16_t way = d < 0 ? -1 : 1;
     if (was_low && !now_low) {
         way = (int16_t)(-way * 2);
-        wr16(e + 0x52, rd16(e + 0x52) & 0xfffe);
-        wr16(e + 0x4e, rd16(e + 0x4e) & 0xfffe);
+        SET(object3_record, e, direction, GET(object3_record, e, direction) & 0xfffe);
+        SET(object3_record, e, to, GET(object3_record, e, to) & 0xfffe);
     }
-    wr16(e + 0x50, (uint16_t)way);
+    SET(object3_record, e, way, (uint16_t)way);
 }
 
 static void object3_fire(uint32_t e)
 {
-    const uint16_t facing = rd16(e + 0x52);
-    wr16(G_CENTRE_Y, (uint16_t)(sw(e + 0xc) / 0x1e + rd16(e + 0x40)));
-    wr16(G_CENTRE_X, (uint16_t)(rd16(e + 0xa) + rd16(e + 0x3e)));
+    const uint16_t facing = GET(object3_record, e, direction);
+    wr16(G_CENTRE_Y, (uint16_t)(sw(AT(gun_object, e, y)) / 0x1e + GET(gun_object, e, gun_y)));
+    wr16(G_CENTRE_X, (uint16_t)(GET(gun_object, e, x) + GET(gun_object, e, gun_x)));
     uint16_t y, x;
     around(e, (uint16_t)(facing * 0xa), &y, &x);
     wr16(G_GUN_Y, y);
     wr16(G_GUN_X, x);
     uint32_t dist;
     uint16_t step;
-    if (!aim(y, x, rd16(e + 0x4c), 3, 6, &dist, &step)) return;
-    if (rd16(e + 0x1c) & 0x8000) step = 1;
-    if (!runs_out(e + 0x12, step)) return;
-    wr16(e + 0x12, rd16(e + 0x14));
-    switch (rd8(e + 0x1c)) {
+    if (!aim(y, x, GET(object3_record, e, shot_max), 3, 6, &dist, &step)) return;
+    if (GET(gun_object, e, mode) & 0x8000) step = 1;
+    if (!runs_out(AT(gun_object, e, fire_left), step)) return;
+    SET(gun_object, e, fire_left, GET(gun_object, e, fire_delay));
+    switch (rd8(AT(gun_object, e, mode))) {
     case 0:
-        bullets(dist, rd16(e + 0x42), rd16(e + 0x18), rd16(e + 0x1a));
+        bullets(dist, GET(gun_object, e, shot_type), GET(gun_object, e, step), GET(gun_object, e, shots));
         sound(0x44777bu, 0);
         break;
     case 1:
-        fan(rd16(e + 0x16), rd16(e + 0x18), rd16(e + 0x1a), rd16(e + 0x42));
+        fan(GET(gun_object, e, angle), GET(gun_object, e, step), GET(gun_object, e, shots), GET(gun_object, e, shot_type));
         sound(0x44777bu, 0);
         break;
     case 2:
         wr16(G_SHOT_ANGLE, 0);
-        hazard_values(0x28, 4, 0x1e, rd16(e + 0x4c), rd16(e + 0x4c), 0, 0x2bc, 0);
-        hazard_spawn((uint16_t)(rd16(G_GUN_X) - rd16(G_SCROLL_X)), rd16(G_GUN_Y), (uint16_t)(facing * 0x28), rd16(e + 0x42));
+        hazard_values(0x28, 4, 0x1e, GET(object3_record, e, shot_max), GET(object3_record, e, shot_max), 0, 0x2bc, 0);
+        hazard_spawn((uint16_t)(rd16(G_GUN_X) - rd16(G_SCROLL_X)), rd16(G_GUN_Y), (uint16_t)(facing * 0x28), GET(gun_object, e, shot_type));
         sound(0x447757u, 0);
         break;
     case 3: {
-        uint16_t angle = (uint16_t)(facing * 0xa + rd16(e + 0x16)), n = rd16(e + 0x1a);
+        uint16_t angle = (uint16_t)(facing * 0xa + GET(gun_object, e, angle)), n = GET(gun_object, e, shots);
         do {
             angle = wrap_angle(angle);
-            hazard_values(0, 0, 1, rd16(e + 0x4c), 0x140, 4, 0x2710, MUZZLE);
+            hazard_values(0, 0, 1, GET(object3_record, e, shot_max), 0x140, 4, 0x2710, MUZZLE);
             around(e, angle, &y, &x);
-            hazard_spawn((uint16_t)(x - rd16(G_SCROLL_X)), y, (uint16_t)(facing * 0x28), rd16(e + 0x42));
-            angle = (uint16_t)(angle + rd16(e + 0x18));
+            hazard_spawn((uint16_t)(x - rd16(G_SCROLL_X)), y, (uint16_t)(facing * 0x28), GET(gun_object, e, shot_type));
+            angle = (uint16_t)(angle + GET(gun_object, e, step));
         } while (--n);
         sound(0x447757u, 0);
         break;
@@ -476,23 +452,24 @@ static void object3_fire(uint32_t e)
 
 static void object3_step(uint32_t e)
 {
-    add_at(e + 0xc, rd16(G_DRIFT));
-    if (sw(e + 0xc) >= 0x2ee0) {
-        object_end(e, 0x4967fcu);
+    add_at(AT(gun_object, e, y), rd16(G_DRIFT));
+    if (sw(AT(gun_object, e, y)) >= 0x2ee0) {
+        object_end(e, OBJECTS3_COUNT);
         return;
     }
-    if (rd16(e) == 2) {
-        add_at(e + 0x10, 1);
-        if (sw(e + 0x10) < 0) return;
-        const uint32_t picture = rd16(e + 0xe) + rd32(e + 0x22);
-        if (!rem16(rd16(e + 0x10), rd16(e + 0x46)) && rd16(e + 0xe)) add_at(e + 0xe, (uint16_t)-4);
+    if (GET(gun_object, e, state) == 2) {
+        add_at(AT(gun_object, e, clock), 1);
+        if (sw(AT(gun_object, e, clock)) < 0) return;
+        const uint32_t picture = GET(gun_object, e, picture) + GET(gun_object, e, end_pictures);
+        if (!rem16(GET(gun_object, e, clock), GET(object3_record, e, end_every)) && GET(gun_object, e, picture))
+            add_at(AT(gun_object, e, picture), (uint16_t)-4);
         object_draw(e, picture);
         return;
     }
     next_pair(e);
     object3_turn(e);
-    if (!rd16(G_SPEED_LIST_ON) && !rd16(e + 6) && rd16(e + 0x52) == rd16(e + 0x4e)) object3_fire(e);
-    object_draw(e, ((uint32_t)rd16(e + 0x52) << 2) + rd32(e + 0x1e));
+    if (!rd16(G_SPEED_LIST_ON) && !GET(gun_object, e, no_fire) && GET(object3_record, e, direction) == GET(object3_record, e, to)) object3_fire(e);
+    object_draw(e, ((uint32_t)GET(object3_record, e, direction) << 2) + GET(gun_object, e, pictures));
 }
 
 /* ScriptObjects_Step (0x4227ee). */
@@ -503,10 +480,10 @@ HAND_FN(4227ee)
     core_call(f_434ee0, 0x4227f8u);
     core_call(f_434f67, 0x4227fdu);
     core_call(f_434fec, 0x422802u);
-    each((uint16_t)(rd16(CARRIERS) + rd16(FALLING)), 0x528f14u, 0x14, carrier_step);
-    each(rd16(0x496334u), 0x52a908u, 0x44, object1_step);
-    each(rd16(0x496650u), 0x52aba2u, 0x52, object2_step);
-    each(rd16(0x4967fcu), 0x52aed4u, 0x54, object3_step);
+    each((uint16_t)(rd16(CARRIERS_COUNT) + rd16(CARRIERS_FALLING)), CARRIERS, sizeof(carrier_record), carrier_step);
+    each(rd16(OBJECTS1_COUNT), OBJECTS1, sizeof(object1_record), object1_step);
+    each(rd16(OBJECTS2_COUNT), OBJECTS2, sizeof(object2_record), object2_step);
+    each(rd16(OBJECTS3_COUNT), OBJECTS3, sizeof(object3_record), object3_step);
     entry_regs_restore(&saved);
     x86_ret();
 }

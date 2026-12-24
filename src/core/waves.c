@@ -122,12 +122,12 @@ static void fill_enemy4(uint32_t e, uint32_t s)
 /* Kind 0xe, the armoured objects (0x41fdd8). */
 static void fill_armoured(uint32_t e, uint32_t s)
 {
-    wr32(e, rd32(s));
-    wr16(e + 4, scrolled(rd16(s + 4)));
+    wr32(AT(armoured_record, e, flags), rd32(s));
+    SET(armoured_record, e, y, scrolled(rd16(s + 4)));
     const uint32_t t = template_of(0x49707cu, s + 6);
-    copy(e + 6, t, 0x3a);
-    copy(e + 0x40, s + 8, 0xa);
-    wr16(e + 0x4a, rd16(t + 0x3a));
+    copy(AT(armoured_record, e, flash), t, 0x3a);                   /* .. full_health */
+    copy(AT(armoured_record, e, dx), s + 8, 0xa);                   /* .. steps */
+    SET(armoured_record, e, blend, rd16(t + 0x3a));
 }
 
 /* Kind 0x11, class 6 (0x41ff3f). */
@@ -219,43 +219,44 @@ static void fill_class10(uint32_t e, uint32_t s)
 /* Kind 0x13, objects 1 (0x420129). */
 static void fill_object1(uint32_t e, uint32_t s)
 {
-    wr16(e, 1);
+    SET(object1_record, e, state, 1);
     const uint32_t frames = template_of(0x496338u, s);
-    wr32(e + 2, frames + 0xa);
-    copy(e + 6, frames, 0xa);
-    wr16(e + 0x10, rd16(s + 2));
-    wr16(e + 0x12, scrolled(rd16(s + 4)));
-    wr32(e + 0x14, rd32(s + 6));
-    copy(e + 0x18, template_of(0x496608u, s + 0xa), 0x2a);
-    wr16(e + 0x42, 0);
+    SET(object1_record, e, moves, frames + 0xa);
+    copy(AT(object1_record, e, no_fire), frames, 0xa);         /* .. dy */
+    SET(object1_record, e, x, rd16(s + 2));
+    SET(object1_record, e, y, scrolled(rd16(s + 4)));
+    wr32(AT(object1_record, e, fire_left), rd32(s + 6));
+    copy(AT(object1_record, e, kind), template_of(0x496608u, s + 0xa), sizeof(object1_kind));
+    SET(object1_record, e, clock, 0);
 }
 
 /* Kinds 0x14 and 0x17, objects 2 and 3 (0x4201d2, 0x421173): the same but
- * for the templates, and three words more in the latter. */
+ * for the templates (n bytes, up to shot_max), and three words more in the
+ * latter. */
 static void fill_object23(uint32_t e, uint32_t s, uint32_t templates, uint32_t n)
 {
-    wr16(e, 1);
+    SET(gun_object, e, state, 1);
     const uint32_t frames = template_of(0x496654u, s);
-    wr32(e + 2, frames + 4);
-    wr32(e + 6, rd32(frames));
-    wr16(e + 0xa, rd16(s + 2));
-    wr16(e + 0xc, scrolled(rd16(s + 4)));
-    wr32(e + 0xe, 0);
-    copy(e + 0x12, s + 6, 0xc);
-    copy(e + 0x1e, template_of(templates, s + 0x12), n);
-    wr16(e + 0x1e + n, rd16(s + 0x14));
+    SET(gun_object, e, pairs, frames + 4);
+    wr32(AT(gun_object, e, no_fire), rd32(frames));
+    SET(gun_object, e, x, rd16(s + 2));
+    SET(gun_object, e, y, scrolled(rd16(s + 4)));
+    wr32(AT(gun_object, e, picture), 0);                       /* and clock */
+    copy(AT(gun_object, e, fire_left), s + 6, 0xc);                 /* .. mode */
+    copy(AT(gun_object, e, pictures), template_of(templates, s + 0x12), n);
+    wr16(AT(gun_object, e, pictures) + n, rd16(s + 0x14));
 }
 static void fill_object2(uint32_t e, uint32_t s)
 {
-    fill_object23(e, s, 0x4966a4u, 0x32);
-    wr16(e + 0xc, lo(rd16(e + 0xc) - rd16(e + 0x2c) * 0x3cu));
+    fill_object23(e, s, 0x4966a4u, offsetof(object2_record, shot_max) - offsetof(gun_object, pictures));
+    SET(gun_object, e, y, lo(GET(gun_object, e, y) - GET(gun_object, e, h) * 0x3cu));
 }
 static void fill_object3(uint32_t e, uint32_t s)
 {
-    fill_object23(e, s, 0x496800u, 0x2e);
-    wr32(e + 0x4e, 0x36);
-    wr16(e + 0x52, 0x36);
-    wr16(e + 0xc, lo(rd16(e + 0xc) - rd16(e + 0x2c) * 0x3cu));
+    fill_object23(e, s, 0x496800u, offsetof(object3_record, shot_max) - offsetof(gun_object, pictures));
+    wr32(AT(object3_record, e, to), 0x36);                     /* and way: 0 */
+    SET(object3_record, e, direction, 0x36);
+    SET(gun_object, e, y, lo(GET(gun_object, e, y) - GET(gun_object, e, h) * 0x3cu));
 }
 
 /* Kind 0x23, the last level's turrets (0x422767). */
@@ -288,20 +289,20 @@ static void aim_mover(uint32_t m, uint32_t from, uint32_t to, uint32_t step, uin
 static void fill_mover(uint32_t m, uint32_t s)
 {
     const uint32_t t = template_of(0x4aa280u, s);
-    wr32(m, 1);
-    copy(m + 0x18, t, 0x14);
-    copy(m + 0x34, t + 0x14, 8);
-    wr32(m + 0x2c, rd16(s + 2));
-    wr16(m + 0x44, rd16(t + 0x1c));
+    SET(mover_record, m, age, 1);
+    copy(AT(mover_record, m, last), t, 0x14);
+    copy(AT(mover_record, m, w), t + 0x14, 8);
+    SET(mover_record, m, every, rd16(s + 2));
+    SET(mover_record, m, boxed, rd16(t + 0x1c));
 
-    const uint32_t room = 0x190 - rd32(m + 0x34);
-    wr32(m + 4, core_random() * room);
-    wr32(m + 8, 0u - (rd32(m + 0x38) << 16));
-    const uint32_t r = core_random(), frames = rd32(m + 0x18);
+    const uint32_t room = 0x190 - GET(mover_record, m, w);
+    SET(mover_record, m, x, core_random() * room);
+    SET(mover_record, m, y, 0u - (GET(mover_record, m, h) << 16));
+    const uint32_t r = core_random(), frames = GET(mover_record, m, last);
     if (!frames) rt_divide_error();
     const uint32_t frame = (r % frames) & ~3u;
-    wr32(m + 0x14, frame);
-    wr32(m + 0x30, (frame & 8) - 4);
+    SET(mover_record, m, frame, frame);
+    SET(mover_record, m, frame_step, (frame & 8) - 4);
     const int32_t time = (rd16(G_RANDOM_SEED) & 0x7f) + 0x46;
     aim_mover(m, 4, core_random() * room, 0xc, 0x3c, time);
     aim_mover(m, 8, 0xc80000, 0x10, 0x40, time);
@@ -310,12 +311,12 @@ static void fill_mover(uint32_t m, uint32_t s)
 /* Kind 0x1f, objects 4 (0x42236c). */
 static void fill_object4(uint32_t e, uint32_t s)
 {
-    wr16(e, 1);
-    wr16(e + 2, rd16(s));
-    wr16(e + 4, scrolled(rd16(s + 2)));
-    wr32(e + 6, rd32(s + 4));
-    wr32(e + 0xa, 0);
-    copy(e + 0xe, s + 8, 0x12);
+    SET(object4_record, e, used, 1);
+    SET(object4_record, e, x, rd16(s));
+    SET(object4_record, e, y, scrolled(rd16(s + 2)));
+    SET(object4_record, e, wait, rd32(s + 4));
+    SET(object4_record, e, at, 0);
+    copy(AT(object4_record, e, start), s + 8, 0x12);
 }
 
 /* size: of the script's data; limit: a full table leaves the rest out (0:
@@ -334,18 +335,18 @@ typedef struct {
 static const record_kind k_records[] = {
     {0x02, 0x18, 0, true, false, 0, sizeof(enemy1_record), ENEMIES1_COUNT, ENEMIES1, fill_enemy1},
     {0x08, 0x18, 0, true, false, 0, sizeof(enemy4_record), ENEMIES4_COUNT, ENEMIES4, fill_enemy4},
-    {0x0e, 0x12, 0, false, false, 0, 0x4c, 0x496eb8, 0x52b224, fill_armoured},
+    {0x0e, 0x12, 0, false, false, 0, 0x4c, ARMOURED_COUNT, ARMOURED, fill_armoured},
     {0x11, 0x30, 0, true, false, 0, sizeof(enemy6_record), ENEMIES6_COUNT, ENEMIES6, fill_enemy6},
     {0x12, 0x20, 0, true, false, 0, sizeof(enemy7_record), ENEMIES7_COUNT, ENEMIES7, fill_enemy7},
-    {0x13, 0x0c, 0, true, false, 0, 0x44, 0x496334, 0x52a908, fill_object1},
-    {0x14, 0x16, 0, false, false, 0, 0x52, 0x496650, 0x52aba2, fill_object2},
+    {0x13, 0x0c, 0, true, false, 0, 0x44, OBJECTS1_COUNT, OBJECTS1, fill_object1},
+    {0x14, 0x16, 0, false, false, 0, 0x52, OBJECTS2_COUNT, OBJECTS2, fill_object2},
     {0x16, 0x22, 0, true, false, 0, sizeof(enemy9_record), ENEMIES9_COUNT, ENEMIES9, fill_enemy9},
-    {0x17, 0x16, 0, false, false, 0, 0x54, 0x4967fc, 0x52aed4, fill_object3},
+    {0x17, 0x16, 0, false, false, 0, 0x54, OBJECTS3_COUNT, OBJECTS3, fill_object3},
     {0x18, 0x50, 0, true, false, 0, sizeof(enemy3_record), ENEMIES3_COUNT, ENEMIES3, fill_enemy3},
     {0x19, 0x3a, 0, true, false, 0, sizeof(enemy8_record), ENEMIES8_COUNT, ENEMIES8, fill_enemy8},
     {0x1a, 0x26, 0, true, false, 0, sizeof(enemy10_record), ENEMIES10_COUNT, ENEMIES10, fill_class10},
-    {0x1b, 0x04, 100, true, true, 0, 0x46, 0x4aa27c, 0x51bfa2, fill_mover},
-    {0x1f, 0x1a, 4, false, false, 0, 0x20, 0x4a9528, 0x52d0a8, fill_object4},
+    {0x1b, 0x04, 100, true, true, 0, 0x46, MOVERS_COUNT, MOVERS, fill_mover},
+    {0x1f, 0x1a, 4, false, false, 0, 0x20, OBJECTS4_COUNT, OBJECTS4, fill_object4},
     {0x23, 0x0e, 0, false, true, 4, sizeof(final_gun), FB_AT(turrets), FINAL_TURRETS, fill_turret},
 };
 
@@ -406,19 +407,19 @@ static uint32_t spawn_pickups(uint32_t s)
 {
     uint16_t n = rd16(s);
     s += 2;
-    count_up(0x471006u, n);
-    uint32_t e = 0x51f3b8u;
+    count_up(CAPSULES_CLOSED, n);
+    uint32_t e = CAPSULES;
     do {
-        do e += 8; while (rd16(e));
-        wr16(e, 1);
-        wr16(e + 2, rd16(s));
-        wr16(e + 4, scrolled(rd16(s + 2)));
+        do e += 8; while (GET(capsule_record, e, state));
+        SET(capsule_record, e, state, 1);
+        SET(capsule_record, e, x, rd16(s));
+        SET(capsule_record, e, y, scrolled(rd16(s + 2)));
         const uint16_t choices = rd16(s + 4);
         if (!(uint8_t)choices) rt_divide_error();
         uint16_t content = rd16(s + 6 + (uint32_t)(rd8(G_RANDOM_SEED) % (uint8_t)choices) * 2);
         s += lo((choices + 3u) * 2);
         if ((content & 0xfe00) == 0xfc00) content = ship_part(content);
-        wr16(e + 6, content);
+        SET(capsule_record, e, contents, content);
     } while (--n);
     return s;
 }
@@ -489,16 +490,16 @@ static uint32_t spawn_enemy2(uint32_t s)
  * group's data, +c) as it goes. */
 static uint32_t spawn_carrier(uint32_t s)
 {
-    count_up(0x4711b6u, 1);
-    uint32_t e = 0x528f14u;
-    do e += 0x14; while (rd16(e));
-    wr16(e, 1);
-    wr16(e + 2, rd16(s));
-    wr16(e + 4, scrolled(rd16(s + 2)));
-    copy(e + 6, s + 6, 6);
-    wr32(e + 0xc, s + 0xc);
-    wr16(e + 0x10, 0);
-    wr16(e + 0x12, rd16(0x4711bcu));
+    count_up(CARRIERS_COUNT, 1);
+    uint32_t e = CARRIERS;
+    do e += sizeof(carrier_record); while (GET(carrier_record, e, state));
+    SET(carrier_record, e, state, 1);
+    SET(carrier_record, e, x, rd16(s));
+    SET(carrier_record, e, y, scrolled(rd16(s + 2)));
+    copy(AT(carrier_record, e, dx), s + 6, 6);
+    SET(carrier_record, e, steps, s + 0xc);
+    SET(carrier_record, e, light, 0);
+    SET(carrier_record, e, fire_left, rd16(0x4711bcu));
     return s + rd16(s + 4);
 }
 

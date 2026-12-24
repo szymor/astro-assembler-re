@@ -243,7 +243,7 @@ damage scored to a dummy (`0x46fff8`), so nobody gets the points. Each one
 is tested by an outline (a polygon whose every edge must cross the other's
 box, `Core_Cross4`) or, when flagged, by a box; boxed ones also go through
 the shared box scan `0x435cd4` against the other objects' lists. Record
-layout in `src/core/movers.c`.
+layout: `mover_record` in `src/core/state.h`.
 
 ## Rebuilding the database
 

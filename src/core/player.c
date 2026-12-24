@@ -362,7 +362,6 @@ HAND_FN(414884)
 #define G_GAUGES        0x4b0e04u   /* dwords, 0xc apart: each player's gauge (blinks under 0x15) */
 #define G_FLAME_BURSTS  0x470860u   /* dwords: the flame burst's sprites by step */
 #define G_PART_OFFSETS  0x470308u   /* by ship type, 0x20 apart: the pieces' offsets down (words) */
-#define G_PART_HEIGHTS  0x4b067au   /* by ship type - 1, 0x30 apart: their heights (words at +0, +0x20) */
 #define G_PART_SPRITES  0x4b0828u   /* by ship type - 1, 0xc apart: their three sprites */
 #define G_PART_SPRITE_SET 0x46ff94u /* dword: the ship's entry there */
 #define G_PARTS_PATH    0x1d468eu   /* in the arena: the pieces' moves, 6 bytes a frame from +1 */
@@ -524,17 +523,17 @@ static void parts_draw(unsigned p)
     }
     const uint32_t type = PL_GET(p, last_ship);
     const uint32_t offs = type * 0x20 + G_PART_OFFSETS;
-    const uint32_t heights = (type - 1) * 0x30 + G_PART_HEIGHTS;
+    const uint32_t kinds = SHIP_PART_KINDS + (type - 1) * 3 * (uint32_t)sizeof(ship_part_kind);
     const uint32_t set = (type - 1) * 0xc + G_PART_SPRITES;
     wr32(G_PART_SPRITE_SET, set);
     const uint32_t arena = rd32(G_ARENA_BASE);
     const uint16_t px = PL_GET(p, parts_x), py = PL_GET(p, parts_y);
     const uint16_t y = (uint16_t)(py + rd16(offs) + rd16(move + 2));
-    const uint16_t h = rd16(heights);
+    const uint16_t h = GET(ship_part_kind, kinds, h);
     sprite_draw(rd32(set) + arena, (uint16_t)(px - rd16(move)), y, 0x10, h);
     sprite_draw(rd32(set + 4) + arena, (uint16_t)(px + 0x10 + rd16(move)), y, 0x10, h);
     sprite_draw(rd32(set + 8) + arena, (uint16_t)(px + 8), (uint16_t)(py + rd16(offs + 2) - rd16(move + 4)),
-                0x10, rd16(heights + 0x20));
+                0x10, GET(ship_part_kind, kinds + 2 * sizeof(ship_part_kind), h));
     PL_SET(p, parts_flag, at + 6);
 }
 
@@ -548,18 +547,18 @@ static void assembly_draw(unsigned p)
     if (!spread) return;
     const uint32_t type = PL_GET(p, assembling);
     const uint32_t offs = type * 0x20 + G_PART_OFFSETS;
-    const uint32_t heights = (type - 1) * 0x30 + G_PART_HEIGHTS;
+    const uint32_t kinds = SHIP_PART_KINDS + (type - 1) * 3 * (uint32_t)sizeof(ship_part_kind);
     const uint32_t set = (type - 1) * 0xc + G_PART_SPRITES;
     wr32(G_PART_SPRITE_SET, set);
     const uint32_t arena = rd32(G_ARENA_BASE);
     const uint16_t px = PL_GET(p, x), py = PL_GET(p, y);
     const uint16_t x = half((uint16_t)(px - spread));
     const uint16_t y = (uint16_t)(half(py) + rd16(offs));
-    const uint16_t h = rd16(heights);
+    const uint16_t h = GET(ship_part_kind, kinds, h);
     sprite_draw(rd32(set) + arena, x, y, 0x10, h);
     sprite_draw(rd32(set + 4) + arena, (uint16_t)(x + 0x10 + spread), y, 0x10, h);
     sprite_draw(rd32(set + 8) + arena, half((uint16_t)(px + 0x10)),
-                (uint16_t)(half((uint16_t)(py - spread)) + rd16(offs + 2)), 0x10, rd16(heights + 0x20));
+                (uint16_t)(half((uint16_t)(py - spread)) + rd16(offs + 2)), 0x10, GET(ship_part_kind, kinds + 2 * sizeof(ship_part_kind), h));
     const uint16_t left = (uint16_t)(PL_GET(p, assembly) - 0x12);
     PL_SET(p, assembly, left);
     if (left) return;

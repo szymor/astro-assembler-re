@@ -181,7 +181,9 @@ build, fuzz check, coverage and profiling builds) carries over.
   copies from a template is a struct within, `GET(enemy1_record, e, kind.w)`),
   and the big enemies' and the bosses' (one of each, at a fixed address:
   `B4_GET(age)`, `B5_SET`, `B5_AT`, the final boss's `FB_GET(core.stage)`;
-  the limbs of bosses 2 and 3 share a `limb_record`).
+  the limbs of bosses 2 and 3 share a `limb_record`), the pickups
+  (`capsule_record`, `ship_part_state`) and the level script's objects
+  (`carrier_record`, `object1_record`, `mover_record`...).
   The data stays in the emulated memory and the macros still go through `MEM_RD` /
   `MEM_WR`, so the differential check sees every access. An access of another
   width than the field's stays explicit (`rd16(PL_AT(p, speed))`).

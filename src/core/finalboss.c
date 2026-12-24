@@ -649,34 +649,30 @@ static void core_step(void)
 
 /* ---- the step ------------------------------------------------------------------------------- */
 
-/* 0x423e4e: the script's objects 4 (0x20 bytes from 0x52d0c8), animated
- * sprites that scroll with the level:
- *   +0 word in use, +2 x, +4 y, +6 dword frames before it appears
- *   +a dword position in its list of sprites (-1 starts again), +e the start,
- *   +12 the list, +16 the sprites, +1a width, +1c height
- *   +1e word 8 + the colour table's offset to blend with, or less: solid */
+/* 0x423e4e: the script's objects 4, animated sprites that scroll with the level. */
 static void objects4_step(void)
 {
-    uint32_t e = 0x52d0a8;
-    for (uint16_t n = rd16(0x4a9528); n; n--) {
-        do e += 0x20; while (!rd16(e));
-        add16_at(e + 4, rd16(G_ADVANCE));
-        if (s16(e + 4) > 0x2ee0) {
-            wr16(e, 0);
-            add16_at(0x4a9528, -1);
+    uint32_t e = OBJECTS4;
+    for (uint16_t n = rd16(OBJECTS4_COUNT); n; n--) {
+        do e += sizeof(object4_record); while (!GET(object4_record, e, used));
+        add16_at(AT(object4_record, e, y), rd16(G_ADVANCE));
+        if (s16(AT(object4_record, e, y)) > 0x2ee0) {
+            SET(object4_record, e, used, 0);
+            add16_at(OBJECTS4_COUNT, -1);
             continue;
         }
-        if (rd32(e + 6)) {
-            wr32(e + 6, rd32(e + 6) - 1);
+        if (GET(object4_record, e, wait)) {
+            SET(object4_record, e, wait, GET(object4_record, e, wait) - 1);
             continue;
         }
-        uint32_t at = rd32(e + 0xa);
-        while (rd32(at + rd32(e + 0x12)) == 0xffffffffu) at = rd32(e + 0xe);
-        wr32(e + 0xa, at + 4);
-        const uint32_t data = rd32(at + rd32(e + 0x12)) + rd32(e + 0x16) + rd32(G_ARENA_BASE), blend = rd16(e + 0x1e);
-        const uint16_t x = screen_x(e + 2), y = (uint16_t)(s16(e + 4) / 0x3c);
-        if (blend < 8) sprite_draw(data, x, y, rd16(e + 0x1a), rd16(e + 0x1c));
-        else sprite_remap(blend - 8, data, x, y, rd16(e + 0x1a), rd16(e + 0x1c));
+        uint32_t at = GET(object4_record, e, at);
+        while (rd32(at + GET(object4_record, e, list)) == 0xffffffffu) at = GET(object4_record, e, start);
+        SET(object4_record, e, at, at + 4);
+        const uint32_t data = rd32(at + GET(object4_record, e, list)) + GET(object4_record, e, sprites) + rd32(G_ARENA_BASE);
+        const uint32_t blend = GET(object4_record, e, blend);
+        const uint16_t x = screen_x(AT(object4_record, e, x)), y = (uint16_t)(s16(AT(object4_record, e, y)) / 0x3c);
+        if (blend < 8) sprite_draw(data, x, y, GET(object4_record, e, w), GET(object4_record, e, h));
+        else sprite_remap(blend - 8, data, x, y, GET(object4_record, e, w), GET(object4_record, e, h));
     }
 }
 

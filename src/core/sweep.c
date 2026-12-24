@@ -92,66 +92,68 @@ static void blast_enemies(unsigned c)
     }
 }
 
-/* The pickups (0x51f3c0, 8 bytes) and objects 1 (0x528f28, 0x14 bytes) that are
+/* The capsules and the carriers (state and place alike in both) that are
  * there (state 1) and below the top of the level. */
 typedef void (*object_func)(uint32_t e);
 static void each_fallen(uint32_t count, uint32_t before, uint32_t stride, object_func f)
 {
     uint32_t e = before;
     for (uint16_t n = rd16(count); n; n--) {
-        do e += stride; while (rd16(e) != 1);
-        if (!(rd16(e + 4) & 0x8000)) f(e);
+        do e += stride; while (GET(capsule_record, e, state) != 1);
+        if (!(GET(capsule_record, e, y) & 0x8000)) f(e);
     }
 }
-static void each_pickup(object_func f) { each_fallen(0x471006, 0x51f3b8, 8, f); }
-static void each_object1(object_func f) { each_fallen(0x4711b6, 0x528f14, 0x14, f); }
+static void each_pickup(object_func f) { each_fallen(CAPSULES_CLOSED, CAPSULES, sizeof(capsule_record), f); }
+static void each_carrier(object_func f) { each_fallen(CARRIERS_COUNT, CARRIERS, sizeof(carrier_record), f); }
 
-/* The objects of the kinds 2 to 4 that can be hit: live (3 and 4: in state 1),
- * with +6 clear. */
+/* The objects 1 to 3 that can be hit: live (2 and 3: in state 1), and free to
+ * fire (state and no_fire are alike in all). */
 static void each_standing(uint32_t count, uint32_t before, uint32_t stride, bool state1, object_func f)
 {
     uint32_t e = before;
     for (uint16_t n = rd16(count); n; n--) {
         e = next_live(e, stride);
-        if ((!state1 || rd16(e) == 1) && !rd16(e + 6)) f(e);
+        if ((!state1 || GET(gun_object, e, state) == 1) && !GET(gun_object, e, no_fire)) f(e);
     }
 }
-static void each_object2(object_func f) { each_standing(0x496334, 0x52a908, 0x44, false, f); }
-static void each_object3(object_func f) { each_standing(0x496650, 0x52aba2, 0x52, true, f); }
-static void each_object4(object_func f) { each_standing(0x4967fc, 0x52aed4, 0x54, true, f); }
+static void each_object1(object_func f) { each_standing(OBJECTS1_COUNT, OBJECTS1, sizeof(object1_record), false, f); }
+static void each_object2(object_func f) { each_standing(OBJECTS2_COUNT, OBJECTS2, sizeof(object2_record), true, f); }
+static void each_object3(object_func f) { each_standing(OBJECTS3_COUNT, OBJECTS3, sizeof(object3_record), true, f); }
 
 static uint16_t pixels(uint16_t fy) { return (uint16_t)((int16_t)fy / 30); }
 static uint16_t on_screen(uint16_t x) { return (uint16_t)(x - rd16(G_SCROLL_X)); }
 
 static void blast_pickup(uint32_t e)
 {
-    const uint16_t y = (uint16_t)(((uint32_t)rd16(e + 4) << 6) / 0x3c - 0x2c0);      /* (1/32 pixels) */
-    if (blast_reach((uint16_t)(on_screen((uint16_t)(rd16(e + 2) + 0x16)) << 5), y).strength) pickup_hit(e, NULL);
+    const uint16_t y = (uint16_t)(((uint32_t)GET(capsule_record, e, y) << 6) / 0x3c - 0x2c0);      /* (1/32 pixels) */
+    if (blast_reach((uint16_t)(on_screen((uint16_t)(GET(capsule_record, e, x) + 0x16)) << 5), y).strength) pickup_hit(e, NULL);
+}
+static void blast_carrier(uint32_t e)
+{
+    const uint16_t y = (uint16_t)(((uint32_t)GET(carrier_record, e, y) << 6) / 0x3c - 0x380);
+    if (blast_reach((uint16_t)(on_screen((uint16_t)(GET(carrier_record, e, x) + 0x1e)) << 5), y).strength) carrier_hit(e, NULL);
 }
 static void blast_object1(uint32_t e)
 {
-    const uint16_t y = (uint16_t)(((uint32_t)rd16(e + 4) << 6) / 0x3c - 0x380);
-    if (blast_reach((uint16_t)(on_screen((uint16_t)(rd16(e + 2) + 0x1e)) << 5), y).strength) object1_hit(e, NULL);
+    blast_hits(object1_hit, e, on_screen((uint16_t)(pixels(GET(object1_record, e, x)) + GET(object1_record, e, kind.w))),
+               (uint16_t)(pixels(GET(object1_record, e, y)) + GET(object1_record, e, kind.h)), 1);
 }
-static void blast_object2(uint32_t e)
+static void blast_gun_object(uint32_t e, hit_func hit)
 {
-    blast_hits(object2_hit, e, on_screen((uint16_t)(pixels(rd16(e + 0x10)) + rd16(e + 0x20))), (uint16_t)(pixels(rd16(e + 0x12)) + rd16(e + 0x22)), 1);
+    blast_hits(hit, e, on_screen((uint16_t)(GET(gun_object, e, x) + GET(gun_object, e, w))),
+               (uint16_t)(pixels(GET(gun_object, e, y)) + GET(gun_object, e, h)), 1);
 }
-static void blast_object34(uint32_t e, hit_func hit)
-{
-    blast_hits(hit, e, on_screen((uint16_t)(rd16(e + 0xa) + rd16(e + 0x2a))), (uint16_t)(pixels(rd16(e + 0xc)) + rd16(e + 0x2c)), 1);
-}
-static void blast_object3(uint32_t e) { blast_object34(e, object3_hit); }
-static void blast_object4(uint32_t e) { blast_object34(e, object4_hit); }
+static void blast_object2(uint32_t e) { blast_gun_object(e, object2_hit); }
+static void blast_object3(uint32_t e) { blast_gun_object(e, object3_hit); }
 
 static void blast_armoured(void)
 {
-    uint32_t e = 0x52b224;
-    for (uint16_t n = rd16(0x496eb8); n; n--) {
-        e = next_live(e, 0x4c);
-        if (rd16(e) & 2)
-            blast_hits(armoured_hit, e, on_screen((uint16_t)(((int16_t)rd16(e + 2) >> 5) + rd16(e + 0x16))),
-                       (uint16_t)(pixels(rd16(e + 4)) - rd16(e + 0x18)), 6);
+    uint32_t e = ARMOURED;
+    for (uint16_t n = rd16(ARMOURED_COUNT); n; n--) {
+        e = next_live(e, sizeof(armoured_record));
+        if (GET(armoured_record, e, flags) & 2)
+            blast_hits(armoured_hit, e, on_screen((uint16_t)(((int16_t)GET(armoured_record, e, x) >> 5) + GET(armoured_record, e, w))),
+                       (uint16_t)(pixels(GET(armoured_record, e, y)) - GET(armoured_record, e, h)), 6);
     }
 }
 
@@ -260,15 +262,15 @@ static void blast_everything(uint32_t s)
     blast_enemies(3);
     each_pickup(blast_pickup);
     blast_enemies(4);
-    each_object1(blast_object1);
+    each_carrier(blast_carrier);
     blast_enemies(5);
     blast_armoured();
     blast_big_enemies();
     blast_enemies(6);
     blast_enemies(7);
     blast_enemies(8);
+    each_object1(blast_object1);
     each_object2(blast_object2);
-    each_object3(blast_object3);
     blast_boss2();
     blast_boss3();
     blast_boss4();
@@ -278,7 +280,7 @@ static void blast_everything(uint32_t s)
     if (FB_GET(core.part.health)) blast_final(final_core_hit, 0, FB_AT(core.part.x), 0x92, 0x6b);
     blast_enemies(9);
     blast_enemies(10);
-    each_object4(blast_object4);
+    each_object3(blast_object3);
 }
 
 /* 0x436e87: its explosion. */
@@ -312,10 +314,10 @@ HAND_FN(436399)
 /* ---- destroy everything ------------------------------------------------------------------------ */
 
 static void kill_pickup(uint32_t e) { pickup_hit(e, NULL); }
+static void kill_carrier(uint32_t e) { carrier_hit(e, NULL); }
 static void kill_object1(uint32_t e) { object1_hit(e, NULL); }
 static void kill_object2(uint32_t e) { object2_hit(e, NULL); }
 static void kill_object3(uint32_t e) { object3_hit(e, NULL); }
-static void kill_object4(uint32_t e) { object4_hit(e, NULL); }
 
 static void kill_class(unsigned c)
 {
@@ -393,8 +395,8 @@ HAND_FN(4241f2)
 void kill_objects(void)
 {
     each_pickup(kill_pickup);
+    each_carrier(kill_carrier);
     each_object1(kill_object1);
     each_object2(kill_object2);
     each_object3(kill_object3);
-    each_object4(kill_object4);
 }

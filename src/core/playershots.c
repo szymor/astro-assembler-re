@@ -33,7 +33,6 @@
 #define G_DRIFT_Y   0x4b1f98u   /* word: added to the armoured objects' y */
 #define G_KILLER    0x46ffe8u   /* dword: the player record the kills score for */
 
-static uint16_t w(uint32_t e, uint32_t o) { return rd16(e + o); }
 static uint16_t sar(uint16_t v, unsigned n) { return (uint16_t)((int16_t)v >> n); }
 static uint32_t arena(void) { return rd32(G_ARENA_BASE); }
 
@@ -238,42 +237,40 @@ HAND_FN(418593)
     x86_ret();
 }
 
-/* The armoured objects (0x423d51), 0x4c bytes from 0x52b224 (0x496eb8),
- * after the shots' pass on them: they scroll down with the layer (y in
- * 1/60 pixels); with bit 2 of the first word they follow a list of steps
- * (+0x46: a dword of x and y steps and a word of frames). Past the bottom
- * they end. The picture: +6 into the word list +0xa (when the sum is not
- * 0), that into the word list +0xe, plus +0x12; drawn as it is, or blended
- * through a colour table by +0x4a (8 and above); +6 counts down by 2. */
+/* The armoured objects (0x423d51), after the shots' pass on them: they scroll
+ * down with the layer; with flag 4 they follow a list of steps. Past the
+ * bottom they end. The picture: `flash` into the word list flash_pictures
+ * (when the sum is not 0), that into the word list `pictures`, plus the
+ * sprites; drawn as it is, or blended. */
 static void armoured(uint32_t e)
 {
-    wr16(e + 4, (uint16_t)(w(e, 4) + rd16(G_DRIFT_Y)));
-    if (w(e, 0) & 4) {
-        if (!w(e, 0x44)) {
-            const uint32_t at = rd32(e + 0x46);
-            wr32(e + 0x40, rd32(at));
-            wr16(e + 0x44, rd16(at + 4));
-            wr32(e + 0x46, at + 6);
+    SET(armoured_record, e, y, (uint16_t)(GET(armoured_record, e, y) + rd16(G_DRIFT_Y)));
+    if (GET(armoured_record, e, flags) & 4) {
+        if (!GET(armoured_record, e, frames)) {
+            const uint32_t at = GET(armoured_record, e, steps);
+            wr32(AT(armoured_record, e, dx), rd32(at));
+            SET(armoured_record, e, frames, rd16(at + 4));
+            SET(armoured_record, e, steps, at + 6);
         }
-        wr16(e + 2, (uint16_t)(w(e, 2) + w(e, 0x40)));
-        wr16(e + 4, (uint16_t)(w(e, 4) + w(e, 0x42)));
-        wr16(e + 0x44, (uint16_t)(w(e, 0x44) - 1));
+        SET(armoured_record, e, x, (uint16_t)(GET(armoured_record, e, x) + GET(armoured_record, e, dx)));
+        SET(armoured_record, e, y, (uint16_t)(GET(armoured_record, e, y) + GET(armoured_record, e, dy)));
+        SET(armoured_record, e, frames, (uint16_t)(GET(armoured_record, e, frames) - 1));
     }
-    const uint16_t bottom = (uint16_t)((uint16_t)(0xc8 + w(e, 0x18)) * 0x3c);
-    if ((int16_t)w(e, 4) >= (int16_t)bottom) {
-        wr16(e, 0);
-        wr16(0x496eb8u, (uint16_t)(rd16(0x496eb8u) - 1));
+    const uint16_t bottom = (uint16_t)((uint16_t)(0xc8 + GET(armoured_record, e, h)) * 0x3c);
+    if ((int16_t)GET(armoured_record, e, y) >= (int16_t)bottom) {
+        SET(armoured_record, e, flags, 0);
+        wr16(ARMOURED_COUNT, (uint16_t)(rd16(ARMOURED_COUNT) - 1));
         return;
     }
-    uint32_t data = w(e, 6) + rd32(e + 0xa);
-    if (data) data = rd16(rd16(data) + rd32(e + 0xe));
-    data += rd32(e + 0x12) + arena();
-    const uint16_t y = (uint16_t)((int16_t)w(e, 4) / 0x3c - w(e, 0x18));
-    const uint16_t x = sar((uint16_t)(sar(w(e, 2), 5) - rd16(G_DRIFT_X)), 1);
-    const uint16_t select = w(e, 0x4a);
-    if (select < 8) sprite_draw(data, x, y, w(e, 0x16), w(e, 0x18));
-    else sprite_remap(select - 8u, data, x, y, w(e, 0x16), w(e, 0x18));
-    if (w(e, 6)) wr16(e + 6, (uint16_t)(w(e, 6) - 2));
+    uint32_t data = GET(armoured_record, e, flash) + GET(armoured_record, e, flash_pictures);
+    if (data) data = rd16(rd16(data) + GET(armoured_record, e, pictures));
+    data += GET(armoured_record, e, sprites) + arena();
+    const uint16_t y = (uint16_t)((int16_t)GET(armoured_record, e, y) / 0x3c - GET(armoured_record, e, h));
+    const uint16_t x = sar((uint16_t)(sar(GET(armoured_record, e, x), 5) - rd16(G_DRIFT_X)), 1);
+    const uint16_t select = GET(armoured_record, e, blend);
+    if (select < 8) sprite_draw(data, x, y, GET(armoured_record, e, w), GET(armoured_record, e, h));
+    else sprite_remap(select - 8u, data, x, y, GET(armoured_record, e, w), GET(armoured_record, e, h));
+    if (GET(armoured_record, e, flash)) SET(armoured_record, e, flash, (uint16_t)(GET(armoured_record, e, flash) - 2));
 }
 
 /* Armoured_Step (0x423d46). */
@@ -281,7 +278,7 @@ HAND_FN(423d46)
 {
     const entry_regs saved = entry_regs_save();
     core_call(f_435071, 0x423d4bu);
-    each(0x496eb8u, G_LEFT, 0x52b224u, 0x4c, false, armoured);
+    each(ARMOURED_COUNT, G_LEFT, ARMOURED, sizeof(armoured_record), false, armoured);
     entry_regs_restore(&saved);
     x86_ret();
 }
