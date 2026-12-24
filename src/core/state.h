@@ -605,3 +605,237 @@ LAYOUT_AT(enemy5_record, flash, 0x3c);
 #define ENEMIES4_COUNT      0x494010u
 #define ENEMIES5            0x528fb2u   /* @place enemy5_record 528ff0 25 */
 #define ENEMIES5_COUNT      0x494560u
+
+/* ---- the enemy classes 6 to 10 -------------------------------------------------- */
+#pragma pack(push, 1)
+
+/* A gun of class 6's volley. */
+typedef struct {
+    uint16_t angle;             /* off the turret's */
+    uint32_t reach_y, reach_x;  /* how far its end is from the turret's centre */
+    uint32_t muzzle;            /* the effect: an offset into the list at 0x4953c8 */
+    uint16_t pad_0e;
+} turret_gun;
+
+/* Class 6: a turret ship on a path. */
+typedef struct {
+    uint16_t health;
+    uint16_t stage_health;      /* health per damage stage */
+    uint32_t path;              /* the next 10-byte entry, copied to `path_wait` .. `y`; 0xffff ends */
+    uint16_t path_wait;         /* 0x08: frames left on this entry */
+    uint16_t hull_frame, body_frame;    /* offsets into the pictures */
+    uint16_t x, y;              /* 0x0e: of the screen, half pixels */
+    uint16_t flash;
+    uint16_t angle;             /* 0x14: the turret's, 0..0xb3f */
+    uint16_t burst;             /* shots in a burst */
+    uint16_t fire_wait, fire_delay;     /* single volleys */
+    uint16_t burst_wait, burst_delay;   /* 0x1c: bursts */
+    uint16_t burst_left;
+    uint16_t gap_wait, gap_delay;       /* 0x22: the volleys within one */
+    uint16_t sweep_wait, sweep_delay;
+    uint32_t sweep;             /* 0x2a: a list of angle steps, each with a volley flag, */
+    uint16_t sweep_left;        /* and the place in it, counted down in bytes */
+    uint16_t recoil, recoil_from;       /* 0x30: offsets into the turret's pictures */
+    uint32_t turret_frames, turret_sprites;
+    uint16_t turret_w, turret_h, turret_pitch;
+    uint32_t hull_frames, hull_sprites; /* 0x42 */
+    uint16_t hull_w, hull_h, hull_x, hull_y;
+    uint32_t body_frames, body_sprites; /* 0x52: blended */
+    uint16_t body_w, body_h, body_x, body_y;
+    uint16_t box_x, box_y, box_w, box_h;        /* 0x62 */
+    uint32_t points, death;     /* 0x6a */
+    uint16_t polygons;          /* 0x72: it fires polygons, else shapes */
+    uint16_t bullet;            /* their kind */
+    uint16_t gun_count;
+    turret_gun guns[3];         /* 0x78 */
+    uint16_t shot_speed;        /* 0xa8 */
+    uint16_t sweep_length;
+    uint16_t recoil_time;
+    uint16_t path_every;        /* 0xae: what path_wait starts from, when the entry has one */
+    uint16_t shot_turn_max, shot_turn_less, shot_less_every, shot_accel, shot_speed_max;
+    uint16_t path_x, path_y;    /* 0xba: added to the path's places */
+} enemy6_record;
+
+/* The state of the two guns of classes 7 and 8: one fires aimed shots, the
+ * other salvos in the direction kept from the salvo's start, each shot a
+ * step further round. */
+typedef struct {
+    uint16_t fire_wait, fire_delay;
+    uint16_t shot_step, shot_pairs;
+    uint16_t salvo_angle, salvo_step;   /* 0x08 */
+    uint16_t salvo_shots;
+    uint16_t salvo_wait, salvo_delay;   /* 0x0e */
+    uint16_t left, angle;       /* 0x12: of this salvo */
+    uint16_t gap_wait, gap_delay;       /* between its shots */
+    uint32_t speed, dx, dy, dist;       /* 0x1a: the aim kept */
+} two_guns;
+
+/* When they fire (0 never, 1 from damage stage 2 on, 2 before it, else
+ * always), what, and where from. */
+typedef struct {
+    uint16_t mode, bullet;
+    uint16_t salvo_mode, salvo_bullet;
+    uint16_t gun_x, gun_y;
+} two_guns_kind;
+
+/* Class 7: a cruiser on a path. */
+typedef struct {
+    uint16_t health, stage_health;
+    uint32_t path;              /* the next 6-byte entry, copied to `frame` .. `y`; 0xffff ends */
+    uint16_t frame;             /* 0x08 */
+    uint16_t x, y;              /* half pixels */
+    uint16_t flash;
+    two_guns guns;              /* 0x10 */
+    uint16_t offset_x;          /* 0x3a: in pixels */
+    uint32_t frames, sprites;
+    uint16_t w, h;              /* 0x44 */
+    uint32_t exhaust_frames, exhaust_sprites;   /* (0: none) */
+    uint16_t exhaust_x, exhaust_y, exhaust_w, exhaust_h;        /* 0x50 */
+    uint16_t box_x, box_y, box_w, box_h;
+    uint32_t points, death;     /* 0x60 */
+    two_guns_kind guns_kind;    /* 0x68 */
+} enemy7_record;
+
+/* Class 8: a bomber that launches craft. */
+typedef struct {
+    uint16_t health, stage_health;
+    uint32_t steers;            /* it drifts towards the target */
+    uint32_t path;              /* the next 8-byte entry, copied to `x` and `y`; 0x80000000 ends */
+    uint32_t x, y;              /* 0x0c: 16.16; the drift is added to x */
+    uint32_t flash;
+    uint32_t drift_speed, drift;        /* 0x18 */
+    uint32_t frame, frame_step; /* 0x20: an offset into the pictures */
+    uint32_t wait;              /* frames before it appears */
+    two_guns guns;              /* 0x2c */
+    uint16_t bomb_spread;       /* 0x56 */
+    uint32_t frames, sprites;
+    uint16_t w, h;              /* 0x60 */
+    uint16_t box_x, box_y, box_w, box_h;
+    uint32_t points, death;     /* 0x6c */
+    two_guns_kind guns_kind;    /* 0x74 */
+    uint32_t launch_from;       /* 0x80: below it the frames go round; from it on they are the launch, */
+    uint32_t launch_at;         /* which starts from this one when the target is near, */
+    uint32_t launch_end;        /* and ends here */
+    uint32_t bomb_x, bomb_y;    /* 0x8c: 16.16, from its position */
+    uint16_t bomb_kind;
+    uint32_t bomb_angle;        /* 0x96 */
+    uint32_t bomb_frame, craft_frame;   /* the frames that drop a polygon and launch the craft */
+    uint32_t craft;             /* 0xa2: the craft's pictures, */
+    uint16_t craft_x, craft_y, craft_w, craft_h;        /* place and size */
+    uint32_t cue;               /* 0xae (0: none) */
+    uint16_t frame_every, launch_every;
+} enemy8_record;
+
+/* Class 9: a diving fighter. */
+typedef struct {
+    uint16_t health;
+    uint16_t state;             /* 0 waits, 1 dives along a path, 2 flies off */
+    uint32_t x, y;              /* 17.15 */
+    uint32_t path;              /* 0x0c: the next 10-byte entry, copied to `frame` .. `dy`; 0xffff ends */
+    uint16_t frame;
+    uint32_t dx, dy;            /* 0x12: per frame, times path_speed */
+    uint32_t flash;
+    uint16_t fire_wait, fire_delay;     /* 0x1e */
+    uint16_t near_x, near_y;    /* it dives when the target is this near across, or, if near_y is set, up and down */
+    uint32_t dives;             /* 0x26: its paths: an offset into the list at 0x495db8 */
+    sprite_kind kind;           /* 0x2a */
+    uint16_t path_speed;        /* 0x4c: entries per frame */
+} enemy9_record;
+
+/* Class 10: a ship on a fixed course. */
+typedef struct {
+    uint16_t health;
+    uint16_t x, y;              /* where the course starts */
+    uint32_t path;              /* the next 8-byte entry, copied to `no_fire` .. `frame`; 0xffff ends */
+    uint16_t no_fire;           /* 0x0a */
+    uint16_t course_x, course_y;        /* from the start */
+    uint16_t frame;
+    uint32_t flash;             /* 0x12 */
+    uint32_t wait;              /* frames before it appears */
+    uint16_t gun;               /* 0x1a: 0 bullets, 1 a fan of shapes */
+    uint16_t fire_wait, fire_delay;
+    uint16_t shot_step, fan_pairs;      /* 0x20: the angle between the shots, pairs beyond the first */
+    uint16_t shot_turn_max;     /* the fan's; the bullets' pairs */
+    uint16_t shot_turn_less, shot_less_every, shot_accel;
+    uint16_t speed_max;         /* 0x2c */
+    uint32_t frames, sprites;
+    uint16_t w, h;              /* 0x36 */
+    uint16_t box_x, box_y, box_w, box_h;
+    uint32_t points, death;     /* 0x42 */
+    uint16_t bullet;
+    uint16_t gun_x, gun_y;
+    uint16_t speed_min;         /* 0x50 */
+} enemy10_record;
+
+#pragma pack(pop)
+
+_Static_assert(sizeof(turret_gun) == 0x10, "turret_gun is 0x10 bytes");
+_Static_assert(sizeof(two_guns) == 0x2a, "two_guns is 0x2a bytes");
+_Static_assert(sizeof(two_guns_kind) == 0xc, "two_guns_kind is 0xc bytes");
+_Static_assert(sizeof(enemy6_record) == 0xbe, "enemy6_record is 0xbe bytes");
+_Static_assert(sizeof(enemy7_record) == 0x74, "enemy7_record is 0x74 bytes");
+_Static_assert(sizeof(enemy8_record) == 0xb6, "enemy8_record is 0xb6 bytes");
+_Static_assert(sizeof(enemy9_record) == 0x4e, "enemy9_record is 0x4e bytes");
+_Static_assert(sizeof(enemy10_record) == 0x52, "enemy10_record is 0x52 bytes");
+LAYOUT_AT(enemy6_record, path_wait, 0x08);
+LAYOUT_AT(enemy6_record, x, 0x0e);
+LAYOUT_AT(enemy6_record, angle, 0x14);
+LAYOUT_AT(enemy6_record, burst_wait, 0x1c);
+LAYOUT_AT(enemy6_record, gap_wait, 0x22);
+LAYOUT_AT(enemy6_record, sweep, 0x2a);
+LAYOUT_AT(enemy6_record, recoil, 0x30);
+LAYOUT_AT(enemy6_record, hull_frames, 0x42);
+LAYOUT_AT(enemy6_record, body_frames, 0x52);
+LAYOUT_AT(enemy6_record, box_x, 0x62);
+LAYOUT_AT(enemy6_record, points, 0x6a);
+LAYOUT_AT(enemy6_record, polygons, 0x72);
+LAYOUT_AT(enemy6_record, guns, 0x78);
+LAYOUT_AT(enemy6_record, shot_speed, 0xa8);
+LAYOUT_AT(enemy6_record, path_every, 0xae);
+LAYOUT_AT(enemy6_record, path_x, 0xba);
+LAYOUT_AT(enemy7_record, frame, 0x08);
+LAYOUT_AT(enemy7_record, guns, 0x10);
+LAYOUT_AT(enemy7_record, offset_x, 0x3a);
+LAYOUT_AT(enemy7_record, w, 0x44);
+LAYOUT_AT(enemy7_record, exhaust_x, 0x50);
+LAYOUT_AT(enemy7_record, points, 0x60);
+LAYOUT_AT(enemy7_record, guns_kind, 0x68);
+LAYOUT_AT(enemy8_record, x, 0x0c);
+LAYOUT_AT(enemy8_record, drift_speed, 0x18);
+LAYOUT_AT(enemy8_record, frame, 0x20);
+LAYOUT_AT(enemy8_record, guns, 0x2c);
+LAYOUT_AT(enemy8_record, bomb_spread, 0x56);
+LAYOUT_AT(enemy8_record, w, 0x60);
+LAYOUT_AT(enemy8_record, points, 0x6c);
+LAYOUT_AT(enemy8_record, guns_kind, 0x74);
+LAYOUT_AT(enemy8_record, launch_from, 0x80);
+LAYOUT_AT(enemy8_record, bomb_x, 0x8c);
+LAYOUT_AT(enemy8_record, bomb_angle, 0x96);
+LAYOUT_AT(enemy8_record, craft, 0xa2);
+LAYOUT_AT(enemy8_record, cue, 0xae);
+LAYOUT_AT(enemy9_record, path, 0x0c);
+LAYOUT_AT(enemy9_record, dx, 0x12);
+LAYOUT_AT(enemy9_record, fire_wait, 0x1e);
+LAYOUT_AT(enemy9_record, dives, 0x26);
+LAYOUT_AT(enemy9_record, kind, 0x2a);
+LAYOUT_AT(enemy9_record, path_speed, 0x4c);
+LAYOUT_AT(enemy10_record, no_fire, 0x0a);
+LAYOUT_AT(enemy10_record, flash, 0x12);
+LAYOUT_AT(enemy10_record, gun, 0x1a);
+LAYOUT_AT(enemy10_record, shot_step, 0x20);
+LAYOUT_AT(enemy10_record, speed_max, 0x2c);
+LAYOUT_AT(enemy10_record, w, 0x36);
+LAYOUT_AT(enemy10_record, points, 0x42);
+LAYOUT_AT(enemy10_record, bullet, 0x4a);
+LAYOUT_AT(enemy10_record, speed_min, 0x50);
+
+#define ENEMIES6            0x529542u   /* @place enemy6_record 529600 4 */
+#define ENEMIES6_COUNT      0x49512cu
+#define ENEMIES7            0x529fa0u   /* @place enemy7_record 52a014 6 */
+#define ENEMIES7_COUNT      0x495bb8u
+#define ENEMIES8            0x529842u   /* @place enemy8_record 5298f8 10 */
+#define ENEMIES8_COUNT      0x495588u
+#define ENEMIES9            0x52a27eu   /* @place enemy9_record 52a2cc 15 */
+#define ENEMIES9_COUNT      0x495db4u
+#define ENEMIES10           0x52a70eu   /* @place enemy10_record 52a760 6 */
+#define ENEMIES10_COUNT     0x496090u

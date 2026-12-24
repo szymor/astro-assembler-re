@@ -216,13 +216,13 @@ static const enemy_list k_lists[] = {
     {ENEMIES1_COUNT, ENEMIES1, sizeof(enemy1_record), 0, f_4342e0, 0x4142a9, {0x414780, enemy1_hit, 0}},
     {ENEMIES4_COUNT, ENEMIES4, sizeof(enemy4_record), 0, f_43435e, 0x41430c, {0x41479a, enemy4_hit, 0}},
     {ENEMIES5_COUNT, ENEMIES5, sizeof(enemy5_record), offsetof(enemy5_record, wait), f_43438b, 0x414376, {0x4147b4, enemy5_hit, 0}},
-    {0x495db4, 0x52a27e, 0x4e, 0, f_43457c, 0x4143d9, {0x4147ce, enemy9_hit, 0}},
-    {0x49512c, 0x529542, 0xbe, 0, f_4343d4, 0x41443f, {0x4147e8, enemy6_hit, 0}},
-    {0x495588, 0x529842, 0xb6, 0, f_434429, 0x4144a5, {0x414802, enemy8_hit, 0}},
-    {0x495bb8, 0x529fa0, 0x74, 0, f_4343f9, 0x414508, {0x41481c, enemy7_hit, 0}},
+    {ENEMIES9_COUNT, ENEMIES9, sizeof(enemy9_record), 0, f_43457c, 0x4143d9, {0x4147ce, enemy9_hit, 0}},
+    {ENEMIES6_COUNT, ENEMIES6, sizeof(enemy6_record), 0, f_4343d4, 0x41443f, {0x4147e8, enemy6_hit, 0}},
+    {ENEMIES8_COUNT, ENEMIES8, sizeof(enemy8_record), 0, f_434429, 0x4144a5, {0x414802, enemy8_hit, 0}},
+    {ENEMIES7_COUNT, ENEMIES7, sizeof(enemy7_record), 0, f_4343f9, 0x414508, {0x41481c, enemy7_hit, 0}},
     {ENEMIES2_COUNT, ENEMIES2, sizeof(enemy2_record), offsetof(enemy2_record, state), f_43430a, 0x414575, {0x414836, enemy2_hit, 0}},
     {ENEMIES3_COUNT, ENEMIES3, sizeof(enemy3_record), offsetof(enemy3_record, far), f_434338, 0x4145e2, {0x414850, enemy3_hit, 0}},
-    {0x496090, 0x52a70e, 0x52, 0, f_4345a6, 0x414645, {0x41486a, class10_hit, 0}},
+    {ENEMIES10_COUNT, ENEMIES10, sizeof(enemy10_record), 0, f_4345a6, 0x414645, {0x41486a, class10_hit, 0}},
 };
 static const handler k_player[2] = {{0x414754, NULL, 0}, {0x41476a, NULL, 1}};
 

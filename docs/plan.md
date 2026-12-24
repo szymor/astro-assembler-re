@@ -530,7 +530,12 @@ Order from here:
           `sound_cue`. The tables adjoin (class 5's but for 2 bytes), which
           confirms sizes and counts. Compiled code: the same but for the
           registers used in one function of `enemies.c`
-    - [ ] The enemy classes 6 to 10
+    - [x] The enemy classes 6 to 10 (`enemy6_record` to `enemy10_record`), in
+          the same 9 files. Classes 7 and 8 hold the same two blocks for their
+          guns (`two_guns`, `two_guns_kind`), so their shared gun code works
+          on those instead of a table of offsets. These tables adjoin too
+          (class 9's but for 2 bytes). Compiled code: the same but for that
+          gun code and the registers used in three functions
 - [x] **Build without the recompiler**: the generated code moves to an
       optional reference build (kept as the oracle for checks); the default
       build needs neither the Ghidra export nor `recomp.py`. Done:

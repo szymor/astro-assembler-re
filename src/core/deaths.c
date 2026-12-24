@@ -66,12 +66,16 @@ point enemy_centre(unsigned enemy_class, uint32_t e)
     case 3:  return (point){x, y};
     case 4:  return (point){(uint16_t)(sar(x, 5) + GET(enemy4_record, e, kind.w)), (uint16_t)(2 * y + GET(enemy4_record, e, kind.h))};
     case 5:  return (point){(uint16_t)(x + GET(enemy5_record, e, kind.w)), (uint16_t)(y + GET(enemy5_record, e, kind.h))};
-    case 6:  return (point){(uint16_t)(2 * rd16(e + 0xe) + rd16(G_SCROLL_X) + rd16(e + 0x3c)), (uint16_t)(2 * rd16(e + 0x10) + rd16(e + 0x3e))};
-    case 7:  return (point){(uint16_t)(2 * rd16(e + 0xa) + rd16(e + 0x44) + rd16(e + 0x3a)), (uint16_t)(2 * rd16(e + 0xc) + rd16(e + 0x46))};
-    case 8:  return (point){(uint16_t)(rd16(e + 0xe) + rd16(e + 0x60)), (uint16_t)(rd16(e + 0x12) + rd16(e + 0x62))};
-    case 9:  return (point){(uint16_t)((uint32_t)((int32_t)rd32(e + 4) >> 15) + rd16(e + 0x32)),
-                            (uint16_t)((uint32_t)((int32_t)rd32(e + 8) >> 15) + rd16(e + 0x34))};
-    default: return (point){(uint16_t)(x + rd16(e + 0xc) + rd16(e + 0x36)), (uint16_t)(y + rd16(e + 0xe) + rd16(e + 0x38))};
+    case 6:  return (point){(uint16_t)(2 * GET(enemy6_record, e, x) + rd16(G_SCROLL_X) + GET(enemy6_record, e, turret_w)),
+                            (uint16_t)(2 * GET(enemy6_record, e, y) + GET(enemy6_record, e, turret_h))};
+    case 7:  return (point){(uint16_t)(2 * GET(enemy7_record, e, x) + GET(enemy7_record, e, w) + GET(enemy7_record, e, offset_x)),
+                            (uint16_t)(2 * GET(enemy7_record, e, y) + GET(enemy7_record, e, h))};
+    case 8:  return (point){(uint16_t)(rd16(AT(enemy8_record, e, x) + 2) + GET(enemy8_record, e, w)),
+                            (uint16_t)(rd16(AT(enemy8_record, e, y) + 2) + GET(enemy8_record, e, h))};
+    case 9:  return (point){(uint16_t)((uint32_t)((int32_t)GET(enemy9_record, e, x) >> 15) + GET(enemy9_record, e, kind.w)),
+                            (uint16_t)((uint32_t)((int32_t)GET(enemy9_record, e, y) >> 15) + GET(enemy9_record, e, kind.h))};
+    default: return (point){(uint16_t)(x + GET(enemy10_record, e, course_x) + GET(enemy10_record, e, w)),
+                            (uint16_t)(y + GET(enemy10_record, e, course_y) + GET(enemy10_record, e, h))};
     }
 }
 
@@ -124,7 +128,7 @@ static void explode(const explosion_kind *k, uint32_t e)
     else if (!k->ring) puff(c.x, fy, &smoke);
     else (void)(ring(RING_CLOSE, k->ring, c.x, fy, 1, k->ring_wait) && puff(c.x, fy, &smoke) && debris(c.x, fy, 1, k->debris));
     uint32_t pan = layer ? pan_of(c.x) : (uint32_t)(int32_t)(int16_t)c.x;
-    if (k->handler == 0x43fa90) pan = pan_of((uint16_t)((int32_t)rd32(e + 4) >> 15));     /* its position, not its middle */
+    if (k->handler == 0x43fa90) pan = pan_of((uint16_t)((int32_t)GET(enemy9_record, e, x) >> 15));     /* its position, not its middle */
     sound_panned(k->sound, pan, k->volume);
 }
 
@@ -267,11 +271,16 @@ static const struct {
             offsetof(enemy4_record, kind.points), offsetof(enemy4_record, kind.death)},
     [5]  = {ENEMIES5_COUNT, offsetof(enemy5_record, flash), false, 0xc,
             offsetof(enemy5_record, kind.points), offsetof(enemy5_record, kind.death)},
-    [6]  = {0x49512c, 0x12, false, 0xe, 0x6a, 0x6e},
-    [7]  = {0x495bb8, 0x0e, false, 6,   0x60, 0x64},
-    [8]  = {0x495588, 0x14, true,  6,   0x6c, 0x70},
-    [9]  = {0x495db4, 0x1a, true,  0xc, 0x3e, 0x42},
-    [10] = {0x496090, 0x1c, true,  6,   0x42, 0x46},                /* (it starts +0x12) */
+    [6]  = {ENEMIES6_COUNT, offsetof(enemy6_record, flash), false, 0xe,
+            offsetof(enemy6_record, points), offsetof(enemy6_record, death)},
+    [7]  = {ENEMIES7_COUNT, offsetof(enemy7_record, flash), false, 6,
+            offsetof(enemy7_record, points), offsetof(enemy7_record, death)},
+    [8]  = {ENEMIES8_COUNT, offsetof(enemy8_record, flash), true, 6,
+            offsetof(enemy8_record, points), offsetof(enemy8_record, death)},
+    [9]  = {ENEMIES9_COUNT, offsetof(enemy9_record, flash), true, 0xc,
+            offsetof(enemy9_record, kind.points), offsetof(enemy9_record, kind.death)},
+    [10] = {ENEMIES10_COUNT, offsetof(enemy10_record, fire_wait), true, 6, /* (not `flash`: with fire_delay, as the original) */
+            offsetof(enemy10_record, points), offsetof(enemy10_record, death)},
 };
 
 /* A bonus in the middle of the enemy (on the screen, its x and y halved). */
@@ -306,7 +315,7 @@ static void enemy_hit(unsigned c, uint32_t e, const blow *b)
     if (!rd16(e)) return;
     const uint32_t flash = e + k_class[c].flash;
     if (k_class[c].flash32) {
-        if (!rd32(flash)) wr32(c == 10 ? e + 0x12 : flash, k_class[c].flash_from);
+        if (!rd32(flash)) wr32(c == 10 ? AT(enemy10_record, e, flash) : flash, k_class[c].flash_from);
     } else if (!rd16(flash)) {
         wr16(flash, k_class[c].flash_from);
     }

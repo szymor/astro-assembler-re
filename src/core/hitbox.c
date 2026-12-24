@@ -84,29 +84,29 @@ BOX_FN(43438b)
 BOX_END
 
 BOX_FN(4343d4)
-    SET_CX(F16(0xe)); SET_AX(F16(0x10));
+    SET_CX(GET(enemy6_record, EDI, x)); SET_AX(GET(enemy6_record, EDI, y));
     SET_CX(add16(CXV, CXV)); SET_AX(add16(AXV, AXV));
-    SET_CX(add16(CXV, F16(0x62))); SET_AX(add16(AXV, F16(0x64)));
+    SET_CX(add16(CXV, GET(enemy6_record, EDI, box_x))); SET_AX(add16(AXV, GET(enemy6_record, EDI, box_y)));
     SET_DX(CXV); SET_BX(AXV);
-    SET_DX(add16(DXV, F16(0x66))); SET_BX(add16(BXV, F16(0x68)));
+    SET_DX(add16(DXV, GET(enemy6_record, EDI, box_w))); SET_BX(add16(BXV, GET(enemy6_record, EDI, box_h)));
 BOX_END
 
 BOX_FN(4343f9)
-    SET_CX(F16(0xa)); SET_AX(F16(0xc));
+    SET_CX(GET(enemy7_record, EDI, x)); SET_AX(GET(enemy7_record, EDI, y));
     SET_CX(add16(CXV, CXV)); SET_AX(add16(AXV, AXV));
     SET_CX(sub16(CXV, SCROLL));
-    SET_CX(add16(CXV, F16(0x3a))); SET_CX(add16(CXV, F16(0x58)));
-    SET_AX(add16(AXV, F16(0x5a)));
+    SET_CX(add16(CXV, GET(enemy7_record, EDI, offset_x))); SET_CX(add16(CXV, GET(enemy7_record, EDI, box_x)));
+    SET_AX(add16(AXV, GET(enemy7_record, EDI, box_y)));
     SET_DX(CXV); SET_BX(AXV);
-    SET_DX(add16(DXV, F16(0x5c))); SET_BX(add16(BXV, F16(0x5e)));
+    SET_DX(add16(DXV, GET(enemy7_record, EDI, box_w))); SET_BX(add16(BXV, GET(enemy7_record, EDI, box_h)));
 BOX_END
 
 BOX_FN(434429)
-    SET_CX(F16(0xe)); SET_AX(F16(0x12));
+    SET_CX(rd16(AT(enemy8_record, EDI, x) + 2)); SET_AX(rd16(AT(enemy8_record, EDI, y) + 2));
     SET_CX(sub16(CXV, SCROLL));
-    SET_CX(add16(CXV, F16(0x64))); SET_AX(add16(AXV, F16(0x66)));
+    SET_CX(add16(CXV, GET(enemy8_record, EDI, box_x))); SET_AX(add16(AXV, GET(enemy8_record, EDI, box_y)));
     SET_DX(CXV); SET_BX(AXV);
-    SET_DX(add16(DXV, F16(0x68))); SET_BX(add16(BXV, F16(0x6a)));
+    SET_DX(add16(DXV, GET(enemy8_record, EDI, box_w))); SET_BX(add16(BXV, GET(enemy8_record, EDI, box_h)));
 BOX_END
 
 /* A box around a position kept in 17.15 fixed point at EDI + x, EDI + y,
@@ -126,20 +126,20 @@ FIXED_BOX(4344b8, 0x24, 0x28, 0xc, 0xa)
 FIXED_BOX(4344db, 0x2c, 0x30, 0x8, 0x7)
 
 BOX_FN(4345a6)                                  /* class 10 */
-    SET_CX(F16(2)); SET_AX(F16(4));
-    SET_CX(add16(CXV, F16(0xc))); SET_AX(add16(AXV, F16(0xe)));
+    SET_CX(GET(enemy10_record, EDI, x)); SET_AX(GET(enemy10_record, EDI, y));
+    SET_CX(add16(CXV, GET(enemy10_record, EDI, course_x))); SET_AX(add16(AXV, GET(enemy10_record, EDI, course_y)));
     SET_CX(sub16(CXV, SCROLL));
-    SET_CX(add16(CXV, F16(0x3a))); SET_AX(add16(AXV, F16(0x3c)));
+    SET_CX(add16(CXV, GET(enemy10_record, EDI, box_x))); SET_AX(add16(AXV, GET(enemy10_record, EDI, box_y)));
     SET_DX(CXV); SET_BX(AXV);
-    SET_DX(add16(DXV, F16(0x3e))); SET_BX(add16(BXV, F16(0x40)));
+    SET_DX(add16(DXV, GET(enemy10_record, EDI, box_w))); SET_BX(add16(BXV, GET(enemy10_record, EDI, box_h)));
 BOX_END
 
 BOX_FN(43457c)
-    r.ecx = rd32(EDI + 4); r.eax = rd32(EDI + 8);
+    r.ecx = GET(enemy9_record, EDI, x); r.eax = GET(enemy9_record, EDI, y);
     r.ecx = sar32(r.ecx, 15); r.eax = sar32(r.eax, 15);
     SET_CX(sub16(CXV, SCROLL));
-    SET_CX(add16(CXV, F16(0x36))); SET_AX(add16(AXV, F16(0x38)));
+    SET_CX(add16(CXV, GET(enemy9_record, EDI, kind.box_x))); SET_AX(add16(AXV, GET(enemy9_record, EDI, kind.box_y)));
     SET_DX(CXV); SET_BX(AXV);
-    SET_DX(add16(DXV, F16(0x3a))); SET_BX(add16(BXV, F16(0x3c)));
+    SET_DX(add16(DXV, GET(enemy9_record, EDI, kind.box_w))); SET_BX(add16(BXV, GET(enemy9_record, EDI, kind.box_h)));
 BOX_END
 

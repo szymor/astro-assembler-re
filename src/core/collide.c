@@ -142,15 +142,15 @@ static const target
                   .layer = 1, .no_spark = 1 << BOMB | 1 << HEAVY, .blast_layer = 1, .blast_wear = 6},
     k_enemy5   = {.handlers = 0x470aa8, .count = ENEMIES5_COUNT, .hit = enemy5_hit, .tables = 0x470e38, .damage = {4, 0, 12, 4, 8, 5, 12, 0, 0, 0, 3},
                   .layer = 1, .blast_layer = 1, .blast_wear = 8},
-    k_enemy6   = {.handlers = 0x470b2c, .count = 0x49512c, .hit = enemy6_hit, .tables = 0x470e68, .damage = {8, 0, 36, 10, 20, 12, 42, 0, 0, 0, 10},
+    k_enemy6   = {.handlers = 0x470b2c, .count = ENEMIES6_COUNT, .hit = enemy6_hit, .tables = 0x470e68, .damage = {8, 0, 36, 10, 20, 12, 42, 0, 0, 0, 10},
                   .blast_wear = 8},
-    k_enemy7   = {.handlers = 0x470b58, .count = 0x495bb8, .hit = enemy7_hit, .tables = 0x470e86, .damage = {8, 0, 32, 15, 24, 12, 40, 0, 0, 0, 15},
+    k_enemy7   = {.handlers = 0x470b58, .count = ENEMIES7_COUNT, .hit = enemy7_hit, .tables = 0x470e86, .damage = {8, 0, 32, 15, 24, 12, 40, 0, 0, 0, 15},
                   .blast_wear = 8},
-    k_enemy8   = {.handlers = 0x470b84, .count = 0x495588, .hit = enemy8_hit, .tables = 0x470ea4, .damage = {8, 0, 36, 12, 22, 13, 42, 0, 0, 0, 15},
+    k_enemy8   = {.handlers = 0x470b84, .count = ENEMIES8_COUNT, .hit = enemy8_hit, .tables = 0x470ea4, .damage = {8, 0, 36, 12, 22, 13, 42, 0, 0, 0, 15},
                   .blast_wear = 8},
-    k_enemy9   = {.handlers = 0x470d3c, .count = 0x495db4, .hit = enemy9_hit, .tables = 0x470ec2, .damage = {4, 0, 12, 4, 8, 5, 20, 0, 0, 0, 3},
+    k_enemy9   = {.handlers = 0x470d3c, .count = ENEMIES9_COUNT, .hit = enemy9_hit, .tables = 0x470ec2, .damage = {4, 0, 12, 4, 8, 5, 20, 0, 0, 0, 3},
                   .blast_wear = 10},
-    k_class10  = {.handlers = 0x470d68, .count = 0x496090, .hit = class10_hit, .tables = 0x470ee0, .damage = {8, 0, 36, 12, 20, 13, 42, 0, 0, 0, 15},
+    k_class10  = {.handlers = 0x470d68, .count = ENEMIES10_COUNT, .hit = class10_hit, .tables = 0x470ee0, .damage = {8, 0, 36, 12, 20, 13, 42, 0, 0, 0, 15},
                   .blast_wear = 8},
     k_big      = {.handlers = 0x470b00, .count = 0x497908, .hit = big_enemy_hit, .tables = 0x470efe, .damage = {8, 0, 35, 12, 30, 10, 42, 0, 0, 0, 7},
                   .blast_wear = 5},
@@ -595,13 +595,35 @@ static box enemy5_box(uint32_t e)
                  (uint32_t)GET(enemy5_record, e, y) + GET(enemy5_record, e, kind.box_y),
                  GET(enemy5_record, e, kind.box_w), GET(enemy5_record, e, kind.box_h));
 }
-static box enemy6_box(uint32_t e) { return sized(2u * F(0xe) + F(0x62), 2u * F(0x10) + F(0x64), F(0x66), F(0x68)); }
-static box enemy7_box(uint32_t e) { return sized(2u * F(0xa) - scroll() + F(0x3a) + F(0x58), 2u * F(0xc) + F(0x5a), F(0x5c), F(0x5e)); }
-static box enemy8_box(uint32_t e) { return sized(F(0xe) - scroll() + F(0x64), (uint32_t)F(0x12) + F(0x66), F(0x68), F(0x6a)); }
-static box enemy9_box(uint32_t e) { return sized(fix(e + 4) - scroll() + F(0x36), fix(e + 8) + F(0x38), F(0x3a), F(0x3c)); }
+static box enemy6_box(uint32_t e)
+{
+    return sized(2u * GET(enemy6_record, e, x) + GET(enemy6_record, e, box_x),
+                 2u * GET(enemy6_record, e, y) + GET(enemy6_record, e, box_y), GET(enemy6_record, e, box_w),
+                 GET(enemy6_record, e, box_h));
+}
+static box enemy7_box(uint32_t e)
+{
+    return sized(2u * GET(enemy7_record, e, x) - scroll() + GET(enemy7_record, e, offset_x) + GET(enemy7_record, e, box_x),
+                 2u * GET(enemy7_record, e, y) + GET(enemy7_record, e, box_y),
+                 GET(enemy7_record, e, box_w), GET(enemy7_record, e, box_h));
+}
+static box enemy8_box(uint32_t e)
+{
+    return sized(rd16(AT(enemy8_record, e, x) + 2) - scroll() + GET(enemy8_record, e, box_x),
+                 (uint32_t)rd16(AT(enemy8_record, e, y) + 2) + GET(enemy8_record, e, box_y),
+                 GET(enemy8_record, e, box_w), GET(enemy8_record, e, box_h));
+}
+static box enemy9_box(uint32_t e)
+{
+    return sized(fix(AT(enemy9_record, e, x)) - scroll() + GET(enemy9_record, e, kind.box_x),
+                 fix(AT(enemy9_record, e, y)) + GET(enemy9_record, e, kind.box_y),
+                 GET(enemy9_record, e, kind.box_w), GET(enemy9_record, e, kind.box_h));
+}
 static box class10_box(uint32_t e)
 {
-    return sized((uint32_t)F(2) + F(0xc) - scroll() + F(0x3a), (uint32_t)F(4) + F(0xe) + F(0x3c), F(0x3e), F(0x40));
+    return sized((uint32_t)GET(enemy10_record, e, x) + GET(enemy10_record, e, course_x) - scroll() + GET(enemy10_record, e, box_x),
+                 (uint32_t)GET(enemy10_record, e, y) + GET(enemy10_record, e, course_y) + GET(enemy10_record, e, box_y),
+                 GET(enemy10_record, e, box_w), GET(enemy10_record, e, box_h));
 }
 
 /* A box around a centre. */
@@ -735,11 +757,11 @@ LIST(43514c, &k_enemy2,   ENEMIES2_COUNT, ENEMIES2, sizeof(enemy2_record), unles
 LIST(4351ae, &k_enemy3,   ENEMIES3_COUNT, ENEMIES3, sizeof(enemy3_record), unless_6, enemy3_box)
 LIST(435210, &k_enemy4,   ENEMIES4_COUNT, ENEMIES4, sizeof(enemy4_record), any, enemy4_box)
 LIST(435268, &k_enemy5,   ENEMIES5_COUNT, ENEMIES5, sizeof(enemy5_record), unless_14, enemy5_box)
-LIST(4354e9, &k_enemy6,   0x49512c, 0x529542, 0xbe, any, enemy6_box)
-LIST(435544, &k_enemy7,   0x495bb8, 0x529fa0, 0x74, any, enemy7_box)
-LIST(43559c, &k_enemy8,   0x495588, 0x529842, 0xb6, any, enemy8_box)
-LIST(435b7e, &k_enemy9,   0x495db4, 0x52a27e, 0x4e, any, enemy9_box)
-LIST(435bd6, &k_class10,  0x496090, 0x52a70e, 0x52, any, class10_box)
+LIST(4354e9, &k_enemy6,   ENEMIES6_COUNT, ENEMIES6, sizeof(enemy6_record), any, enemy6_box)
+LIST(435544, &k_enemy7,   ENEMIES7_COUNT, ENEMIES7, sizeof(enemy7_record), any, enemy7_box)
+LIST(43559c, &k_enemy8,   ENEMIES8_COUNT, ENEMIES8, sizeof(enemy8_record), any, enemy8_box)
+LIST(435b7e, &k_enemy9,   ENEMIES9_COUNT, ENEMIES9, sizeof(enemy9_record), any, enemy9_box)
+LIST(435bd6, &k_class10,  ENEMIES10_COUNT, ENEMIES10, sizeof(enemy10_record), any, class10_box)
 PASS(4352c7, pass_big())
 PASS(4355f7, pass_boss2())
 PASS(4357e6, pass_boss3())

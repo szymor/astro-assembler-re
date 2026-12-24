@@ -178,7 +178,7 @@ build, fuzz check, coverage and profiling builds) carries over.
   (`player_state`; `PL_GET(p, x)`, `PL_SET`, `PL_AT` for player 0 or 1),
   the shots' (`GET(missile_record, m, angle)`, `SET`, `AT`; with each list's
   address, count and size: `MISSILES`, `MISSILES_COUNT`, `MISSILES_MAX`) and
-  those of the enemy classes 1 to 5 (`enemy1_record`, `ENEMIES1`; what a wave
+  those of the enemy classes (`enemy1_record`, `ENEMIES1`; what a wave
   copies from a template is a struct within, `GET(enemy1_record, e, kind.w)`).
   The data stays in the emulated memory and the macros still go through `MEM_RD` /
   `MEM_WR`, so the differential check sees every access. An access of another

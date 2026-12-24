@@ -219,11 +219,11 @@ static const enemy_list k_class2 = {ENEMIES2_COUNT, ENEMIES2, sizeof(enemy2_reco
 static const enemy_list k_class3 = {ENEMIES3_COUNT, ENEMIES3, sizeof(enemy3_record), offsetof(enemy3_record, far), f_434338, 3, 0x432b06, 6, 0xc};
 static const enemy_list k_class4 = {ENEMIES4_COUNT, ENEMIES4, sizeof(enemy4_record), 0, f_43435e, 4, 0x432b70, 6, 0xc};
 static const enemy_list k_class5 = {ENEMIES5_COUNT, ENEMIES5, sizeof(enemy5_record), offsetof(enemy5_record, wait), f_43438b, 5, 0x432be1, 6, 0xc};
-static const enemy_list k_class6 = {0x49512c, 0x529542, 0xbe, 0, f_4343d4, 6, 0x432eea, 0xc, 0x18};
-static const enemy_list k_class7 = {0x495bb8, 0x529fa0, 0x74, 0, f_4343f9, 7, 0x432f54, 0xc, 0x18};
-static const enemy_list k_class8 = {0x495588, 0x529842, 0xb6, 0, f_434429, 8, 0x432fc1, 0xc, 0x18};
-static const enemy_list k_class9 = {0x495db4, 0x52a27e, 0x4e, 0, f_43457c, 9, 0x433551, 6, 0xc};
-static const enemy_list k_objects = {0x496090, 0x52a70e, 0x52, 0, f_4345a6, 10, 0x4335bb, 6, 0xc};
+static const enemy_list k_class6 = {ENEMIES6_COUNT, ENEMIES6, sizeof(enemy6_record), 0, f_4343d4, 6, 0x432eea, 0xc, 0x18};
+static const enemy_list k_class7 = {ENEMIES7_COUNT, ENEMIES7, sizeof(enemy7_record), 0, f_4343f9, 7, 0x432f54, 0xc, 0x18};
+static const enemy_list k_class8 = {ENEMIES8_COUNT, ENEMIES8, sizeof(enemy8_record), 0, f_434429, 8, 0x432fc1, 0xc, 0x18};
+static const enemy_list k_class9 = {ENEMIES9_COUNT, ENEMIES9, sizeof(enemy9_record), 0, f_43457c, 9, 0x433551, 6, 0xc};
+static const enemy_list k_objects = {ENEMIES10_COUNT, ENEMIES10, sizeof(enemy10_record), 0, f_4345a6, 10, 0x4335bb, 6, 0xc};
 
 /* One part of a big enemy (0x46ff74 and 0x46ff4a: for its hit routine), by
  * its offset in the part list: dx, dy around its centre. */

@@ -190,20 +190,23 @@ static void find_targets(void)
             target((s16(at + 0xb0) - 8) << 6, (s16(at + 0xb2) - 7) << 6);
         }
     }
-    r = 0x529542;                                    /* class 6 */
-    for (uint16_t n = rd16(0x49512c); n; n--) {
-        r = next_live(r, 0xbe);
-        target_box(2u * rd16(r + 0xe) + rd16(r + 0x3c), 2u * rd16(r + 0x10) + rd16(r + 0x3e));
+    r = ENEMIES6;                                    /* class 6 */
+    for (uint16_t n = rd16(ENEMIES6_COUNT); n; n--) {
+        r = next_live(r, sizeof(enemy6_record));
+        target_box(2u * GET(enemy6_record, r, x) + GET(enemy6_record, r, turret_w),
+                   2u * GET(enemy6_record, r, y) + GET(enemy6_record, r, turret_h));
     }
-    r = 0x529fa0;                                    /* class 7 */
-    for (uint16_t n = rd16(0x495bb8); n; n--) {
-        r = next_live(r, 0x74);
-        target_box(2u * rd16(r + 0xa) + rd16(r + 0x3a) - scroll + rd16(r + 0x44), 2u * rd16(r + 0xc) + rd16(r + 0x46));
+    r = ENEMIES7;                                    /* class 7 */
+    for (uint16_t n = rd16(ENEMIES7_COUNT); n; n--) {
+        r = next_live(r, sizeof(enemy7_record));
+        target_box(2u * GET(enemy7_record, r, x) + GET(enemy7_record, r, offset_x) - scroll + GET(enemy7_record, r, w),
+                   2u * GET(enemy7_record, r, y) + GET(enemy7_record, r, h));
     }
-    r = 0x529842;                                    /* class 8 */
-    for (uint16_t n = rd16(0x495588); n; n--) {
-        r = next_live(r, 0xb6);
-        target_box(rd16(r + 0xe) - scroll + rd16(r + 0x60), rd16(r + 0x12) + rd16(r + 0x62));
+    r = ENEMIES8;                                    /* class 8 */
+    for (uint16_t n = rd16(ENEMIES8_COUNT); n; n--) {
+        r = next_live(r, sizeof(enemy8_record));
+        target_box(rd16(AT(enemy8_record, r, x) + 2) - scroll + GET(enemy8_record, r, w),
+                   rd16(AT(enemy8_record, r, y) + 2) + GET(enemy8_record, r, h));
     }
     r = 0x52a908;                                    /* the objects at 0x52a908 */
     for (uint16_t n = rd16(0x496334); n; n--) {
@@ -219,11 +222,11 @@ static void find_targets(void)
     }
     if (rd16(0x497ae0))
         target(sar((int32_t)rd32(0x497b00), 10) - 0x2c0, sar((int32_t)rd32(0x497b04), 10) - 0x260);
-    r = 0x52a27e;                                    /* class 9 */
-    for (uint16_t n = rd16(0x495db4); n; n--) {
-        r = next_live(r, 0x4e);
-        target_box((uint32_t)sar((int32_t)rd32(r + 4), 15) - scroll + rd16(r + 0x32),
-                   (uint32_t)sar((int32_t)rd32(r + 8), 15) + rd16(r + 0x34));
+    r = ENEMIES9;                                    /* class 9 */
+    for (uint16_t n = rd16(ENEMIES9_COUNT); n; n--) {
+        r = next_live(r, sizeof(enemy9_record));
+        target_box((uint32_t)sar((int32_t)GET(enemy9_record, r, x), 15) - scroll + GET(enemy9_record, r, kind.w),
+                   (uint32_t)sar((int32_t)GET(enemy9_record, r, y), 15) + GET(enemy9_record, r, kind.h));
     }
     r = 0x52aed4;                                    /* the objects at 0x52aed4 (state 1) */
     for (uint16_t n = rd16(0x4967fc); n; n--) {
@@ -231,10 +234,11 @@ static void find_targets(void)
         if (rd16(r) != 1 || rd16(r + 6)) continue;
         target_box(rd16(r + 0xa) - scroll + rd16(r + 0x2a), div30(r + 0xc) + rd16(r + 0x2c));
     }
-    r = 0x52a70e;                                    /* the objects at 0x52a70e */
-    for (uint16_t n = rd16(0x496090); n; n--) {
-        r = next_live(r, 0x52);
-        target_box(rd16(r + 2) + rd16(r + 0xc) - scroll + rd16(r + 0x36), rd16(r + 4) + rd16(r + 0xe) + rd16(r + 0x38));
+    r = ENEMIES10;                                   /* class 10 */
+    for (uint16_t n = rd16(ENEMIES10_COUNT); n; n--) {
+        r = next_live(r, sizeof(enemy10_record));
+        target_box(GET(enemy10_record, r, x) + GET(enemy10_record, r, course_x) - scroll + GET(enemy10_record, r, w),
+                   GET(enemy10_record, r, y) + GET(enemy10_record, r, course_y) + GET(enemy10_record, r, h));
     }
     if (rd16(0x4983a0) && !rd16(0x49880a))           /* the bosses */
         target(sar((int32_t)rd32(0x4983b0), 10) - 0x2c0, sar((int32_t)rd32(0x4983b4), 10) - 0x260);

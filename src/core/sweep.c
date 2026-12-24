@@ -66,11 +66,11 @@ static const struct {
     [3]  = {ENEMIES3_COUNT, ENEMIES3, sizeof(enemy3_record), offsetof(enemy3_record, far),    enemy3_hit,  0x1e},
     [4]  = {ENEMIES4_COUNT, ENEMIES4, sizeof(enemy4_record), 0,    enemy4_hit,  3},
     [5]  = {ENEMIES5_COUNT, ENEMIES5, sizeof(enemy5_record), offsetof(enemy5_record, wait), enemy5_hit,  3},
-    [6]  = {0x49512c, 0x529542, 0xbe, 0,    enemy6_hit,  0x1e},
-    [7]  = {0x495bb8, 0x529fa0, 0x74, 0,    enemy7_hit,  0x1e},
-    [8]  = {0x495588, 0x529842, 0xb6, 0,    enemy8_hit,  0x1e},
-    [9]  = {0x495db4, 0x52a27e, 0x4e, 0,    enemy9_hit,  3},
-    [10] = {0x496090, 0x52a70e, 0x52, 0,    class10_hit, 0x1c},
+    [6]  = {ENEMIES6_COUNT, ENEMIES6, sizeof(enemy6_record), 0,    enemy6_hit,  0x1e},
+    [7]  = {ENEMIES7_COUNT, ENEMIES7, sizeof(enemy7_record), 0,    enemy7_hit,  0x1e},
+    [8]  = {ENEMIES8_COUNT, ENEMIES8, sizeof(enemy8_record), 0,    enemy8_hit,  0x1e},
+    [9]  = {ENEMIES9_COUNT, ENEMIES9, sizeof(enemy9_record), 0,    enemy9_hit,  3},
+    [10] = {ENEMIES10_COUNT, ENEMIES10, sizeof(enemy10_record), 0,    class10_hit, 0x1c},
 };
 
 static void blast_enemies(unsigned c)

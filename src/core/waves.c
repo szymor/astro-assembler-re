@@ -133,40 +133,40 @@ static void fill_armoured(uint32_t e, uint32_t s)
 /* Kind 0x11, class 6 (0x41ff3f). */
 static void fill_enemy6(uint32_t e, uint32_t s)
 {
-    wr32(e, rd32(s));
+    wr32(AT(enemy6_record, e, health), rd32(s));
     const uint32_t path = template_of(0x495148u, s + 4) + rd32(G_ARENA_BASE);
-    wr32(e + 4, path);
-    copy(e + 8, path, 0xa);
-    wr16(e + 0x12, 0);
-    wr16(e + 0x14, 0);
-    copy(e + 0x16, s + 6, 0xa);
-    wr16(e + 0x20, 0);
-    copy(e + 0x22, s + 0x10, 8);
-    wr32(e + 0x2a, template_of(0x495170u, s + 0x18));
-    wr16(e + 0x2e, 0);
-    copy(e + 0x30, template_of(0x4953e8u, s + 0x1a), 0x78);
-    wr32(e + 0xa8, rd32(s + 0x1c));
-    wr16(e + 0xac, 0);
-    copy(e + 0xae, s + 0x20, 0x10);
-    count_up(e + 0xe, rd16(s + 0x2c));
-    count_up(e + 0x10, rd16(s + 0x2e));
+    SET(enemy6_record, e, path, path);
+    copy(AT(enemy6_record, e, path_wait), path, 0xa);          /* .. y */
+    SET(enemy6_record, e, flash, 0);
+    SET(enemy6_record, e, angle, 0);
+    copy(AT(enemy6_record, e, burst), s + 6, 0xa);             /* .. burst_delay */
+    SET(enemy6_record, e, burst_left, 0);
+    copy(AT(enemy6_record, e, gap_wait), s + 0x10, 8);         /* .. sweep_delay */
+    SET(enemy6_record, e, sweep, template_of(0x495170u, s + 0x18));
+    SET(enemy6_record, e, sweep_left, 0);
+    copy(AT(enemy6_record, e, recoil), template_of(0x4953e8u, s + 0x1a), 0x78);       /* .. guns */
+    wr32(AT(enemy6_record, e, shot_speed), rd32(s + 0x1c));
+    SET(enemy6_record, e, recoil_time, 0);
+    copy(AT(enemy6_record, e, path_every), s + 0x20, 0x10);    /* .. path_y */
+    count_up(AT(enemy6_record, e, x), rd16(s + 0x2c));
+    count_up(AT(enemy6_record, e, y), rd16(s + 0x2e));
 }
 
 /* Kind 0x12, class 7 (0x42004d). */
 static void fill_enemy7(uint32_t e, uint32_t s)
 {
-    wr32(e, rd32(s));
+    wr32(AT(enemy7_record, e, health), rd32(s));
     const uint32_t path = template_of(0x495bd0u, s + 4) + rd32(G_ARENA_BASE);
-    wr32(e + 4, path);
-    copy(e + 8, path, 6);
-    wr16(e + 0xe, 0);
-    copy(e + 0x10, s + 6, 0x12);
-    wr32(e + 0x22, 0);
-    wr32(e + 0x26, rd32(s + 0x18));
+    SET(enemy7_record, e, path, path);
+    copy(AT(enemy7_record, e, frame), path, 6);                /* .. y */
+    SET(enemy7_record, e, flash, 0);
+    copy(AT(enemy7_record, e, guns), s + 6, offsetof(two_guns, left));
+    wr32(AT(enemy7_record, e, guns.left), 0);
+    wr32(AT(enemy7_record, e, guns.gap_wait), rd32(s + 0x18));
     const uint16_t x = rd16(s + 0x1c);
-    wr16(e + 0x3a, x == 0x8000 ? any_player_x() : x);          /* 0x8000: over a player */
-    copy(e + 0x3c, template_of(0x495be8u, s + 0x1e), 0x38);
-    wr16(e + 0x3a, lo(rd16(e + 0x3a) - rd16(e + 0x44)));
+    SET(enemy7_record, e, offset_x, x == 0x8000 ? any_player_x() : x);          /* 0x8000: over a player */
+    copy(AT(enemy7_record, e, frames), template_of(0x495be8u, s + 0x1e), 0x38);       /* .. guns_kind */
+    SET(enemy7_record, e, offset_x, lo(GET(enemy7_record, e, offset_x) - GET(enemy7_record, e, w)));
 }
 
 /* Kind 0x19, class 8 (0x421303). */
@@ -174,33 +174,33 @@ static void fill_enemy8(uint32_t e, uint32_t s)
 {
     copy(e, s, 8);
     const uint32_t path = rd32(rd32(s + 8) + 0x4955a0u) + rd32(G_ARENA_BASE);
-    wr32(e + 8, path);
-    copy(e + 0xc, path, 8);
-    zero(e + 0x14, 8);
+    SET(enemy8_record, e, path, path);
+    copy(AT(enemy8_record, e, x), path, 8);                    /* and y */
+    zero(AT(enemy8_record, e, flash), 8);
     uint32_t x = rd32(s + 0xc);
     if (x == 0x80000000u) x = (uint32_t)any_player_x() << 16;   /* over a player */
-    wr32(e + 0x1c, x);
-    copy(e + 0x20, s + 0x10, 0x1e);
-    wr32(e + 0x3e, 0);
-    wr32(e + 0x42, rd32(s + 0x2e));
-    wr16(e + 0x56, rd16(s + 0x32));
-    copy(e + 0x58, template_of(0x4955a8u, s + 0x34), 0x5a);
-    wr32(e + 0xb2, rd32(s + 0x36));
-    wr32(e + 0x1c, rd32(e + 0x1c) - ((uint32_t)rd16(e + 0x60) << 15));
+    SET(enemy8_record, e, drift, x);
+    copy(AT(enemy8_record, e, frame), s + 0x10, 0x1e);         /* .. guns.salvo_delay */
+    wr32(AT(enemy8_record, e, guns.left), 0);
+    wr32(AT(enemy8_record, e, guns.gap_wait), rd32(s + 0x2e));
+    SET(enemy8_record, e, bomb_spread, rd16(s + 0x32));
+    copy(AT(enemy8_record, e, frames), template_of(0x4955a8u, s + 0x34), 0x5a);       /* .. cue */
+    wr32(AT(enemy8_record, e, frame_every), rd32(s + 0x36));
+    SET(enemy8_record, e, drift, GET(enemy8_record, e, drift) - ((uint32_t)GET(enemy8_record, e, w) << 15));
 }
 
 /* Kind 0x16, class 9 (0x4210cb). */
 static void fill_enemy9(uint32_t e, uint32_t s)
 {
-    wr16(e, rd16(s));
-    wr16(e + 2, 0);
-    copy(e + 4, s + 2, 8);
-    copy(e + 0x10, s + 0xa, 0xa);
-    wr32(e + 0x1a, 0);
-    copy(e + 0x1e, s + 0x14, 8);
-    wr32(e + 0x26, rd16(s + 0x1c));
-    copy(e + 0x2a, template_of(0x495e00u, s + 0x1e), 0x22);
-    wr16(e + 0x4c, rd16(s + 0x20));
+    SET(enemy9_record, e, health, rd16(s));
+    SET(enemy9_record, e, state, 0);
+    copy(AT(enemy9_record, e, x), s + 2, 8);                   /* and y */
+    copy(AT(enemy9_record, e, frame), s + 0xa, 0xa);           /* .. dy */
+    SET(enemy9_record, e, flash, 0);
+    copy(AT(enemy9_record, e, fire_wait), s + 0x14, 8);        /* .. near_y */
+    SET(enemy9_record, e, dives, rd16(s + 0x1c));
+    copy(AT(enemy9_record, e, kind), template_of(0x495e00u, s + 0x1e), sizeof(sprite_kind));
+    SET(enemy9_record, e, path_speed, rd16(s + 0x20));
 }
 
 /* Kind 0x1a, class 10 (0x421402). */
@@ -208,12 +208,12 @@ static void fill_class10(uint32_t e, uint32_t s)
 {
     copy(e, s, 6);
     const uint32_t path = rd32(s + 6) + rd32(G_ARENA_BASE);
-    wr32(e + 6, path);
-    copy(e + 0xa, path, 8);
-    wr32(e + 0x12, 0);
-    copy(e + 0x16, s + 0xa, 0x18);
-    copy(e + 0x2e, template_of(0x496098u, s + 0x22), 0x22);
-    wr16(e + 0x50, rd16(s + 0x24));
+    SET(enemy10_record, e, path, path);
+    copy(AT(enemy10_record, e, no_fire), path, 8);             /* .. frame */
+    SET(enemy10_record, e, flash, 0);
+    copy(AT(enemy10_record, e, wait), s + 0xa, 0x18);          /* .. speed_max */
+    copy(AT(enemy10_record, e, frames), template_of(0x496098u, s + 0x22), 0x22);      /* .. gun_y */
+    SET(enemy10_record, e, speed_min, rd16(s + 0x24));
 }
 
 /* Kind 0x13, objects 1 (0x420129). */
@@ -332,18 +332,18 @@ typedef struct {
 } record_kind;
 
 static const record_kind k_records[] = {
-    {0x02, 0x18, 0, true, false, 0, 0x38, ENEMIES1_COUNT, ENEMIES1, fill_enemy1},
-    {0x08, 0x18, 0, true, false, 0, 0x42, ENEMIES4_COUNT, ENEMIES4, fill_enemy4},
+    {0x02, 0x18, 0, true, false, 0, sizeof(enemy1_record), ENEMIES1_COUNT, ENEMIES1, fill_enemy1},
+    {0x08, 0x18, 0, true, false, 0, sizeof(enemy4_record), ENEMIES4_COUNT, ENEMIES4, fill_enemy4},
     {0x0e, 0x12, 0, false, false, 0, 0x4c, 0x496eb8, 0x52b224, fill_armoured},
-    {0x11, 0x30, 0, true, false, 0, 0xbe, 0x49512c, 0x529542, fill_enemy6},
-    {0x12, 0x20, 0, true, false, 0, 0x74, 0x495bb8, 0x529fa0, fill_enemy7},
+    {0x11, 0x30, 0, true, false, 0, sizeof(enemy6_record), ENEMIES6_COUNT, ENEMIES6, fill_enemy6},
+    {0x12, 0x20, 0, true, false, 0, sizeof(enemy7_record), ENEMIES7_COUNT, ENEMIES7, fill_enemy7},
     {0x13, 0x0c, 0, true, false, 0, 0x44, 0x496334, 0x52a908, fill_object1},
     {0x14, 0x16, 0, false, false, 0, 0x52, 0x496650, 0x52aba2, fill_object2},
-    {0x16, 0x22, 0, true, false, 0, 0x4e, 0x495db4, 0x52a27e, fill_enemy9},
+    {0x16, 0x22, 0, true, false, 0, sizeof(enemy9_record), ENEMIES9_COUNT, ENEMIES9, fill_enemy9},
     {0x17, 0x16, 0, false, false, 0, 0x54, 0x4967fc, 0x52aed4, fill_object3},
-    {0x18, 0x50, 0, true, false, 0, 0x98, ENEMIES3_COUNT, ENEMIES3, fill_enemy3},
-    {0x19, 0x3a, 0, true, false, 0, 0xb6, 0x495588, 0x529842, fill_enemy8},
-    {0x1a, 0x26, 0, true, false, 0, 0x52, 0x496090, 0x52a70e, fill_class10},
+    {0x18, 0x50, 0, true, false, 0, sizeof(enemy3_record), ENEMIES3_COUNT, ENEMIES3, fill_enemy3},
+    {0x19, 0x3a, 0, true, false, 0, sizeof(enemy8_record), ENEMIES8_COUNT, ENEMIES8, fill_enemy8},
+    {0x1a, 0x26, 0, true, false, 0, sizeof(enemy10_record), ENEMIES10_COUNT, ENEMIES10, fill_class10},
     {0x1b, 0x04, 100, true, true, 0, 0x46, 0x4aa27c, 0x51bfa2, fill_mover},
     {0x1f, 0x1a, 4, false, false, 0, 0x20, 0x4a9528, 0x52d0a8, fill_object4},
     {0x23, 0x0e, 0, false, true, 4, 0x34, 0x4a964c, 0x52d114, fill_turret},
