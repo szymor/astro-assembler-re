@@ -52,7 +52,7 @@ void plan_move(uint32_t from, uint32_t to, uint32_t vel)
 /*
  * Math_VectorAngle (0x42aab2): the angle of the vector (ECX, EDX) (also stored
  * at 0x46ffc8 / 0x46ffcc), in BX (0 .. 0xb3f, 8 units per degree): its length
- * (to 0x497b3c, through the FPU) divides the smaller component (as a 16.16
+ * (to B2 `distance`, through the FPU) divides the smaller component (as a 16.16
  * ratio, rounded to a byte) to index an arc-sine table in the arena
  * (0x1f4e73), and the signs pick the quadrant from the table at 0x4b0bbe. A
  * zero vector returns at once with EBX = 0. EAX's low word, ECX, EDX and ESI
@@ -66,8 +66,8 @@ static void vector_angle_r(regs32 *r)
     wr32(0x46ffccu, y);
     const uint32_t xx = x * x, yy = y * y;
     uint32_t eax = add32(xx, yy);
-    wr32(0x497b3cu, eax);
-    const uint32_t len = x87_isqrt(0x497b3cu, (int32_t)eax, 0x42aad7u);
+    B2_SET(distance, eax);
+    const uint32_t len = x87_isqrt(B2_AT(distance), (int32_t)eax, 0x42aad7u);
     uint32_t ebx = len;
     test32(ebx, 0xffffffffu);                                           /* OR EBX, [len] */
     if (flag(R_ZF)) {

@@ -100,7 +100,7 @@ static void smoke(uint32_t part, uint32_t at, int32_t dx, int32_t dy, uint16_t s
     wr32(at + 4, 0x28 - level / 0x1e);
     for (uint32_t n = level / 0x1f4 + 1; n; n--) {
         if (!free_slot200()) continue;
-        const uint32_t kind = rd16(G_SEED) & 7u, frames = rd32(0x498038u + 4 * kind);
+        const uint32_t kind = rd16(G_SEED) & 7u, frames = B2_GET(smoke_pictures[kind]);
         const uint32_t fy = (core_random() % 0xb4u - 0x5a) * 0x1e + rd32(0x46ff5c);
         const uint32_t x = core_random() % (uint32_t)spread - spread / 2u + rd32(0x46ff64);
         piece(frames, 0, (uint16_t)(x - 0x40), (uint16_t)(fy - 0x654), &k_cloud);

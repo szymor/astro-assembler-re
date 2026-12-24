@@ -3411,18 +3411,18 @@ static void in_boss2(void)
 /* A path record: its path, where it is on it, and how far it reaches. */
 static void limb_path(uint32_t path, uint32_t curve)
 {
-    const uint32_t arena = rd32(G_ARENA_BASE), r = path + REACH_FROM_PATH;
+    const uint32_t arena = rd32(G_ARENA_BASE);
     for (uint32_t k = 0; k < 24; k++) wr32(curve + 4 * k, k % 2 == 0 && chance(20) ? 0x80000000u : below(0x800000) - 0x400000);
     wr32(path, chance(20) ? 0 : curve - arena);
-    wr32(path + PATH_POS, 8 * below(10));
+    SET(limb_motion, path, on.at, 8 * below(10));
     const bool in = chance(40);
-    wr32(r + REACH_VALUE, below(0x10001));
-    wr16(r + REACH_RETRACT, in); wr16(r + REACH_EXTEND, !in && chance(70));
-    wr32(r + REACH_NEXT_PATH, chance(20) ? 0 : curve - arena);
-    wr32(r + REACH_STEP, chance(70) ? 0x200 : below(0x10000));
-    if (chance(10)) wr32(r + REACH_VALUE, rd32(r + REACH_STEP));
-    wr32(r + REACH_LIMIT, 0x10000);
-    if (chance(10)) wr32(r + REACH_VALUE, 0x10000 - rd32(r + REACH_STEP) + below(2));
+    SET(limb_motion, path, reach, below(0x10001));
+    SET(limb_motion, path, draws_in, in); SET(limb_motion, path, reaches_out, !in && chance(70));
+    SET(limb_motion, path, next_path, chance(20) ? 0 : curve - arena);
+    SET(limb_motion, path, step, chance(70) ? 0x200 : below(0x10000));
+    if (chance(10)) SET(limb_motion, path, reach, GET(limb_motion, path, step));
+    SET(limb_motion, path, limit, 0x10000);
+    if (chance(10)) SET(limb_motion, path, reach, 0x10000 - GET(limb_motion, path, step) + below(2));
 }
 /* A shake list: five dwords an entry with an angle, or four. */
 static void shake_list(uint32_t count, uint32_t before, bool angled)

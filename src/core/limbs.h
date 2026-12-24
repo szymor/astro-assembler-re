@@ -98,16 +98,14 @@ static inline bool due(uint32_t left, uint32_t from)
 }
 /* How far the landscape moves down this frame. */
 static inline uint32_t landscape_step(void) { return (uint32_t)((int32_t)((uint32_t)rd16(0x4b1f98u) << 16) / 0x3c); }
-/* The dword at `at` moves to the next one (the target) by the one after it. */
+/* A glide's value moves to its target by its step. */
 void step_to(uint32_t at);
 
 /* ---- a body --------------------------------------------------------------------------------------- */
 
 /* Clouds around `at` (x of the level), the thicker the more health is lost:
- * of 600, frames x 2 to the next ones, how far apart. */
-#define SMOKE_LEVEL  0u
-#define SMOKE_WAIT   4u
-#define SMOKE_SPREAD 8u
+ * `smoke` is a smoke_state: a level of 600, frames x 2 to the next ones, how
+ * far apart. */
 void boss_smoke(uint32_t smoke, place at);
 /* The same from its health (words: health, a stage's worth), `at` on the screen. */
 void health_smoke(uint32_t health, uint32_t smoke, place at);
@@ -121,7 +119,7 @@ void delays_at(const fire_delay *k, unsigned n, uint16_t stage);
 void delays_shorten(const fire_delay *k, unsigned n);
 /* How fast a phase passes at a stage. */
 uint32_t phase_pace(uint16_t stage);
-/* Its position (x and y at `pos`) along its path, around `origin`. */
+/* Its position (x and y at `pos`) along its path (a path_place), around `origin`. */
 void boss_path(uint32_t path, uint32_t scale, uint32_t speed, uint32_t origin, uint32_t pos);
 /* The shakes that bosses.c adds: those that push it and those that twist it
  * (returns the angle). `before` is the list's first entry less one. */
@@ -137,25 +135,12 @@ uint32_t picture_state(uint32_t flash_list, uint32_t flash_left, uint32_t period
 
 /* ---- a limb ------------------------------------------------------------------------------------------ */
 
-/* Its record (0x497d58 and 0x49862c on): places, then the angles of its upper
- * and lower part: the fixed one, what the path adds, the sum. */
-#define LIMB_SHOULDER    0x0cu
-#define LIMB_UPPER       0x14u   /* the middle of the upper part */
-#define LIMB_ELBOW       0x1cu
-#define LIMB_LOWER       0x24u
-#define LIMB_HAND        0x2cu
-#define LIMB_UPPER_FIXED 0x3eu
-#define LIMB_UPPER_PATH  0x42u
-#define LIMB_UPPER_ANGLE 0x46u
-#define LIMB_LOWER_FIXED 0x4au
-#define LIMB_LOWER_PATH  0x4eu
-#define LIMB_LOWER_ANGLE 0x52u
-#define LIMB_PATH        0x5au   /* path record (PATH_*), then the reach record */
-/* A path record: it draws in, takes the path `next` and reaches out again. */
-void limb_move(uint32_t path, uint32_t next, uint32_t step);
-void limb_reach(uint32_t path);
+/* `motion` is a limb_motion, `e` a limb_record (state.h). */
+/* It draws in, takes the path `next` and reaches out again. */
+void limb_move(uint32_t motion, uint32_t next, uint32_t step);
+void limb_reach(uint32_t motion);
 /* The angles its path adds, times its reach (lower = 0: only one). */
-void limb_follow(uint32_t path, uint32_t upper, uint32_t lower);
+void limb_follow(uint32_t motion, uint32_t upper, uint32_t lower);
 /* Its places and angles; r: the shoulder from the body, the middle of the
  * upper part, the elbow, the middle of the lower part, the hand. */
 void limb_places(uint32_t e, place body, uint32_t angle, const radius r[5], int32_t near);

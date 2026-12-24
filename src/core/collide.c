@@ -154,12 +154,12 @@ static const target
                   .blast_wear = 8},
     k_big      = {.handlers = 0x470b00, .count = BIG_ENEMIES_COUNT, .hit = big_enemy_hit, .tables = 0x470efe, .damage = {8, 0, 35, 12, 30, 10, 42, 0, 0, 0, 7},
                   .blast_wear = 5},
-    k_boss2    = {.handlers = 0x470bb0, .count = 0x497ae0, .hit = boss2_hit, .tables = 0x470f1c, .damage = {8, 0, 30, 14, 25, 7, 35, 0, 0, 0, 4},
-                  .alive = ALWAYS, .blast_wear = 10, .boss = true, .shake = SHAKE_HEAD, .shake_at = 0x497b38, .shake_tables = 0x470f4a},
+    k_boss2    = {.handlers = 0x470bb0, .count = B2_AT(health), .hit = boss2_hit, .tables = 0x470f1c, .damage = {8, 0, 30, 14, 25, 7, 35, 0, 0, 0, 4},
+                  .alive = ALWAYS, .blast_wear = 10, .boss = true, .shake = SHAKE_HEAD, .shake_at = B2_AT(stagger), .shake_tables = 0x470f4a},
     k_boss2arm = {.handlers = 0x470bdc, .count = 0, .hit = boss2_arm_hit, .tables = 0x470f1c, .damage = {8, 0, 30, 14, 25, 7, 35, 0, 0, 0, 4},
-                  .alive = ALWAYS, .blast_wear = 10, .boss = true, .shake = SHAKE_ARM, .shake_at = 0x38, .shake_tables = 0x470f3a},
-    k_boss3    = {.handlers = 0x470c08, .count = 0x4983a0, .hit = boss3_hit, .tables = 0x470f5a, .damage = {6, 0, 30, 14, 25, 7, 35, 0, 0, 0, 3},
-                  .alive = ALWAYS, .blast_wear = 10, .boss = true, .shake = SHAKE_HEAD, .shake_at = 0x4983dc, .shake_tables = 0x470f88},
+                  .alive = ALWAYS, .blast_wear = 10, .boss = true, .shake = SHAKE_ARM, .shake_at = offsetof(limb_record, stagger), .shake_tables = 0x470f3a},
+    k_boss3    = {.handlers = 0x470c08, .count = B3_AT(health), .hit = boss3_hit, .tables = 0x470f5a, .damage = {6, 0, 30, 14, 25, 7, 35, 0, 0, 0, 3},
+                  .alive = ALWAYS, .blast_wear = 10, .boss = true, .shake = SHAKE_HEAD, .shake_at = B3_AT(stagger), .shake_tables = 0x470f88},
     k_boss4    = {.handlers = 0x470c34, .count = B4_AT(health), .hit = boss4_hit, .tables = 0x470f98, .damage = {8, 0, 30, 14, 25, 7, 35, 0, 0, 0, 4},
                   .alive = ALWAYS, .blast_wear = 10, .boss = true},
     k_boss5    = {.handlers = 0x470c60, .count = B5_AT(health), .hit = boss5_hit, .tables = 0x470fb6, .damage = {8, 0, 30, 14, 25, 7, 35, 0, 0, 0, 10},
@@ -330,7 +330,7 @@ static void shake_boss(const target *t, int w, uint32_t s, uint32_t e, blow *hit
         break;
     default: return;
     }
-    if (t->shake == SHAKE_ARM) hit->strength *= rd32(e + 0x34);     /* which way it points */
+    if (t->shake == SHAKE_ARM) hit->strength *= GET(limb_record, e, side);    /* which way it points */
     else hit->angle = 0x5a0000;
     const uint32_t at = t->shake == SHAKE_ARM ? e + t->shake_at : t->shake_at;
     wr16(at, (uint16_t)(rd16(at) - loss));
@@ -673,7 +673,7 @@ static void pass_arm(const target *t, uint32_t alive_at, uint32_t e)
 {
     if (!rd16(alive_at)) return;
     for (uint32_t j = 0; j < 5; j++) {
-        const uint32_t x = fix(e + 0xc + 8 * j), y = fix(e + 0x10 + 8 * j);
+        const uint32_t x = fix(AT(limb_record, e, shoulder.x) + 8 * j), y = fix(AT(limb_record, e, shoulder.y) + 8 * j);
         if (scan(t, e, j < 4 ? around(x, y, 0x12, 0xf) : around(x, y, 0xc, 0xa))) return;
     }
 }
@@ -682,17 +682,17 @@ static void pass_arm(const target *t, uint32_t alive_at, uint32_t e)
  * (EDI), which the original leaves as it was. */
 static void pass_boss2(void)
 {
-    if (!rd16(0x497ae0u)) return;
-    if (scan(&k_boss2, 0, around(fix(0x497b00u), fix(0x497b04u), 0x3c, 0x32))) return;
-    for (uint32_t i = 0; i < 4; i++) pass_arm(&k_boss2arm, 0x497d58u + 0xb0 * i, 0x497d58u + 0xb0 * i);
+    if (!B2_GET(health)) return;
+    if (scan(&k_boss2, 0, around(fix(B2_AT(x)), fix(B2_AT(y)), 0x3c, 0x32))) return;
+    for (uint32_t i = 0; i < 4; i++) pass_arm(&k_boss2arm, B2_AT(arms[i]), B2_AT(arms[i]));
 }
 
 /* 0x4357e6: the level 3 boss; its arms take the body's health. */
 static void pass_boss3(void)
 {
-    if (!rd16(0x4983a0u) || rd16(0x49880au)) return;
-    if (scan(&k_boss3, 0, around(fix(0x49861cu), fix(0x498618u), 0x41, 0x28))) return;
-    for (uint32_t i = 0; i < 4; i++) pass_arm(&k_boss3, 0x4983a0u, 0x49862cu + 0x78 * i);
+    if (!B3_GET(health) || B3_GET(B3_FAR_AWAY)) return;
+    if (scan(&k_boss3, 0, around(fix(B3_AT(trunk_x)), fix(B3_AT(trunk_y)), 0x41, 0x28))) return;
+    for (uint32_t i = 0; i < 4; i++) pass_arm(&k_boss3, B3_AT(health), B3_AT(limbs[i]));
 }
 
 /* 0x4359e7: the level 4 boss's nine segments. */

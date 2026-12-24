@@ -22,7 +22,6 @@
 #define G_NEXT_SCRIPT   0x4b1f64u   /* dword: the script to go on with */
 #define G_SHAPE_X       0x46ff60u   /* dwords: the wreck's place */
 #define G_SHAPE_Y       0x46ff64u
-#define BOSS2_ARM(i)    (0x497d58u + 0xb0u * (i))
 
 static uint16_t sar15(uint32_t at) { return (uint16_t)((int32_t)rd32(at) >> 15); }
 
@@ -77,26 +76,33 @@ static uint32_t ratio(uint32_t a, uint32_t b)
 /* ---- the shake of bosses 2 and 3 ----------------------------------------------------------- */
 
 /* A free entry of a list of 50 (0x429b26, 0x429bc4, 0x42d48f, 0x42d529): (the
- * angle,) the strength, the curve (an arena offset) and the frames. */
-static void shake(uint32_t count, uint32_t before, bool angled, uint32_t curve, uint32_t angle, uint32_t strength, uint32_t frames)
+ * angle,) the strength, the curve (an arena offset) and its bytes a frame. */
+static void shake(uint32_t count, uint32_t before, bool angled, uint32_t curve, uint32_t angle, uint32_t strength, uint32_t step)
 {
     if (rd16(count) == 0x32) return;
     uint32_t e = before;
-    do e += angled ? 0x12 : 0xe; while (rd16(e));
-    wr16(e, 1);
-    e += 2;
-    if (angled) { wr32(e, angle); e += 4; }
-    wr32(e, strength);
-    wr32(e + 4, curve + rd32(G_ARENA_BASE));
-    wr32(e + 8, frames);
+    do e += angled ? sizeof(shake_record) : sizeof(twist_record); while (rd16(e));
+    curve += rd32(G_ARENA_BASE);
+    if (angled) {
+        SET(shake_record, e, active, 1);
+        SET(shake_record, e, angle, angle);
+        SET(shake_record, e, strength, strength);
+        SET(shake_record, e, curve, curve);
+        SET(shake_record, e, step, step);
+    } else {
+        SET(twist_record, e, active, 1);
+        SET(twist_record, e, strength, strength);
+        SET(twist_record, e, curve, curve);
+        SET(twist_record, e, step, step);
+    }
     wr16(count, (uint16_t)(rd16(count) + 1));
 }
-static void boss2_shake(uint32_t angle, uint32_t strength, uint32_t frames) { shake(0x497c8e, 0x52c396, true, 0x5fcf93, angle, strength, frames); }
-void boss2_kick(uint32_t angle, uint32_t strength) { shake(0x497c8e, 0x52c396, true, 0x5fd437, angle, strength, 4); }
-static void boss2_arm_shake(uint32_t strength, uint32_t frames) { shake(0x497c90, 0x52c71e, false, 0x5fcf93, 0, strength, frames); }
-static void boss3_shake(uint32_t angle, uint32_t strength, uint32_t frames) { shake(0x4984c6, 0x52c9d6, true, 0x573937, angle, strength, frames); }
-void boss3_kick(uint32_t angle, uint32_t strength) { shake(0x4984c6, 0x52c9d6, true, 0x573ddb, angle, strength, 4); }
-void boss3_arm_shake(uint32_t strength, uint32_t frames) { shake(0x4984c8, 0x52cd5e, false, 0x573937, 0, strength, frames); }
+static void boss2_shake(uint32_t angle, uint32_t strength, uint32_t frames) { shake(B2_AT(shakes), BOSS2_SHAKES, true, 0x5fcf93, angle, strength, frames); }
+void boss2_kick(uint32_t angle, uint32_t strength) { shake(B2_AT(shakes), BOSS2_SHAKES, true, 0x5fd437, angle, strength, 4); }
+static void boss2_arm_shake(uint32_t strength, uint32_t frames) { shake(B2_AT(twists), BOSS2_TWISTS, false, 0x5fcf93, 0, strength, frames); }
+static void boss3_shake(uint32_t angle, uint32_t strength, uint32_t frames) { shake(B3_AT(shakes), BOSS3_SHAKES, true, 0x573937, angle, strength, frames); }
+void boss3_kick(uint32_t angle, uint32_t strength) { shake(B3_AT(shakes), BOSS3_SHAKES, true, 0x573ddb, angle, strength, 4); }
+void boss3_arm_shake(uint32_t strength, uint32_t frames) { shake(B3_AT(twists), BOSS3_TWISTS, false, 0x573937, 0, strength, frames); }
 
 /* The stagger counter at `at` ran out: it starts again. */
 static bool staggers(uint32_t at)
@@ -247,8 +253,6 @@ void big_enemy_hit(uint32_t e, const blow *b)
 
 /* ---- boss 2 ---------------------------------------------------------------------------------------- */
 
-#define BOSS2 0x497ae0u
-
 /* Core_WrapPosition (0x42be97): an angle in 16.16 degrees, into 0..360. */
 static uint32_t wrap_degrees(uint32_t a)
 {
@@ -259,7 +263,7 @@ static uint32_t wrap_degrees(uint32_t a)
 
 static void boss2_explodes(void)
 {
-    const uint16_t x = sar15(0x497b00), fy = (uint16_t)((int32_t)(rd32(0x497b04) * 0x3cu) >> 16);
+    const uint16_t x = sar15(B2_AT(x)), fy = (uint16_t)((int32_t)(B2_GET(y) * 0x3cu) >> 16);
     burst_at_fine(x, fy);
     const uint32_t s = free_slot100();
     if (!s) return;
@@ -283,49 +287,48 @@ static void boss2_explodes(void)
 }
 
 /* 0x43cb50: the body's health. At its end it and the arms left drift off
- * (0x498018..). */
+ * (`falls` on). */
 static void boss2_damage(uint16_t damage)
 {
-    if (!rd16(BOSS2) || !used_up(BOSS2, damage)) return;
+    if (!B2_GET(health) || !used_up(B2_AT(health), damage)) return;
     add_score(0xc350);
-    wr16(0x498018, 1);
-    wr32(0x49801c, 0);
-    wr32(0x498020, ((rd16(G_SEED) & 0xfu) - 8u) << 13);
-    wr32(0x497b00, rd32(0x497b00) + ((uint32_t)rd16(G_SCROLL_X) << 15));
-    for (unsigned i = 0; i < 4; i++) wr16(0x498024 + 2 * i, rd16(BOSS2_ARM(i)));
-    wr32(0x498034, 0x12c);
-    wr32(0x49802c, 0x2bc);
-    wr32(0x498030, 0);
+    B2_SET(falls, 1);
+    B2_SET(depth, 0);
+    B2_SET(fall_spin, ((rd16(G_SEED) & 0xfu) - 8u) << 13);
+    B2_SET(x, B2_GET(x) + ((uint32_t)rd16(G_SCROLL_X) << 15));
+    for (unsigned i = 0; i < 4; i++) B2_SET(arms_left[i], B2_GET(arms[i].limb.health));
+    B2_SET(smoke.spread, 0x12c);
+    B2_SET(smoke.level, 0x2bc);
+    B2_SET(smoke.wait, 0);
     sound_stop(0x4c);
     sound_stop(0x47);
     boss2_explodes();
     for (unsigned i = 0; i < 4; i++) {
-        const uint32_t arm = BOSS2_ARM(i), to = 0x498060u + 0x2c * i;
-        wr32(to, rd32(arm + 0x46));
-        wr32(to + 4, wrap_degrees(rd32(arm + 0x4a) + rd32(arm + 0x4e)));
+        B2_SET(wreck_arms[i].angle, B2_GET(arms[i].limb.upper_angle));
+        B2_SET(wreck_arms[i].lower, wrap_degrees(B2_GET(arms[i].limb.lower_fixed) + B2_GET(arms[i].limb.lower_bend)));
     }
-    wr16(BOSS2, 0);
-    for (unsigned i = 0; i < 4; i++) wr16(BOSS2_ARM(i), 0);
-    sound_sequence((uint32_t)((int32_t)rd32(0x497b00) >> 15), 0x3e8, 0x518944);
+    B2_SET(health, 0);
+    for (unsigned i = 0; i < 4; i++) B2_SET(arms[i].limb.health, 0);
+    sound_sequence((uint32_t)((int32_t)B2_GET(x) >> 15), 0x3e8, 0x518944);
 }
 
-/* 0x43d1c5: an arm's; at its end it drifts off (+0x76..). */
+/* 0x43d1c5: an arm's; at its end it drifts off (`falls` on). */
 static void boss2_arm_damage(uint32_t e, uint16_t damage)
 {
-    if (!rd16(e) || !used_up(e, damage)) return;
-    const uint32_t side = rd32(e + 0x34);                           /* which way it points: 1, -1 */
+    if (!GET(boss2_arm, e, limb.health) || !used_up(e, damage)) return;
+    const uint32_t side = GET(boss2_arm, e, limb.side);              /* which way it points: 1, -1 */
     add_score(0x2710);
-    wr32(e + 0x76, 1);
-    wr32(e + 0x78, 0);
-    wr32(e + 0x7c, rd32(e + 0xc) + ((uint32_t)rd16(G_SCROLL_X) << 15));
-    wr32(e + 0x80, rd32(e + 0x10));
-    wr32(e + 0x84, rd32(e + 0x46));
-    wr32(e + 0x88, ((rd16(G_SEED) & 7u) * side) << 14);
-    wr32(e + 0x8c, wrap_degrees(rd32(e + 0x4a) + rd32(e + 0x4e)));
-    wr32(e + 0x90, 0);
+    wr32(AT(boss2_arm, e, falls), 1);                               /* (a dword: it runs into the depth) */
+    SET(boss2_arm, e, depth, 0);
+    SET(boss2_arm, e, x, GET(boss2_arm, e, limb.shoulder.x) + ((uint32_t)rd16(G_SCROLL_X) << 15));
+    SET(boss2_arm, e, y, GET(boss2_arm, e, limb.shoulder.y));
+    SET(boss2_arm, e, angle, GET(boss2_arm, e, limb.upper_angle));
+    SET(boss2_arm, e, spin, ((rd16(G_SEED) & 7u) * side) << 14);
+    SET(boss2_arm, e, lower, wrap_degrees(GET(boss2_arm, e, limb.lower_fixed) + GET(boss2_arm, e, limb.lower_bend)));
+    SET(boss2_arm, e, lower_spin, 0);
     boss2_arm_shake(side * 0x258u, 8);
-    if (!rd16(0x497c98)) boss2_shake(side * 0x2d0000u + 0x5a0000u, 0x3e8, 4);
-    wr16(e, 0);
+    if (!B2_GET(volley.on)) boss2_shake(side * 0x2d0000u + 0x5a0000u, 0x3e8, 4);
+    SET(boss2_arm, e, limb.health, 0);
     sound(0x447a52, 0x3e8);
 }
 
@@ -333,34 +336,34 @@ void boss2_hit(uint32_t e, const blow *b)
 {
     (void)e;
     const uint16_t damage = (uint16_t)b->damage;
-    if (staggers(0x497b38)) boss2_shake(b->angle, b->strength, b->frames);
-    flash(0x49813c, 0x498138, 0x498140);
+    if (staggers(B2_AT(stagger))) boss2_shake(b->angle, b->strength, b->frames);
+    flash(B2_AT(flash), B2_AT(flash_states), B2_AT(hit_states));
     boss2_damage(damage);
-    for (unsigned i = 0; i < 4; i++) boss2_arm_damage(BOSS2_ARM(i), damage >> 1);
-    damage_smoke((uint16_t)ratio(rd16(BOSS2), rd16(BOSS2 + 2)), k_smoke_body, rd16(0x497b02),
-                 (uint16_t)((int32_t)(rd32(0x497b04) * 0x1eu) >> 15), 0, 1);
+    for (unsigned i = 0; i < 4; i++) boss2_arm_damage(B2_AT(arms[i]), damage >> 1);
+    damage_smoke((uint16_t)ratio(B2_GET(health), B2_GET(stage_health)), k_smoke_body, rd16(B2_AT(x) + 2),
+                 (uint16_t)((int32_t)(B2_GET(y) * 0x1eu) >> 15), 0, 1);
     sound(0x447a0b, 0x3e8);
 }
 
 void boss2_arm_hit(uint32_t e, const blow *b)
 {
     const uint16_t damage = (uint16_t)b->damage;
-    if (staggers(e + 0x38)) boss2_arm_shake(b->strength, b->frames);
-    flash(e + 8, e + 4, 0x498140);
+    if (staggers(AT(limb_record, e, stagger))) boss2_arm_shake(b->strength, b->frames);
+    flash(AT(limb_record, e, flash), AT(limb_record, e, flash_states), B2_AT(hit_states));
     boss2_arm_damage(e, damage);
     boss2_damage(damage / 3);
-    damage_smoke((uint16_t)ratio(rd16(e) * 2u, rd16(e + 2)), k_smoke_body, rd16(e + 0x16),
-                 (uint16_t)((int32_t)(rd32(e + 0x18) * 0x1eu) >> 15), 0, 1);
+    damage_smoke((uint16_t)ratio(GET(limb_record, e, health) * 2u, GET(limb_record, e, stage_health)), k_smoke_body,
+                 rd16(AT(limb_record, e, upper_mid.x) + 2), (uint16_t)((int32_t)(GET(limb_record, e, upper_mid.y) * 0x1eu) >> 15), 0, 1);
 }
 
 /* ---- boss 3 ---------------------------------------------------------------------------------------- */
 
 static void boss3_damage(uint16_t damage)                           /* 0x43d638 */
 {
-    if (!rd16(0x4983a0) || !used_up(0x4983a0, damage)) return;
+    if (!B3_GET(health) || !used_up(B3_AT(health), damage)) return;
     add_score(0x186a0);
     cue_add(0x4bc26a, 0xa);
-    const uint16_t x = (uint16_t)(sar15(0x4983b0) + rd16(G_SCROLL_X)), y = sar15(0x4983b4), fy = (uint16_t)(y * 0x1e);
+    const uint16_t x = (uint16_t)(sar15(B3_AT(x)) + rd16(G_SCROLL_X)), y = sar15(B3_AT(y)), fy = (uint16_t)(y * 0x1e);
     burst_at(x, y);
     burst_at_fine(x, fy);
     if (debris(x, fy, 1, &k_debris_wide)) {
@@ -368,19 +371,19 @@ static void boss3_damage(uint16_t damage)                           /* 0x43d638 
         burst(BURST_BOSS3);
         (void)(ring(RING_CLOSE, 0x50, x, fy, 1, 8) && ring(RING_CLOSE, 0x3c, x, fy, 1, 0xe));
     }
-    wr16(0x4983a0, 0);
+    B3_SET(health, 0);
     next_script(1);
-    sound_sequence((uint32_t)((int32_t)rd32(0x4983b0) >> 15), 0x3e8, 0x518a10);
+    sound_sequence((uint32_t)((int32_t)B3_GET(x) >> 15), 0x3e8, 0x518a10);
 }
 
 void boss3_hit(uint32_t e, const blow *b)
 {
     (void)e;
-    if (staggers(0x4983dc)) boss3_shake(b->angle, b->strength, b->frames);
-    flash(0x498854, 0x498850, 0x498858);
+    if (staggers(B3_AT(stagger))) boss3_shake(b->angle, b->strength, b->frames);
+    flash(B3_AT(flash), B3_AT(flash_states), B3_AT(hit_states));
     boss3_damage((uint16_t)b->damage);
-    damage_smoke((uint16_t)ratio(rd16(0x4983a0), rd16(0x4983a2)), k_smoke_body, rd16(0x49861e),
-                 (uint16_t)((int32_t)(rd32(0x498618) * 0x1eu) >> 15), 0, 1);
+    damage_smoke((uint16_t)ratio(B3_GET(health), B3_GET(stage_health)), k_smoke_body, rd16(B3_AT(trunk_x) + 2),
+                 (uint16_t)((int32_t)(B3_GET(trunk_y) * 0x1eu) >> 15), 0, 1);
     sound(0x447aa6, 0x3e8);
 }
 

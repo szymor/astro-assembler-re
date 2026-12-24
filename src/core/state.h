@@ -48,7 +48,7 @@ typedef struct {
     uint16_t drain_left;        /* and frames to the next */
     uint32_t flames;            /* the exhaust flames (0: none) */
     uint16_t flame_y;           /* their offset down */
-    uint16_t flame_row;         /* the distance between rows, by `vertical` */
+    uint16_t flame_row;    /* the distance between rows, by `vertical` */
     uint32_t draw_hook;         /* the ship type's drawing hook, or 0 */
 } ship_record;
 
@@ -1017,3 +1017,361 @@ LAYOUT_AT(boss5_state, faces, 0xdc);
 #define B5_GET(f)           GET(boss5_state, BOSS5, f)
 #define B5_SET(f, v)        SET(boss5_state, BOSS5, f, v)
 #define B5_AT(f)            AT(boss5_state, BOSS5, f)
+
+/* ---- the bosses of levels 2 and 3 ------------------------------------------------ */
+#pragma pack(push, 1)
+
+/* Angles are in 16.16 degrees, places in 16.16 pixels of the 320x200 screen. */
+typedef struct { uint32_t x, y; } spot;
+
+/* A value that moves to its target. */
+typedef struct { uint32_t value, target, step; } glide;
+
+/* A path (an arena offset, 0: none) and the place in it, in bytes. */
+typedef struct { uint32_t path, at; } path_place;
+
+/* How a limb moves: along a path, whose angles count by its reach. To take
+ * another path it draws in and reaches out again. */
+typedef struct {
+    path_place on;
+    uint32_t reach;             /* 0x08: 16.16, up to `limit` */
+    uint16_t draws_in, reaches_out;
+    uint32_t next_path;         /* 0x10: the one taken at reach 0 */
+    uint32_t step, limit;
+} limb_motion;
+
+/* A limb of two parts. */
+typedef struct {
+    uint16_t health, stage_health;      /* (boss 3's limbs have none) */
+    uint32_t flash_states;      /* the hit flash: its list of states, */
+    uint32_t flash;             /* and the place in it, down to 0 */
+    spot shoulder, upper_mid, elbow, lower_mid, hand;   /* 0x0c: joints and the parts' middles */
+    uint32_t side;              /* 0x34: 1, -1: which way a hit turns the body */
+    uint16_t stagger;           /* what it takes until the body shakes */
+    uint16_t blink_period, blink_on;
+    uint32_t upper_fixed, upper_bend, upper_angle;      /* 0x3e: from the shoulder's, what the path adds, the sum */
+    uint32_t lower_fixed, lower_bend, lower_angle;      /* 0x4a: the same from the upper part's */
+    uint32_t gun_frame;         /* 0x56: 12 bytes a picture */
+    limb_motion motion;
+} limb_record;
+
+/* The places of a falling limb. */
+typedef struct { spot upper_mid, elbow, lower_mid; } falling_limb;
+
+/* An arm of the boss of level 2, also when it is shot off and falls. */
+typedef struct {
+    limb_record limb;
+    uint16_t falls;             /* 0x76 */
+    uint32_t depth;             /* how far down: 0x4000 is the ground */
+    uint32_t x, y;              /* the shoulder, x of the level */
+    uint32_t angle, spin;       /* 0x84 */
+    uint32_t lower, lower_spin, lower_angle;
+    falling_limb places;        /* 0x98 */
+} boss2_arm;
+
+/* An arm that falls with the body. */
+typedef struct {
+    spot shoulder;
+    uint32_t angle, lower, lower_angle;
+    falling_limb places;
+} boss2_wreck_arm;
+
+/* A shake that pushes the boss, and one that twists it. */
+typedef struct {
+    uint16_t active;
+    uint32_t angle, strength;
+    uint32_t curve, step;       /* the place in the curve, and bytes of it a frame */
+} shake_record;
+typedef struct {
+    uint16_t active;
+    uint32_t strength;
+    uint32_t curve, step;
+} twist_record;
+
+typedef struct { uint32_t level, wait, spread; } smoke_state;   /* (boss_smoke) */
+typedef struct { uint32_t frames, dx, dy; } boss_drift;
+typedef struct { uint32_t frames, mode; } boss_phase;
+typedef struct { uint32_t angle, up, across; } outline_point;   /* from the body's middle */
+
+/* Attacks: `left` counts the frames down; at `stop` the boss halts, at `from`
+ * the shots start. */
+typedef struct { uint16_t on, stop, from, left; } halt_attack;
+typedef struct { uint16_t on, from, left, count; } shot_attack;
+typedef struct { uint16_t delay, left; } gun_wait;
+/* What an attack's shots are like (speed or size) and their delay, now and in
+ * the three stages when it has taken too long. */
+typedef struct {
+    uint32_t value;
+    uint16_t delay, pad_06;
+    uint32_t later_values[3];
+    uint16_t later_delays[3];
+} gun_ramp;
+typedef struct { uint16_t value, delay, later_values[3], later_delays[3]; } gun_ramp16;
+
+/* The boss of level 2: a round body with four arms. */
+typedef struct {
+    uint16_t health, stage_health;      /* 0: not there */
+    uint32_t age;
+    uint32_t next_drift, drift_left;    /* 0x08: of the path's origin */
+    uint32_t drift_dx, drift_dy;
+    uint32_t origin_x, origin_y;        /* 0x18 */
+    uint32_t x, y;
+    uint32_t turned;            /* 0x28: its angle without the turn to the player, */
+    uint32_t turn, turn_to, turn_step;  /* and that turn */
+    uint32_t next_phase, phase_left;    /* 0x38 */
+    uint16_t phase_start, pad_42;       /* frames left of the fast turn at its start */
+    uint32_t mode;              /* 0x44: the phase's: 0, 4 or 8 */
+    uint32_t aim_offsets[3];    /* by mode */
+    uint32_t to_player;         /* 0x54: the angle to the player */
+    uint16_t stagger, pad_5a;   /* what it takes until it shakes */
+    uint32_t distance;          /* 0x5c: not only the boss's: what math.c measured last */
+    uint32_t range;             /* divides the players' distance */
+    boss_drift drifts[2];       /* 0x64 */
+    boss_phase phases[15];
+    outline_point outline_shape[6];     /* 0xf4 */
+    position outline[6];        /* 0x13c: for the hit tests, on the screen */
+    path_place on;              /* 0x154 */
+    glide speed;
+    uint16_t arms_level, arm3_level, arm4_level, body_level;    /* 0x168: the guns' delays without damage */
+    gun_wait arms_wait, arm3_wait, arm4_wait, body_wait;
+    gun_wait rings_wait;        /* 0x180 */
+    uint16_t rings_on, rings_silent;    /* the rings: frames before the spin, */
+    uint16_t rings_rest, rings_from, rings_spin;        /* before the arms rest, the shots' start, frames of it */
+    uint16_t pad_18e;
+    uint32_t spin_speed, spin_step, spin_most, spin;    /* 0x190 */
+    uint16_t ring_count, ring_delay, ring_left, ring_angle;     /* 0x1a0 */
+    gun_wait kick_wait;
+    uint16_t kick;              /* 0x1ac: frames left of a kick */
+    uint16_t shakes, twists;    /* entries in the lists */
+    gun_delay volley_wait;
+    halt_attack volley;         /* 0x1b8 */
+    uint32_t volley_speed;      /* the boss's own, for after it */
+    uint16_t volley_count, pad_1c6;
+    gun_ramp volley_shots;      /* 0x1c8 */
+    uint16_t volley_left;
+    uint32_t volley_x, volley_y, volley_dist, volley_from;      /* 0x1e4: where the player was */
+    uint16_t volley_angle;
+    gun_delay waves_wait;       /* 0x1f6 */
+    shot_attack waves;
+    gun_ramp16 waves_shots;     /* 0x204 */
+    uint16_t wave_left, wave_flash;     /* the flash comes at this frame */
+    uint32_t wave_y, wave_x;    /* 0x218 */
+    gun_wait mines_wait;
+    shot_attack mines;          /* 0x224 */
+    uint16_t mine_delay, mine_left;
+    uint32_t mine1_y, mine1_x, mine2_y, mine2_x;        /* 0x230 */
+    uint32_t rest_paths[4], ring_paths[4], volley_paths[4];     /* 0x240: the arms' */
+    uint32_t phases_begun;      /* 0x270 */
+    uint32_t hums;              /* its turning sound is on */
+    boss2_arm arms[4];          /* 0x278 */
+    uint16_t falls, pad_53a;    /* 0x538: the wreck */
+    uint32_t depth, fall_spin;
+    uint16_t arms_left[4];      /* 0x544 */
+    smoke_state smoke;
+    uint32_t smoke_pictures[8]; /* 0x558: boss 3 and the last boss use them too */
+    boss2_wreck_arm wreck_arms[4];
+    uint32_t frame;             /* 0x628: the body's picture: 12 bytes each */
+    uint16_t frame_tick, pad_62e;       /* 0: it stays */
+    uint32_t frames_left, frames;       /* a list from its end, and the list */
+    uint32_t open_frames[4], shut_frames[4];    /* 0x638 */
+    uint32_t flash_states, flash;       /* 0x658 */
+    uint32_t hit_states[4];
+    boss_stage stage;           /* 0x670 */
+    uint16_t pad_676;
+    uint32_t body_pictures[12]; /* 0x678: arena offsets, three states each */
+    uint32_t upper_pictures[12];
+    uint32_t stump_pictures[8]; /* 0x6d8: (two states) */
+    uint32_t elbow_pictures[6];
+    uint32_t lower_pictures[108];       /* 0x710: 18 frames of one kind, then of the other */
+} boss2_state;
+
+typedef struct {
+    limb_record limb;
+    uint16_t far_away;          /* 0x76: the last limb's only: the boss arrives, or it is a wreck */
+} boss3_limb;
+
+/* The boss of level 3: a flying robot with a head, a trunk, a tail and four
+ * limbs. */
+typedef struct {
+    uint16_t health, stage_health;      /* 0: not there */
+    uint32_t age;
+    uint32_t origin_x, origin_y;        /* 0x08: of its path */
+    uint32_t x, y;              /* the head */
+    uint32_t turned;            /* 0x18: as boss 2's */
+    uint32_t turn, turn_to, turn_step;
+    uint32_t next_phase, phase_left;    /* 0x28 */
+    uint16_t phase_start, pad_32;
+    uint32_t mode;              /* 0x34: 0, or 4: it attacks */
+    uint32_t to_player;
+    uint16_t stagger, pad_3e;
+    uint32_t range;             /* 0x40 */
+    boss_phase phases[10];
+    outline_point outline_shape[6];     /* 0x94 */
+    position outline[6];        /* 0xdc */
+    path_place on;              /* 0xf4 */
+    glide speed, scale;         /* 0xfc: along the path, and the path's size */
+    uint16_t limbs_level, head_level;   /* 0x114 */
+    gun_wait limbs_wait, head_wait, kick_wait;
+    uint16_t kick, shakes, twists;      /* 0x124 */
+    gun_delay fans_wait;
+    halt_attack fans;           /* 0x130 */
+    uint32_t fans_speed;        /* the boss's own, for after it */
+    uint16_t fans_count, pad_13e;
+    gun_ramp fans_shots;        /* 0x140 */
+    uint16_t fans_left;
+    gun_delay salvos_wait;      /* 0x15c */
+    halt_attack salvos;
+    uint16_t pad_16a;
+    uint32_t salvos_speed;      /* 0x16c */
+    uint16_t salvos_count, pad_172;
+    gun_ramp salvos_shots;      /* 0x174 */
+    uint16_t salvos_left;
+    gun_delay mines_wait;       /* 0x190 */
+    halt_attack mines;
+    uint16_t pad_19e;
+    uint32_t mines_speed;       /* 0x1a0 */
+    uint16_t mines_count, mines_delay, mines_left;
+    gun_delay waves_wait;       /* 0x1aa */
+    shot_attack waves;
+    gun_ramp16 waves_shots;     /* 0x1b8 */
+    uint16_t wave_left, wave_flash;
+    uint32_t muzzle_y, muzzle_x;        /* 0x1cc: in front of the head */
+    uint32_t rest_paths[5], fan_paths[5], salvo_paths[5], mine_paths[5];        /* 0x1d4: the limbs' and the trunk's */
+    uint32_t far_paths[5], arrival_paths[5];    /* (the first five are unused: waves.c has them) */
+    uint32_t flame_y, flame_x;  /* 0x24c */
+    uint32_t trunk_bend, trunk_angle;
+    limb_motion trunk;          /* 0x25c: it bends the trunk */
+    uint32_t trunk_y, trunk_x;
+    uint32_t tail_angle, tail_y, tail_x;        /* 0x280 */
+    boss3_limb limbs[4];        /* 0x28c: two short ones at the head, two long ones at the trunk */
+    uint32_t wreck_left;        /* 0x46c: the wreck's frames */
+    uint32_t depth;             /* how far away */
+    smoke_state smoke;          /* 0x474 */
+    uint32_t unused_480[4];     /* the picture sequence that boss 2 has, */
+    uint32_t unused_open_frames[4], unused_shut_frames[4];      /* 0x490 */
+    uint32_t flash_states, flash;       /* 0x4b0 */
+    uint32_t hit_states[4];
+    boss_stage stage;           /* 0x4c8 */
+    uint16_t pad_4ce;
+    uint32_t head_pictures[3], trunk_pictures[3], tail_pictures[3];     /* 0x4d0: by state */
+    uint32_t long_upper_pictures[3];    /* 0x4f4 */
+    uint32_t lower4_pictures[3], lower3_pictures[3];    /* the limbs' parts */
+    uint32_t upper1_pictures[3], lower1_pictures[3], upper2_pictures[3], lower2_pictures[3];
+    uint32_t flame_frame;       /* 0x548: 0, 4 .. 0x14 */
+    uint32_t flame_pictures[6];
+} boss3_state;
+
+#pragma pack(pop)
+
+_Static_assert(sizeof(limb_motion) == 0x1c, "limb_motion is 0x1c bytes");
+_Static_assert(sizeof(limb_record) == 0x76, "limb_record is 0x76 bytes");
+_Static_assert(sizeof(boss2_arm) == 0xb0, "boss2_arm is 0xb0 bytes");
+_Static_assert(sizeof(boss2_wreck_arm) == 0x2c, "boss2_wreck_arm is 0x2c bytes");
+_Static_assert(sizeof(shake_record) == 0x12, "shake_record is 0x12 bytes");
+_Static_assert(sizeof(twist_record) == 0xe, "twist_record is 0xe bytes");
+_Static_assert(sizeof(gun_ramp) == 0x1a, "gun_ramp is 0x1a bytes");
+_Static_assert(sizeof(gun_ramp16) == 0x10, "gun_ramp16 is 0x10 bytes");
+_Static_assert(sizeof(boss2_state) == 0x8c0, "boss2_state is 0x8c0 bytes");
+_Static_assert(sizeof(boss3_limb) == 0x78, "boss3_limb is 0x78 bytes");
+_Static_assert(sizeof(boss3_state) == 0x564, "boss3_state is 0x564 bytes");
+LAYOUT_AT(limb_motion, next_path, 0x10);
+LAYOUT_AT(limb_record, shoulder, 0xc);
+LAYOUT_AT(limb_record, hand, 0x2c);
+LAYOUT_AT(limb_record, side, 0x34);
+LAYOUT_AT(limb_record, stagger, 0x38);
+LAYOUT_AT(limb_record, upper_fixed, 0x3e);
+LAYOUT_AT(limb_record, lower_fixed, 0x4a);
+LAYOUT_AT(limb_record, gun_frame, 0x56);
+LAYOUT_AT(limb_record, motion, 0x5a);
+LAYOUT_AT(boss2_arm, falls, 0x76);
+LAYOUT_AT(boss2_arm, depth, 0x78);
+LAYOUT_AT(boss2_arm, angle, 0x84);
+LAYOUT_AT(boss2_arm, places, 0x98);
+LAYOUT_AT(boss2_state, origin_x, 0x18);
+LAYOUT_AT(boss2_state, turned, 0x28);
+LAYOUT_AT(boss2_state, next_phase, 0x38);
+LAYOUT_AT(boss2_state, mode, 0x44);
+LAYOUT_AT(boss2_state, to_player, 0x54);
+LAYOUT_AT(boss2_state, drifts, 0x64);
+LAYOUT_AT(boss2_state, phases, 0x7c);
+LAYOUT_AT(boss2_state, outline_shape, 0xf4);
+LAYOUT_AT(boss2_state, outline, 0x13c);
+LAYOUT_AT(boss2_state, on, 0x154);
+LAYOUT_AT(boss2_state, speed, 0x15c);
+LAYOUT_AT(boss2_state, arms_level, 0x168);
+LAYOUT_AT(boss2_state, rings_wait, 0x180);
+LAYOUT_AT(boss2_state, rings_on, 0x184);
+LAYOUT_AT(boss2_state, spin_speed, 0x190);
+LAYOUT_AT(boss2_state, ring_count, 0x1a0);
+LAYOUT_AT(boss2_state, kick, 0x1ac);
+LAYOUT_AT(boss2_state, volley, 0x1b8);
+LAYOUT_AT(boss2_state, volley_shots, 0x1c8);
+LAYOUT_AT(boss2_state, volley_x, 0x1e4);
+LAYOUT_AT(boss2_state, waves_wait, 0x1f6);
+LAYOUT_AT(boss2_state, waves_shots, 0x204);
+LAYOUT_AT(boss2_state, wave_y, 0x218);
+LAYOUT_AT(boss2_state, mines, 0x224);
+LAYOUT_AT(boss2_state, mine1_y, 0x230);
+LAYOUT_AT(boss2_state, rest_paths, 0x240);
+LAYOUT_AT(boss2_state, phases_begun, 0x270);
+LAYOUT_AT(boss2_state, arms, 0x278);
+LAYOUT_AT(boss2_state, falls, 0x538);
+LAYOUT_AT(boss2_state, arms_left, 0x544);
+LAYOUT_AT(boss2_state, smoke_pictures, 0x558);
+LAYOUT_AT(boss2_state, wreck_arms, 0x578);
+LAYOUT_AT(boss2_state, frame, 0x628);
+LAYOUT_AT(boss2_state, open_frames, 0x638);
+LAYOUT_AT(boss2_state, flash_states, 0x658);
+LAYOUT_AT(boss2_state, stage, 0x670);
+LAYOUT_AT(boss2_state, body_pictures, 0x678);
+LAYOUT_AT(boss2_state, stump_pictures, 0x6d8);
+LAYOUT_AT(boss2_state, lower_pictures, 0x710);
+LAYOUT_AT(boss3_state, turned, 0x18);
+LAYOUT_AT(boss3_state, next_phase, 0x28);
+LAYOUT_AT(boss3_state, mode, 0x34);
+LAYOUT_AT(boss3_state, range, 0x40);
+LAYOUT_AT(boss3_state, outline_shape, 0x94);
+LAYOUT_AT(boss3_state, outline, 0xdc);
+LAYOUT_AT(boss3_state, on, 0xf4);
+LAYOUT_AT(boss3_state, speed, 0xfc);
+LAYOUT_AT(boss3_state, limbs_level, 0x114);
+LAYOUT_AT(boss3_state, kick, 0x124);
+LAYOUT_AT(boss3_state, fans, 0x130);
+LAYOUT_AT(boss3_state, fans_shots, 0x140);
+LAYOUT_AT(boss3_state, salvos_wait, 0x15c);
+LAYOUT_AT(boss3_state, salvos_speed, 0x16c);
+LAYOUT_AT(boss3_state, salvos_shots, 0x174);
+LAYOUT_AT(boss3_state, mines_wait, 0x190);
+LAYOUT_AT(boss3_state, mines_speed, 0x1a0);
+LAYOUT_AT(boss3_state, waves_wait, 0x1aa);
+LAYOUT_AT(boss3_state, waves_shots, 0x1b8);
+LAYOUT_AT(boss3_state, muzzle_y, 0x1cc);
+LAYOUT_AT(boss3_state, rest_paths, 0x1d4);
+LAYOUT_AT(boss3_state, arrival_paths, 0x238);
+LAYOUT_AT(boss3_state, flame_y, 0x24c);
+LAYOUT_AT(boss3_state, trunk, 0x25c);
+LAYOUT_AT(boss3_state, tail_angle, 0x280);
+LAYOUT_AT(boss3_state, limbs, 0x28c);
+LAYOUT_AT(boss3_state, wreck_left, 0x46c);
+LAYOUT_AT(boss3_state, smoke, 0x474);
+LAYOUT_AT(boss3_state, flash_states, 0x4b0);
+LAYOUT_AT(boss3_state, stage, 0x4c8);
+LAYOUT_AT(boss3_state, head_pictures, 0x4d0);
+LAYOUT_AT(boss3_state, long_upper_pictures, 0x4f4);
+LAYOUT_AT(boss3_state, flame_frame, 0x548);
+
+#define BOSS2               0x497ae0u   /* @place boss2_state 497ae0 1 */
+#define BOSS2_SHAKES        0x52c396u   /* @place shake_record 52c3a8 50 */
+#define BOSS2_TWISTS        0x52c71eu   /* @place twist_record 52c72c 50 */
+#define BOSS3               0x4983a0u   /* @place boss3_state 4983a0 1 */
+#define BOSS3_SHAKES        0x52c9d6u   /* @place shake_record 52c9e8 50 */
+#define BOSS3_TWISTS        0x52cd5eu   /* @place twist_record 52cd6c 50 */
+#define BOSS2_ARMS          4
+#define BOSS3_LIMBS         4
+#define B3_FAR_AWAY         limbs[3].far_away
+#define B2_GET(f)           GET(boss2_state, BOSS2, f)
+#define B2_SET(f, v)        SET(boss2_state, BOSS2, f, v)
+#define B2_AT(f)            AT(boss2_state, BOSS2, f)
+#define B3_GET(f)           GET(boss3_state, BOSS3, f)
+#define B3_SET(f, v)        SET(boss3_state, BOSS3, f, v)
+#define B3_AT(f)            AT(boss3_state, BOSS3, f)

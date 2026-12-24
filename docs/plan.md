@@ -542,7 +542,15 @@ Order from here:
           fixed address goes by field (`B4_GET(age)`), as the players do.
           Compiled code: the same but for three address calculations
           written another way in `bigenemy.c`
-    - [ ] The bosses of levels 2 and 3
+    - [x] The bosses of levels 2 and 3 (`boss2_state`, `boss3_state`), in 14
+          files, with what they share: their limbs (`limb_record`), how those
+          move (`limb_motion`), the shakes. The two states and boss 4's lie
+          one after the other without a gap, which confirms their sizes; the
+          drift and phase lists the scripts point at are in them. Boss 3's
+          word for being far away lies in its last limb's record
+          (`B3_FAR_AWAY`). Compiled code: the same but for the registers
+          used, the limbs' addresses calculated another way, and the
+          shakes' entries written in two branches
     - [ ] The final boss
 - [x] **Build without the recompiler**: the generated code moves to an
       optional reference build (kept as the oracle for checks); the default

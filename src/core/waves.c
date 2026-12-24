@@ -601,20 +601,20 @@ static void health32(uint32_t at, const uint16_t health[3])
  * then both for the three later stages (speeds one up, delays `less` down). */
 static void gun_stages(uint32_t at, uint32_t speed, uint16_t delay, uint16_t less)
 {
-    wr32(at, speed);
-    wr16(at + 4, delay);
+    SET(gun_ramp, at, value, speed);
+    SET(gun_ramp, at, delay, delay);
     for (uint32_t i = 0; i < 3; i++) {
-        wr32(at + 8 + 4 * i, speed + i);
-        wr16(at + 0x14 + 2 * i, lo(delay - i * less));
+        SET(gun_ramp, at, later_values[i], speed + i);
+        SET(gun_ramp, at, later_delays[i], lo(delay - i * less));
     }
 }
 static void gun_stages16(uint32_t at, uint16_t speed, uint16_t delay, uint16_t less)
 {
-    wr16(at, speed);
-    wr16(at + 2, delay);
+    SET(gun_ramp16, at, value, speed);
+    SET(gun_ramp16, at, delay, delay);
     for (uint32_t i = 0; i < 3; i++) {
-        wr16(at + 4 + 2 * i, lo(speed + i));
-        wr16(at + 0xa + 2 * i, lo(delay - i * less));
+        SET(gun_ramp16, at, later_values[i], lo(speed + i));
+        SET(gun_ramp16, at, later_delays[i], lo(delay - i * less));
     }
 }
 
@@ -623,53 +623,57 @@ static uint32_t spawn_boss2(uint32_t s)
 {
     static const uint16_t k_health[3] = {0x1e00, 0x2400, 0x2800};
     static const span k_zero[] = {
-        {BOSS2_TIME, 4}, {BOSS2_DRIFT_DX, 8}, {BOSS2_POS_X, 0x14}, {0x497b20, 2}, {0x497b24, 4}, {0x497b34, 4},
-        {0x497b3c, 4}, {BOSS2_SPEED, 4}, {0x497c64, 0xa}, {0x497c70, 0x12}, {0x497c84, 4}, {0x497c8c, 6},
-        {0x497c98, 0xe}, {0x497cc2, 0x14}, {0x497cdc, 8}, {0x497cf4, 2}, {0x497cf8, 8}, {0x497d04, 8},
-        {0x497d0e, 0x12}, {0x497d50, 8}, {0x498018, 2}, {0x49801c, 0x18}, {0x498058, 0xb6},
-        {BOSS2_FRAME_LIST, 8}, {0x498138, 8}, {0x498150, 6},
+        {B2_AT(age), 4}, {B2_AT(drift_dx), 8}, {B2_AT(x), 0x14}, {B2_AT(phase_start), 2}, {B2_AT(mode), 4},
+        {B2_AT(to_player), 4}, {B2_AT(distance), 4}, {B2_AT(speed.value), 4}, {B2_AT(rings_on), 0xa}, {B2_AT(spin_speed), 0x12},
+        {B2_AT(ring_left), 4}, {B2_AT(kick), 6}, {B2_AT(volley.on), 0xe}, {B2_AT(volley_left), 0x14}, {B2_AT(waves.on), 8},
+        {B2_AT(wave_left), 2}, {B2_AT(wave_y), 8}, {B2_AT(mines.on), 8}, {B2_AT(mine_left), 0x12}, {B2_AT(phases_begun), 8},
+        {B2_AT(falls), 2}, {B2_AT(depth), 0x18}, {B2_AT(wreck_arms[0].shoulder.x), 0xb6}, {B2_AT(frames_left), 8},
+        {B2_AT(flash_states), 8}, {B2_AT(stage.stage), 6},
     };
     static const value k_words[] = {
-        {0x497b38, 0x64}, {0x497c48, 0x6e}, {0x497c4a, 0x3b6}, {0x497c4c, 0x3b6}, {0x497c4e, 0x7d0},
-        {0x497c50, 0x6e}, {0x497c52, 0x6e}, {0x497c54, 0x3b6}, {0x497c56, 0x3b6}, {0x497c58, 0x3b6},
-        {0x497c5a, 0x1f4}, {0x497c5c, 0x7d0}, {0x497c5e, 0x7d0}, {0x497c60, 0x3e8}, {0x497c62, 1},
-        {0x497c82, 0xa}, {0x497c88, 0x44c}, {0x497c92, 0x3e8}, {0x497c94, 0x3e8}, {0x497c96, 1},
-        {0x497cd6, 0x578}, {0x497cd8, 0x578}, {0x497cda, 0x578}, {0x497cf6, 5}, {0x497d00, 0x1f4},
-        {0x497d02, 0x64}, {0x497d0c, 0x23},
+        {B2_AT(stagger), 0x64}, {B2_AT(arms_level), 0x6e}, {B2_AT(arm3_level), 0x3b6}, {B2_AT(arm4_level), 0x3b6},
+        {B2_AT(body_level), 0x7d0}, {B2_AT(arms_wait.delay), 0x6e}, {B2_AT(arms_wait.left), 0x6e},
+        {B2_AT(arm3_wait.delay), 0x3b6}, {B2_AT(arm3_wait.left), 0x3b6}, {B2_AT(arm4_wait.delay), 0x3b6},
+        {B2_AT(arm4_wait.left), 0x1f4}, {B2_AT(body_wait.delay), 0x7d0}, {B2_AT(body_wait.left), 0x7d0},
+        {B2_AT(rings_wait.delay), 0x3e8}, {B2_AT(rings_wait.left), 1}, {B2_AT(ring_delay), 0xa},
+        {B2_AT(kick_wait.delay), 0x44c}, {B2_AT(volley_wait.level), 0x3e8}, {B2_AT(volley_wait.delay), 0x3e8},
+        {B2_AT(volley_wait.left), 1}, {B2_AT(waves_wait.level), 0x578}, {B2_AT(waves_wait.delay), 0x578},
+        {B2_AT(waves_wait.left), 0x578}, {B2_AT(wave_flash), 5}, {B2_AT(mines_wait.delay), 0x1f4},
+        {B2_AT(mines_wait.left), 0x64}, {B2_AT(mine_delay), 0x23},
     };
     static const value k_dwords[] = {
-        {BOSS2_DRIFT_LEFT, 1}, {0x497b14, 0x8000}, {0x497b1c, 1}, {0x497b40, 0xe7ef0},
-        {BOSS2_SPEED_TARGET, 0x30000}, {BOSS2_SPEED_STEP, 0x1000}, {0x498034, 0x12c},
+        {B2_AT(drift_left), 1}, {B2_AT(turn_step), 0x8000}, {B2_AT(phase_left), 1}, {B2_AT(range), 0xe7ef0},
+        {B2_AT(speed.target), 0x30000}, {B2_AT(speed.step), 0x1000}, {B2_AT(smoke.spread), 0x12c},
     };
-    /* Per arm: health, the side it turns to, where it sits, first frame, path. */
-    static const struct { uint16_t health; uint32_t side, x, frame, path; } k_arm[BOSS2_ARMS] = {
+    /* Per arm: health, the side it turns to, its lower part's angle, first frame, path. */
+    static const struct { uint16_t health; uint32_t side, lower, frame, path; } k_arm[BOSS2_ARMS] = {
         {0x1680, 0xffffffff, 0x3c0000, 0, 0x5fd99b}, {0x1680, 1, 0xffc40000, 0x60, 0x5fe4df},
         {0x17c0, 1, 0xffd30000, 0x30, 0x5ff023}, {0x17c0, 0xffffffff, 0x2d0000, 0x9c, 0x5ffb67},
     };
-    wr16(0x497c8au, rd16(s));
-    wr32(BOSS2_DRIFT_LIST, rd32(s + 2));
-    wr32(0x497b18u, rd32(s + 6));
-    copy(BOSS2_PATH, s + 0xa, 8);
-    copy(BOSS2_ORIGIN_X, s + 0x12, 8);
-    health16(BOSS2_HEALTH, k_health);
+    B2_SET(kick_wait.left, rd16(s));
+    B2_SET(next_drift, rd32(s + 2));
+    B2_SET(next_phase, rd32(s + 6));
+    copy(B2_AT(on), s + 0xa, 8);
+    copy(B2_AT(origin_x), s + 0x12, 8);
+    health16(B2_AT(health), k_health);
     SET_UP(k_zero, k_words, k_dwords);
     for (unsigned i = 0; i < BOSS2_ARMS; i++) {
-        const uint32_t arm = boss2_arm(i, 0), reach = boss2_arm(i, ARM_REACH);
-        zero(arm + 4, BOSS2_ARM_STRIDE - 4);
-        wr16(arm, k_arm[i].health);
-        wr16(arm + 2, (uint16_t)(k_arm[i].health == 0x1680 ? 0x16a : 0x183));
-        wr32(arm + 0x34, k_arm[i].side);
-        wr16(arm + 0x38, 0x64);
-        wr32(arm + 0x4a, k_arm[i].x);
-        wr32(arm + ARM_FRAME, k_arm[i].frame);
-        wr16(reach + REACH_RETRACT, 1);
-        wr32(reach + REACH_NEXT_PATH, k_arm[i].path);
-        wr32(reach + REACH_STEP, 0x800);
-        wr32(reach + REACH_LIMIT, 0x10000);
+        const uint32_t e = B2_AT(arms[i]);
+        zero(e + 4, sizeof(boss2_arm) - 4);
+        SET(limb_record, e, health, k_arm[i].health);
+        SET(limb_record, e, stage_health, (uint16_t)(k_arm[i].health == 0x1680 ? 0x16a : 0x183));
+        SET(limb_record, e, side, k_arm[i].side);
+        SET(limb_record, e, stagger, 0x64);
+        SET(limb_record, e, lower_fixed, k_arm[i].lower);
+        SET(limb_record, e, gun_frame, k_arm[i].frame);
+        SET(limb_record, e, motion.draws_in, 1);
+        SET(limb_record, e, motion.next_path, k_arm[i].path);
+        SET(limb_record, e, motion.step, 0x800);
+        SET(limb_record, e, motion.limit, 0x10000);
     }
     const uint16_t level = rd16(G_SHOT_MIN);
-    gun_stages(0x497ca8u, level + 3u, lo(0x19u - 2u * level), 2);
-    gun_stages16(0x497ce4u, lo(level + 1u), lo(0x32u - 4u * level), 4);
+    gun_stages(B2_AT(volley_shots), level + 3u, lo(0x19u - 2u * level), 2);
+    gun_stages16(B2_AT(waves_shots), lo(level + 1u), lo(0x32u - 4u * level), 4);
     return s + 0x1a;
 }
 
@@ -678,50 +682,53 @@ static uint32_t spawn_boss3(uint32_t s)
 {
     static const uint16_t k_health[3] = {0x2260, 0x2940, 0x2dd5};
     static const span k_zero[] = {
-        {BOSS3_TIME, 4}, {BOSS3_POS_X, 0x14}, {BOSS3_PHASE_TIMER, 2}, {BOSS3_PHASE_MODE, 8}, {BOSS3_SPEED, 4},
-        {BOSS3_PATH_SCALE, 4}, {0x4984c4, 6}, {0x4984d0, 0xe}, {0x4984fa, 2}, {0x498502, 8}, {0x49850c, 6},
-        {0x49852e, 2}, {0x498536, 8}, {0x498540, 6}, {0x498548, 2}, {0x498550, 8}, {0x498568, 2}, {0x49856c, 8},
-        {0x4985ec, 0x10}, {0x498600, 4}, {0x498608, 0x24}, {0x498814, 8}, {0x498820, 6}, {0x498828, 8},
-        {0x498850, 8}, {BOSS3_STAGE, 6}, {0x4988e8, 4},
+        {B3_AT(age), 4}, {B3_AT(x), 0x14}, {B3_AT(phase_start), 2}, {B3_AT(mode), 8}, {B3_AT(speed.value), 4},
+        {B3_AT(scale.value), 4}, {B3_AT(kick), 6}, {B3_AT(fans.on), 0xe}, {B3_AT(fans_left), 2}, {B3_AT(salvos.on), 8},
+        {B3_AT(salvos_speed), 6}, {B3_AT(salvos_left), 2}, {B3_AT(mines.on), 8}, {B3_AT(mines_speed), 6},
+        {B3_AT(mines_left), 2}, {B3_AT(waves.on), 8}, {B3_AT(wave_left), 2}, {B3_AT(muzzle_y), 8}, {B3_AT(flame_y), 0x10},
+        {B3_AT(trunk.on.at), 4}, {B3_AT(trunk.draws_in), 0x24}, {B3_AT(smoke.level), 8}, {B3_AT(unused_480), 6},
+        {B3_AT(unused_480[2]), 8}, {B3_AT(flash_states), 8}, {B3_AT(stage.stage), 6}, {B3_AT(flame_frame), 4},
     };
     static const value k_words[] = {
-        {0x4983dc, 0x64}, {0x4984b4, 0x5a}, {0x4984b6, 0x4b0}, {0x4984b8, 0x64}, {0x4984ba, 0x64},
-        {0x4984bc, 0x4b0}, {0x4984be, 0x4b0}, {0x4984c0, 0x44c}, {0x4984ca, 0x320}, {0x4984cc, 0x320},
-        {0x4984ce, 0x190}, {0x4984fc, 0x4b0}, {0x4984fe, 0x4b0}, {0x498500, 1}, {0x498530, 0x3e8},
-        {0x498532, 0x3e8}, {0x498534, 1}, {0x498546, 0x20}, {0x49854a, 0x578}, {0x49854c, 0x578},
-        {0x49854e, 0x578}, {0x49856a, 5}, {0x49880a, 1},
+        {B3_AT(stagger), 0x64}, {B3_AT(limbs_level), 0x5a}, {B3_AT(head_level), 0x4b0}, {B3_AT(limbs_wait.delay), 0x64},
+        {B3_AT(limbs_wait.left), 0x64}, {B3_AT(head_wait.delay), 0x4b0}, {B3_AT(head_wait.left), 0x4b0},
+        {B3_AT(kick_wait.delay), 0x44c}, {B3_AT(fans_wait.level), 0x320}, {B3_AT(fans_wait.delay), 0x320},
+        {B3_AT(fans_wait.left), 0x190}, {B3_AT(salvos_wait.level), 0x4b0}, {B3_AT(salvos_wait.delay), 0x4b0},
+        {B3_AT(salvos_wait.left), 1}, {B3_AT(mines_wait.level), 0x3e8}, {B3_AT(mines_wait.delay), 0x3e8},
+        {B3_AT(mines_wait.left), 1}, {B3_AT(mines_delay), 0x20}, {B3_AT(waves_wait.level), 0x578},
+        {B3_AT(waves_wait.delay), 0x578}, {B3_AT(waves_wait.left), 0x578}, {B3_AT(wave_flash), 5}, {B3_AT(B3_FAR_AWAY), 1},
     };
     static const value k_dwords[] = {
-        {0x4983c4, 0x18000}, {BOSS3_PHASE_LEFT, 1}, {0x4983e0, 0xe7ef0}, {BOSS3_SPEED_TARGET, 0x40000},
-        {BOSS3_SPEED_STEP, 0x200}, {BOSS3_SCALE_TARGET, 0x400}, {BOSS3_SCALE_STEP, 4}, {0x4985fc, 0x56c6db},
-        {0x498604, 0x10000}, {0x498810, 0x4000}, {0x49881c, 0x12c},
+        {B3_AT(turn_step), 0x18000}, {B3_AT(phase_left), 1}, {B3_AT(range), 0xe7ef0}, {B3_AT(speed.target), 0x40000},
+        {B3_AT(speed.step), 0x200}, {B3_AT(scale.target), 0x400}, {B3_AT(scale.step), 4}, {B3_AT(trunk.on.path), 0x56c6db},
+        {B3_AT(trunk.reach), 0x10000}, {B3_AT(depth), 0x4000}, {B3_AT(smoke.spread), 0x12c},
     };
-    /* Its four limbs (the records with their path at +5a). */
-    static const struct { uint32_t side, x, y, path; } k_limb[4] = {
+    /* Its four limbs: the side, its parts' angles, the path. */
+    static const struct { uint32_t side, upper, lower, path; } k_limb[BOSS3_LIMBS] = {
         {0xffffffff, 0xffc40000, 0xffdd0000, 0x56c6ab}, {1, 0x3c0000, 0x230000, 0x56c6b7},
         {1, 0xfff60000, 0xffd30000, 0x56c6c3}, {0xffffffff, 0xa0000, 0x2d0000, 0x56c6cf},
     };
-    wr16(0x4984c2u, rd16(s));
-    wr32(0x49880cu, rd32(s + 2));
-    wr32(BOSS3_PHASE_LIST, rd32(s + 6));
-    copy(BOSS3_PATH, s + 0xa, 8);
-    copy(BOSS3_ORIGIN_X, s + 0x12, 8);
-    health16(BOSS3_HEALTH, k_health);
+    B3_SET(kick_wait.left, rd16(s));
+    B3_SET(wreck_left, rd32(s + 2));
+    B3_SET(next_phase, rd32(s + 6));
+    copy(B3_AT(on), s + 0xa, 8);
+    copy(B3_AT(origin_x), s + 0x12, 8);
+    health16(B3_AT(health), k_health);
     SET_UP(k_zero, k_words, k_dwords);
-    for (unsigned i = 0; i < 4; i++) {
-        const uint32_t path = k_boss3_part_path[i + 1], limb = path - 0x5a;
-        zero(limb, 0x76);
-        wr32(limb + 0x34, k_limb[i].side);
-        wr16(limb + 0x38, 0x64);
-        wr32(limb + 0x3e, k_limb[i].x);
-        wr32(limb + 0x4a, k_limb[i].y);
-        wr32(path + PATH_OFFSET, k_limb[i].path);
-        wr32(path + PATH_SCALE, 0x10000);
+    for (unsigned i = 0; i < BOSS3_LIMBS; i++) {
+        const uint32_t e = B3_AT(limbs[i]);
+        zero(e, sizeof(limb_record));
+        SET(limb_record, e, side, k_limb[i].side);
+        SET(limb_record, e, stagger, 0x64);
+        SET(limb_record, e, upper_fixed, k_limb[i].upper);
+        SET(limb_record, e, lower_fixed, k_limb[i].lower);
+        SET(limb_record, e, motion.on.path, k_limb[i].path);
+        SET(limb_record, e, motion.reach, 0x10000);
     }
     const uint16_t level = rd16(G_SHOT_MIN);
-    gun_stages(0x4984e0u, level - 2u, lo(0x1du - 2u * level), 2);
-    gun_stages(0x498514u, level + 1u, lo(0x22u - 2u * level), 2);
-    gun_stages16(0x498558u, lo(level - 1u), lo(0x3au - 4u * level), 4);
+    gun_stages(B3_AT(fans_shots), level - 2u, lo(0x1du - 2u * level), 2);
+    gun_stages(B3_AT(salvos_shots), level + 1u, lo(0x22u - 2u * level), 2);
+    gun_stages16(B3_AT(waves_shots), lo(level - 1u), lo(0x3au - 4u * level), 4);
     return s + 0x1a;
 }
 

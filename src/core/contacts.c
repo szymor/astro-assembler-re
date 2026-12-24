@@ -329,30 +329,30 @@ static bool arm(uint32_t edi, uint32_t at, hit_func hit)
 
 static bool bosses(void)
 {
-    /* the boss at 0x497ae0 and its four arms */
-    set16(R_EAX, rd16(0x497ae0));
-    if (rd16(0x497ae0)) {
+    /* the boss of level 2 and its four arms */
+    set16(R_EAX, B2_GET(health));
+    if (B2_GET(health)) {
         box_halve();
-        if (outline6(0x497c1c, 0x433065, boss2_hit)) return true;
+        if (outline6(B2_AT(outline), 0x433065, boss2_hit)) return true;
         box_restore();
         set16(R_EAX, 0);
     }
     for (int i = 0; i < 4; i++) {
-        const uint32_t edi = 0x497d58u + 0xb0 * i;
+        const uint32_t edi = B2_AT(arms[i]);
         set16(R_EAX, rd16(edi));
         if (!rd16(edi)) continue;
         if (arm(edi, 0x433129u + 0x43 * i, boss2_arm_hit)) return true;
         set16(R_EAX, 0);
     }
-    /* the boss at 0x4983a0, unless 0x49880a, and its four arms */
-    set16(R_EAX, rd16(0x4983a0));
-    if (rd16(0x4983a0)) {
-        if (!rd16(0x49880a)) {
+    /* the boss of level 3, unless it is far away, and its four limbs */
+    set16(R_EAX, B3_GET(health));
+    if (B3_GET(health)) {
+        if (!B3_GET(B3_FAR_AWAY)) {
             box_halve();
-            if (outline6(0x49847c, 0x43328e, boss3_hit)) return true;
+            if (outline6(B3_AT(outline), 0x43328e, boss3_hit)) return true;
             box_restore();
             for (int i = 0; i < 4; i++)
-                if (arm(0x49862cu + 0x78 * i, 0x433346u + 0x37 * i, boss3_hit)) return true;
+                if (arm(B3_AT(limbs[i]), 0x433346u + 0x37 * i, boss3_hit)) return true;
         }
         set16(R_EAX, 0);
     }

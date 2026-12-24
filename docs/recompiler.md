@@ -167,12 +167,11 @@ build, fuzz check, coverage and profiling builds) carries over.
   `core.h` has helpers for the common cases.
 - **Names for the data**: `game.h` names the game state whose meaning is known:
   the frame (game time, random seed, horizontal scroll, arena), the target
-  player, the hall of fame, the control words, the
-  level-2 and level-3 bosses with their parts (a path record followed by a
-  reach record, `PATH_*` / `REACH_*`) and the nine enemy classes' tables.
+  player, the hall of fame, the control words and
+  the nine enemy classes' tables.
   Functions that work on these use the names and take the player or part as a
   parameter where the original repeats the code (`init_ship`, `energy_up`,
-  `copy_record`, `step_reach`); fields still unknown stay as addresses.
+  `copy_record`, `limb_reach`); fields still unknown stay as addresses.
 - **Records as structs**: `state.h` declares the records' layouts as packed C
   structs with the original's offsets and widths, so far the players'
   (`player_state`; `PL_GET(p, x)`, `PL_SET`, `PL_AT` for player 0 or 1),
@@ -180,8 +179,9 @@ build, fuzz check, coverage and profiling builds) carries over.
   address, count and size: `MISSILES`, `MISSILES_COUNT`, `MISSILES_MAX`) and
   those of the enemy classes (`enemy1_record`, `ENEMIES1`; what a wave
   copies from a template is a struct within, `GET(enemy1_record, e, kind.w)`),
-  and of the bosses so far the big enemies' and those of levels 4 and 5 (one
-  of each, at a fixed address: `B4_GET(age)`, `B5_SET`, `B5_AT`).
+  and of the bosses so far the big enemies' and those of levels 2 to 5 (one
+  of each, at a fixed address: `B4_GET(age)`, `B5_SET`, `B5_AT`; the limbs of
+  bosses 2 and 3 share a `limb_record`).
   The data stays in the emulated memory and the macros still go through `MEM_RD` /
   `MEM_WR`, so the differential check sees every access. An access of another
   width than the field's stays explicit (`rd16(PL_AT(p, speed))`).

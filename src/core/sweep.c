@@ -33,7 +33,7 @@ static reach blast_reach(uint16_t x, uint16_t y)
     WR_REG(R_ECX, 4, (uint32_t)(int32_t)dx);
     WR_REG(R_EDX, 4, (uint32_t)((int32_t)((uint32_t)(int32_t)dy * 0x13333u) >> 16));
     core_call(f_42aab2, 0x437663u);
-    const uint32_t steps = rd32(0x497b3c) >> 8;                     /* the distance */
+    const uint32_t steps = B2_GET(distance) >> 8;    /* the distance */
     const uint16_t left = (uint16_t)(0x1e - steps);
     return (reach){left & 0x8000 ? 0 : left, (uint16_t)EBX, steps & 0xffff0000u};
 }
@@ -177,7 +177,7 @@ static void blast_big_enemies(void)
 /* Bosses 2 and 3: the nearest of the four arms (0x4375d6, 0x43760d)... */
 static void nearest_arm(uint32_t e)
 {
-    const reach r = blast_reach((uint16_t)((int32_t)rd32(e + 0x1c) >> 10), (uint16_t)((int32_t)rd32(e + 0x20) >> 10));
+    const reach r = blast_reach((uint16_t)((int32_t)GET(limb_record, e, elbow.x) >> 10), (uint16_t)((int32_t)GET(limb_record, e, elbow.y) >> 10));
     if (!r.strength || (int16_t)rd16(G_NEAREST) >= (int16_t)r.strength) return;
     wr16(G_NEAREST, r.strength);
     wr16(G_NEAREST_ANGLE, r.angle);
@@ -187,41 +187,41 @@ static void nearest_arm(uint32_t e)
 static uint32_t arm_shake(uint32_t e)
 {
     const int side = 1 - 2 * (rd16(G_NEAREST_ANGLE) / 0x168);
-    return (uint32_t)(int32_t)(int16_t)(rd16(G_NEAREST) * 0x19) * ((uint32_t)side * rd32(e + 0x34));
+    return (uint32_t)(int32_t)(int16_t)(rd16(G_NEAREST) * 0x19) * ((uint32_t)side * GET(limb_record, e, side));
 }
 
 static void blast_boss2(void)
 {
-    if (!rd16(0x497ae0)) return;
-    const reach r = blast_reach((uint16_t)((int32_t)rd32(0x497b00) >> 10), (uint16_t)((int32_t)rd32(0x497b04) >> 10));
+    if (!B2_GET(health)) return;
+    const reach r = blast_reach((uint16_t)((int32_t)B2_GET(x) >> 10), (uint16_t)((int32_t)B2_GET(y) >> 10));
     if (r.strength) {
         const blow b = {.damage = r.strength * 0x4bu, .angle = (uint32_t)r.angle << 15, .strength = r.strength * 0x19u, .frames = 4};
-        wr16(0x497b38, (uint16_t)(rd16(0x497b38) - 0x64));
+        B2_SET(stagger, (uint16_t)(B2_GET(stagger) - 0x64));
         boss2_hit(0, &b);
     }
     wr16(G_NEAREST, 0xffff);
-    for (uint32_t e = 0x497d58; e <= 0x497f68; e += 0xb0)
-        if (rd16(e)) nearest_arm(e);
+    for (uint32_t e = B2_AT(arms); e <= B2_AT(arms[3]); e += sizeof(boss2_arm))
+        if (GET(limb_record, e, health)) nearest_arm(e);
     if ((int16_t)rd16(G_NEAREST) <= 0) return;
     const uint32_t e = rd32(G_NEAREST_ARM);
     const blow b = {.damage = rd16(G_NEAREST) * 0x23u, .strength = arm_shake(e), .frames = 8};
-    wr16(e + 0x38, (uint16_t)(rd16(e + 0x38) - 0x64));
+    SET(limb_record, e, stagger, (uint16_t)(GET(limb_record, e, stagger) - 0x64));
     boss2_arm_hit(e, &b);
 }
 
 static void blast_boss3(void)
 {
-    if (!rd16(0x4983a0) || rd16(0x49880a)) return;
-    const reach r = blast_reach((uint16_t)((int32_t)rd32(0x49861c) >> 10), (uint16_t)((int32_t)rd32(0x498618) >> 10));
+    if (!B3_GET(health) || B3_GET(B3_FAR_AWAY)) return;
+    const reach r = blast_reach((uint16_t)((int32_t)B3_GET(trunk_x) >> 10), (uint16_t)((int32_t)B3_GET(trunk_y) >> 10));
     if (!r.strength) return;
     const blow b = {.damage = r.strength * 0x50u, .angle = (uint32_t)r.angle << 15, .strength = r.strength * 0x14u, .frames = 4};
-    wr16(0x4983dc, (uint16_t)(rd16(0x4983dc) - 0x64));
+    B3_SET(stagger, (uint16_t)(B3_GET(stagger) - 0x64));
     boss3_hit(0, &b);
     wr16(G_NEAREST, 0xffff);
-    for (uint32_t e = 0x49862c; e <= 0x498794; e += 0x78) nearest_arm(e);
+    for (uint32_t e = B3_AT(limbs); e <= B3_AT(limbs[3]); e += sizeof(boss3_limb)) nearest_arm(e);
     if ((int16_t)rd16(G_NEAREST) <= 0) return;
     const uint32_t e = rd32(G_NEAREST_ARM);                         /* (only shaken) */
-    wr16(e + 0x38, 0x64);
+    SET(limb_record, e, stagger, 0x64);
     boss3_arm_shake(arm_shake(e), 8);
 }
 
@@ -376,8 +376,8 @@ HAND_FN(4241f2)
     core_call(f_41bd40, 0x424201u);
     for (unsigned i = 0; i < sizeof first; i++) kill_class(first[i]);
     kill_big_enemies();
-    kill16(0x497ae0, boss2_hit);
-    kill16(0x4983a0, boss3_hit);
+    kill16(B2_AT(health), boss2_hit);
+    kill16(B3_AT(health), boss3_hit);
     kill_boss4();
     if (!B5_GET(behind)) kill16(B5_AT(health), boss5_hit);
     kill32(0x4a95b4, final_outer_hit);

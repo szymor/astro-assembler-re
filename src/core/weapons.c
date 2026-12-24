@@ -220,8 +220,8 @@ static void find_targets(void)
         if (rd16(r) != 1 || rd16(r + 6)) continue;
         target_box(rd16(r + 0xa) - scroll + rd16(r + 0x2a), div30(r + 0xc) + rd16(r + 0x2c));
     }
-    if (rd16(0x497ae0))
-        target(sar((int32_t)rd32(0x497b00), 10) - 0x2c0, sar((int32_t)rd32(0x497b04), 10) - 0x260);
+    if (B2_GET(health))
+        target(sar((int32_t)B2_GET(x), 10) - 0x2c0, sar((int32_t)B2_GET(y), 10) - 0x260);
     r = ENEMIES9;                                    /* class 9 */
     for (uint16_t n = rd16(ENEMIES9_COUNT); n; n--) {
         r = next_live(r, sizeof(enemy9_record));
@@ -240,8 +240,8 @@ static void find_targets(void)
         target_box(GET(enemy10_record, r, x) + GET(enemy10_record, r, course_x) - scroll + GET(enemy10_record, r, w),
                    GET(enemy10_record, r, y) + GET(enemy10_record, r, course_y) + GET(enemy10_record, r, h));
     }
-    if (rd16(0x4983a0) && !rd16(0x49880a))           /* the bosses */
-        target(sar((int32_t)rd32(0x4983b0), 10) - 0x2c0, sar((int32_t)rd32(0x4983b4), 10) - 0x260);
+    if (B3_GET(health) && !B3_GET(limbs[3].far_away))           /* the bosses */
+        target(sar((int32_t)B3_GET(x), 10) - 0x2c0, sar((int32_t)B3_GET(y), 10) - 0x260);
     if (B4_GET(health) && !B4_GET(segments[7].behind))
         target((int32_t)(B4_GET(segments[7].x) << 5) - 0x2c0, (int32_t)(B4_GET(segments[7].y) << 5) - 0x260);
     if (B5_GET(health) && !B5_GET(behind))
