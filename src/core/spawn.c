@@ -95,16 +95,16 @@ typedef struct {
 
 static void fill_random(uint32_t rec, bool flags, uint16_t dx, fill_result *r)
 {
-    uint16_t cx = rd16(rec + 0xa);
+    uint16_t cx = GET(puff_record, rec, n);              /* (the ring_record's are at the same places) */
     const uint16_t room = (uint16_t)(0xc8 - cx);
     r->divided = room != 0;
     if (r->divided) {
         r->random = core_random();
         r->quotient = (uint16_t)(r->random / room);
         r->edx = (uint32_t)(r->random % room) << 2;
-        wr32(rec + 6, rd32(rec + 6) + r->edx);
+        SET(puff_record, rec, places, GET(puff_record, rec, places) + r->edx);
     }
-    uint32_t at = rec + 0x10;
+    uint32_t at = AT(puff_record, rec, particles[0]);
     const uint16_t step = (uint16_t)(rd16(G_RANDOM_SEED) | 1);
     uint16_t ax = step;
     do {

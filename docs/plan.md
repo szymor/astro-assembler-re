@@ -568,7 +568,15 @@ Order from here:
           (`carrier_hit`, `object1_hit` to `object3_hit`; they counted the
           carriers as objects 1). Compiled code: the same but for those names,
           the registers used in one function and a mask in another
-    - [ ] The effects
+    - [x] The effects, in 21 files: the nine lists `effects.c` and others fill
+          and `effectsdraw.c` draws (`piece_record`, `flash_record`,
+          `flying_model`, `disc_record`, `glow_record`, `debris_record`,
+          `puff_record`, `ring_record`, `texture_record`) and the bonuses
+          shown (`bonus_record`). The nine lie one after the other, with 2
+          bytes left over in two places, which confirms sizes and counts.
+          Compiled code: the same but for the models' angles and places and
+          the fields set to 0 when one starts, written out instead of
+          looped over offsets, and the order of two loads
 - [x] **Build without the recompiler**: the generated code moves to an
       optional reference build (kept as the oracle for checks); the default
       build needs neither the Ghidra export nor `recomp.py`. Done:

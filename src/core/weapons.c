@@ -15,7 +15,6 @@
 #include "render.h"
 
 #define G_LOOP_LEFT     0x46ffa4u   /* word: records still to step */
-#define G_SLOTS_USED    0x4accceu   /* word: the 200-slot list's live entries */
 #define G_HANDLER       0x46ffb0u   /* dword: the handler being called */
 
 /* A word as signed, and 16-bit arithmetic as the original's 16-bit registers do it. */
@@ -48,19 +47,19 @@ static void cue(uint32_t id)
  * fields every one starts with; `life` is byte +0x11. */
 static void slot_shot(uint32_t s, uint32_t sprite, uint16_t x, uint16_t y, uint8_t life)
 {
-    wr32(s, sprite);
-    wr16(s + 4, 0);
-    wr16(s + 0xa, 0x10);
-    wr16(s + 0x12, 0xd);
-    wr16(s + 6, x);
-    wr16(s + 8, y);
-    wr8(s + 0xc, 0);
-    wr8(s + 0xd, 1);
-    wr8(s + 0xe, 1);
-    wr8(s + 0xf, 1);
-    wr8(s + 0x10, 0);
-    wr8(s + 0x11, life);
-    wr16(G_SLOTS_USED, (uint16_t)(rd16(G_SLOTS_USED) + 1));
+    SET(piece_record, s, frame, sprite);
+    SET(piece_record, s, wait, 0);
+    SET(piece_record, s, w, 0x10);
+    SET(piece_record, s, h, 0xd);
+    SET(piece_record, s, x, x);
+    SET(piece_record, s, y, y);
+    SET(piece_record, s, shown, 0);
+    SET(piece_record, s, every, 1);
+    SET(piece_record, s, blink_every, 1);
+    SET(piece_record, s, blink_on, 1);
+    SET(piece_record, s, layer, 0);
+    SET(piece_record, s, blend, life);
+    wr16(PIECES_COUNT1, (uint16_t)(rd16(PIECES_COUNT1) + 1));
 }
 
 /* ---- the bombs (0x419589) ------------------------------------------------------ */

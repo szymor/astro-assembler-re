@@ -51,7 +51,6 @@
 #define FLYING           0x519d58u
 #define G_STANDING       0x4b3b7cu
 #define STANDING         0x51b034u
-#define G_EFFECTS        0x4b04c8u   /* word: records in use of free_slot100's table */
 
 #define LETTERS 0x3a                 /* from '!' on */
 
@@ -109,21 +108,21 @@ static void letter(uint32_t c, uint16_t x, uint16_t y)
     const uint32_t flash = rd32(rd32(STYLE_FLASH) + G_FLASHES);
     e = free_slot100();
     if (!e) return;
-    wr32(e, flash);
-    wr16(e + 4, (uint16_t)-(delay + 1));
-    wr16(e + 6, (uint16_t)(x - rd16(flash)));
-    wr16(e + 8, (uint16_t)((y - rd16(flash + 2)) * 0x3c));
-    wr32(e + 0xa, 0);
-    wr32(e + 0xe, 0);
-    wr16(e + 0x12, 0);
-    wr16(e + 0x14, 0);
-    wr16(e + 0x16, 0x2e);
-    wr16(e + 0x18, 0x21);
-    wr16(e + 0x1a, 1);
-    wr16(e + 0x1c, 0);
-    wr8(e + 0x1e, 0);
-    wr8(e + 0x1f, 0x10);
-    wr16(G_EFFECTS, (uint16_t)(rd16(G_EFFECTS) + 1));
+    SET(flash_record, e, frame, flash);
+    SET(flash_record, e, age, (uint16_t)-(delay + 1));
+    SET(flash_record, e, x, (uint16_t)(x - rd16(flash)));
+    SET(flash_record, e, y, (uint16_t)((y - rd16(flash + 2)) * 0x3c));
+    SET(flash_record, e, at_x, 0);
+    SET(flash_record, e, at_y, 0);
+    SET(flash_record, e, dx, 0);
+    SET(flash_record, e, dy, 0);
+    SET(flash_record, e, w, 0x2e);
+    SET(flash_record, e, h, 0x21);
+    SET(flash_record, e, every, 1);
+    SET(flash_record, e, mask, 0);
+    SET(flash_record, e, layer, 0);
+    SET(flash_record, e, blend, 0x10);
+    wr16(FLASHES_COUNT, (uint16_t)(rd16(FLASHES_COUNT) + 1));
 }
 
 void text_show(uint32_t text, uint32_t delays)

@@ -8,14 +8,6 @@
 #include "core.h"
 #include "effects.h"
 
-#define G_PIECES_1      0x4accceu   /* word: pieces in layers 0 and 1 */
-#define G_PIECES_2      0x4accd0u   /* word: the same, layer 2 */
-#define G_PUFFS_1       0x4acab0u   /* words: smoke, the same */
-#define G_PUFFS_2       0x4acab2u
-#define G_RINGS_1       0x4acb64u   /* words: rings */
-#define G_RINGS_2       0x4acb66u
-#define G_DEBRIS_1      0x4ab678u   /* words: debris */
-#define G_DEBRIS_2      0x4ab67au
 #define G_SPREAD_X      0x4acce0u   /* dwords: a burst's spread */
 #define G_SPREAD_Y      0x4acce4u
 #define G_BURST_KIND    0x4acce8u   /* 4 bytes: its pieces' +0xd..+0x10 (the last: the layer) */
@@ -33,19 +25,19 @@ bool piece(uint32_t frames, uint16_t wait, uint16_t x, uint16_t y, const piece_k
 {
     const uint32_t s = free_slot200();
     if (!s) return false;
-    wr32(s, frames);
-    wr16(s + 4, wait);
-    wr16(s + 6, x);
-    wr16(s + 8, y);
-    wr16(s + 0xa, k->w);
-    wr16(s + 0x12, k->h);
-    wr8(s + 0xc, 0);
-    wr8(s + 0xd, k->d);
-    wr8(s + 0xe, k->e);
-    wr8(s + 0xf, k->f);
-    wr8(s + 0x10, k->layer);
-    wr8(s + 0x11, k->last);
-    count(G_PIECES_1, G_PIECES_2, k->layer);
+    SET(piece_record, s, frame, frames);
+    SET(piece_record, s, wait, wait);
+    SET(piece_record, s, x, x);
+    SET(piece_record, s, y, y);
+    SET(piece_record, s, w, k->w);
+    SET(piece_record, s, h, k->h);
+    SET(piece_record, s, shown, 0);
+    SET(piece_record, s, every, k->d);
+    SET(piece_record, s, blink_every, k->e);
+    SET(piece_record, s, blink_on, k->f);
+    SET(piece_record, s, layer, k->layer);
+    SET(piece_record, s, blend, k->last);
+    count(PIECES_COUNT1, PIECES_COUNT2, k->layer);
     return true;
 }
 
@@ -53,16 +45,16 @@ bool puff(uint16_t x, uint16_t y, const puff_kind *k)
 {
     const uint32_t s = free_slot30();
     if (!s) return false;
-    wr16(s, k->life);
-    wr16(s + 2, x);
-    wr16(s + 4, y);
-    wr32(s + 6, SMOKE_TABLE + rd32(G_ARENA_BASE));
-    wr16(s + 0xa, k->n);
-    wr8(s + 0xc, k->layer);
-    wr8(s + 0xd, 0);
-    wr8(s + 0xe, k->e);
-    wr8(s + 0xf, k->f);
-    count(G_PUFFS_1, G_PUFFS_2, k->layer);
+    SET(puff_record, s, left, k->life);
+    SET(puff_record, s, x, x);
+    SET(puff_record, s, y, y);
+    SET(puff_record, s, places, SMOKE_TABLE + rd32(G_ARENA_BASE));
+    SET(puff_record, s, n, k->n);
+    SET(puff_record, s, layer, k->layer);
+    SET(puff_record, s, wait, 0);
+    SET(puff_record, s, speed, k->e);
+    SET(puff_record, s, age_mask, k->f);
+    count(PUFFS_COUNT1, PUFFS_COUNT2, k->layer);
     fill_random_flags(s, k->flags);
     return true;
 }
@@ -71,14 +63,14 @@ bool ring(uint32_t table, uint16_t n, uint16_t x, uint16_t y, uint16_t layer, ui
 {
     const uint32_t s = free_slot10();
     if (!s) return false;
-    wr16(s, 0x58);
-    wr16(s + 2, x);
-    wr16(s + 4, y);
-    wr32(s + 6, table + rd32(G_ARENA_BASE));
-    wr16(s + 0xa, n);
-    wr16(s + 0xc, layer);
-    wr16(s + 0xe, wait);
-    count(G_RINGS_1, G_RINGS_2, layer);
+    SET(ring_record, s, left, 0x58);
+    SET(ring_record, s, x, x);
+    SET(ring_record, s, y, y);
+    SET(ring_record, s, places, table + rd32(G_ARENA_BASE));
+    SET(ring_record, s, n, n);
+    SET(ring_record, s, layer, layer);
+    SET(ring_record, s, wait, wait);
+    count(RINGS_COUNT1, RINGS_COUNT2, layer);
     fill_random_pairs(s);
     return true;
 }
@@ -95,17 +87,17 @@ bool debris(uint16_t x, uint16_t y, uint16_t layer, const debris_kind *k)
 {
     const uint32_t s = free_slot25();
     if (!s) return false;
-    wr16(s, k->n);
-    wr16(s + 2, x);
-    wr16(s + 4, y);
-    for (unsigned i = 0; i < 6; i++) wr32(s + 6 + 4 * i, k->v[i]);
-    wr16(s + 0x1e, 0);
-    wr16(s + 0x20, k->pieces);
-    wr16(s + 0x22, 8);
-    wr32(s + 0x24, k->pictures);
-    wr16(s + 0x28, layer);
-    wr16(s + 0x2a, k->after);
-    count(G_DEBRIS_1, G_DEBRIS_2, layer);
+    SET(debris_record, s, left, k->n);
+    SET(debris_record, s, x, x);
+    SET(debris_record, s, y, y);
+    for (unsigned i = 0; i < 6; i++) wr32(AT(debris_record, s, outer) + 4 * i, k->v[i]);
+    SET(debris_record, s, mask, 0);
+    SET(debris_record, s, colour_every, k->pieces);
+    SET(debris_record, s, circles, 8);
+    SET(debris_record, s, colours, k->pictures);
+    SET(debris_record, s, layer, layer);
+    SET(debris_record, s, wait, k->after);
+    count(DEBRIS_COUNT1, DEBRIS_COUNT2, layer);
     return true;
 }
 
@@ -140,7 +132,7 @@ static void burst_run(uint32_t script)
         if (picture < 0) return;
         const uint32_t s = free_slot200();
         if (!s) continue;
-        wr32(s + 0xd, rd32(G_BURST_KIND));
+        wr32(AT(piece_record, s, every), rd32(G_BURST_KIND));
         const uint32_t t = G_BURST_TABLE + 0xcu * ((uint32_t)picture - 1);
         const uint32_t angle = arena + SINES + 4u * (core_random() % 0x2d0u);
         uint32_t dy = (uint32_t)(int32_t)(int16_t)rd16(angle) * rd32(G_SPREAD_Y);
@@ -152,17 +144,17 @@ static void burst_run(uint32_t script)
         dy = (uint32_t)((int32_t)(dy * distance) >> 20);
         const uint16_t y = (uint16_t)((dy + rd16(G_AT_Y) - rd16(t + 6)) * 0x1e);
         uint16_t x = (uint16_t)(dx + rd16(G_AT_X) - rd16(t + 4));
-        const uint8_t layer = rd8(s + 0x10);
+        const uint8_t layer = GET(piece_record, s, layer);
         if (!layer) x = (uint16_t)((int16_t)x >> 1);
-        wr16(s + 6, x);
-        wr16(s + 8, y);
-        wr32(s, rd32(t));
-        wr16(s + 4, (uint16_t)n);
-        wr16(s + 0xa, rd16(t + 4));
-        wr16(s + 0x12, rd16(t + 6));
-        wr8(s + 0xc, 0);
-        wr8(s + 0x11, 0x10);
-        count(G_PIECES_1, G_PIECES_2, layer);
+        SET(piece_record, s, x, x);
+        SET(piece_record, s, y, y);
+        SET(piece_record, s, frame, rd32(t));
+        SET(piece_record, s, wait, (uint16_t)n);
+        SET(piece_record, s, w, rd16(t + 4));
+        SET(piece_record, s, h, rd16(t + 6));
+        SET(piece_record, s, shown, 0);
+        SET(piece_record, s, blend, 0x10);
+        count(PIECES_COUNT1, PIECES_COUNT2, layer);
         if (rd32(t + 8)) cue_add(rd32(t + 8), n);
     }
 }

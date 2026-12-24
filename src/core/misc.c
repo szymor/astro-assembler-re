@@ -25,7 +25,7 @@ static bool find_free_slot(uint32_t count_at, uint16_t full, uint32_t base, uint
     set_flag(R_CF, false);
     return true;
 }
-HAND_FN(41cf17) { find_free_slot(0x4acccc, 0x32, 0x526ca8, 0x28); x86_ret(); }
+HAND_FN(41cf17) { find_free_slot(TEXTURES_COUNT, 0x32, TEXTURES, sizeof(texture_record)); x86_ret(); }
 
 /* 446c99: if the flag at 0x55c804 is set, copy the 480 rows from 0x55b610 to the frame buffer and clear the flag. */
 HAND_FN(446c99)

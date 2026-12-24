@@ -4433,11 +4433,11 @@ static void in_player_shots(void)
     ps_list(0x4b0dc8, 0x51f346, 0xe, 6, ps_ship7);
     /* the mega bombs (two at most), the puffs' table full or nearly, the cues */
     uint16_t live = 0;
-    for (uint32_t i = 1; i <= 4; i++) {
+    for (uint32_t i = 1; i <= 2; i++) {                         /* (the capsules come right after) */
         const uint32_t e = 0x51f39c + 0xc * i;
         rand_bytes(e, 0xc);
         wr32(e, 0);
-        if (i > 2 || !chance(kills ? 70 : 40)) continue;
+        if (!chance(kills ? 70 : 40)) continue;
         ps_mega(e);
         if (!kills && rd32(e) >= 8) wr32(e, 1 + below(7));
         live++;
@@ -4445,7 +4445,7 @@ static void in_player_shots(void)
     wr16(0x4b0e98, live);
     const unsigned full = chance(30) ? 97 : 30;
     for (uint32_t i = 0; i < 50; i++) {
-        const uint32_t e = 0x522728 + 0x5e * i;
+        const uint32_t e = 0x52271c + 0x5e * i;
         rand_bytes(e, 0x5e);
         wr32(e, chance(full) ? 0x32 : 0);
     }

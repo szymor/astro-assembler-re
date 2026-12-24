@@ -27,8 +27,6 @@
 #define P1_CELL_BLINKS   0x519a38u   /* three records, 0x14 bytes a player: frames, a byte: per blink, */
 #define CELL_PICTURES    0x1d325bu   /* (arena) and the picture's offset (word) */
 
-#define G_BONUSES        0x4b203cu   /* word: bonuses shown */
-#define BONUSES          0x51f436u   /* records of 0xa: frames left, picture, its half (0 or 4), x, y */
 #define G_BONUS_PICTURES 0x4b2074u
 
 
@@ -146,21 +144,22 @@ HAND_FN(415ed2)
 {
     const entry_regs saved = entry_regs_save();
     uint32_t e = BONUSES;
-    for (uint16_t n = rd16(G_BONUSES); n; n--) {
-        do e += 0xa; while (!rd16(e));
-        const uint16_t left = (uint16_t)(rd16(e) - 1);
-        wr16(e, left);
+    for (uint16_t n = rd16(BONUSES_COUNT); n; n--) {
+        do e += sizeof(bonus_record); while (!GET(bonus_record, e, left));
+        const uint16_t left = (uint16_t)(GET(bonus_record, e, left) - 1);
+        SET(bonus_record, e, left, left);
         if (!left) {
-            wr16(G_BONUSES, (uint16_t)(rd16(G_BONUSES) - 1));
-            if (!rd16(G_BONUSES)) break;
+            wr16(BONUSES_COUNT, (uint16_t)(rd16(BONUSES_COUNT) - 1));
+            if (!rd16(BONUSES_COUNT)) break;
         }
-        if (left % 6 == 0) wr16(e + 4, rd16(e + 4) ^ 4);
+        if (left % 6 == 0) SET(bonus_record, e, half, GET(bonus_record, e, half) ^ 4);
     }
     e = BONUSES;
-    for (uint16_t n = rd16(G_BONUSES); n; n--) {
-        do e += 0xa; while (!rd16(e));
-        const uint16_t picture = (uint16_t)(rd16(e + 2) + rd16(e + 4));
-        sprite_draw(rd32(G_BONUS_PICTURES + picture) + rd32(G_ARENA_BASE), rd16(e + 6), rd16(e + 8), 0x1c, 8);
+    for (uint16_t n = rd16(BONUSES_COUNT); n; n--) {
+        do e += sizeof(bonus_record); while (!GET(bonus_record, e, left));
+        const uint16_t picture = (uint16_t)(GET(bonus_record, e, picture) + GET(bonus_record, e, half));
+        sprite_draw(rd32(G_BONUS_PICTURES + picture) + rd32(G_ARENA_BASE),
+                    GET(bonus_record, e, x), GET(bonus_record, e, y), 0x1c, 8);
     }
     entry_regs_restore(&saved);
     x86_ret();

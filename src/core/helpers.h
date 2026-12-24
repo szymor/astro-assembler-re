@@ -27,7 +27,7 @@ uint32_t code_rd32(uint32_t va);   /* codedata.c: the tables in the code section
  * or 0 when the table is full (the original: EBP, CF). */
 uint32_t free_slot200(void);     /* 0x41c033: 0x14-byte records from 0x520afc */
 uint32_t free_slot100(void);     /* 0x41c27d: 0x20-byte records from 0x521a9c */
-uint32_t free_slot50(void);      /* 0x41c49a: 0x5e-byte records from 0x522728 */
+uint32_t free_slot50(void);      /* 0x41c49a: 0x5e-byte records from 0x52271c */
 uint32_t free_slot30(void);      /* 0x41cb30: 0xd8-byte records from 0x524340 */
 uint32_t free_slot25(void);      /* 0x41c9b2: 0x2c-byte records from 0x523ef4 */
 uint32_t free_slot10(void);      /* 0x41cdb2: 0x1a0-byte records from 0x525c90 */

@@ -235,7 +235,6 @@ HAND_FN(4162a4)
 #define G_LEAN_RANGE    0x47003cu   /* bytes: the view's lean range by ship speed (one player), */
 #define G_LEAN_RANGE2   0x470041u   /* and with two players */
 #define G_TIMERS        0x519d08u   /* the two players' timer pairs (Core_StepTimerPairs) */
-#define G_SLIDE_COUNT   0x4abba8u   /* word: pieces flying off */
 
 /* Three values sliding towards their targets, a step every so many frames:
  * target, countdown, period, step, value (words). */
@@ -259,26 +258,40 @@ static bool ship_piece(uint16_t dir, uint16_t x, uint16_t y, uint32_t frames, ui
 {
     const uint32_t s = free_slot50();
     if (!s) return false;
-    static const uint8_t zero32[] = {0xa, 0xe, 0x26, 0x2a, 0x2e, 0x32, 0x3a, 0x52};
-    static const uint8_t zero16[] = {0x12, 0x14, 0x16, 0x3e, 0x40, 0x42, 0x46, 0x48, 0x4c, 0x50};
-    wr32(s, 0x18);
-    wr16(s + 4, dir);
-    wr16(s + 6, x);
-    wr16(s + 8, y);
-    for (unsigned i = 0; i < sizeof zero32; i++) wr32(s + zero32[i], 0);
-    for (unsigned i = 0; i < sizeof zero16; i++) wr16(s + zero16[i], 0);
-    wr16(s + 0x18, 0x10);
-    wr16(s + 0x1a, 4);
-    wr16(s + 0x1c, 0x5c);
-    wr32(s + 0x1e, frames);
-    wr32(s + 0x22, 0x4abdf4u);
-    wr32(s + 0x36, 8);
-    wr16(s + 0x44, spin);
-    wr16(s + 0x4a, 6);
-    wr16(s + 0x4e, 0x1e0);
-    wr32(s + 0x56, 4);
-    wr32(s + 0x5a, 0x3000000u);
-    wr16(G_SLIDE_COUNT, (uint16_t)(rd16(G_SLIDE_COUNT) + 1));
+    SET(flying_model, s, life, 0x18);
+    SET(flying_model, s, age, dir);
+    SET(flying_model, s, x, x);
+    SET(flying_model, s, y, y);
+    SET(flying_model, s, at_x, 0);
+    SET(flying_model, s, at_y, 0);
+    SET(flying_model, s, pos[0], 0);
+    SET(flying_model, s, pos[1], 0);
+    SET(flying_model, s, pos[2], 0);
+    SET(flying_model, s, speed[0], 0);
+    SET(flying_model, s, speed[2], 0);
+    SET(flying_model, s, model, 0);
+    SET(flying_model, s, dx, 0);
+    SET(flying_model, s, dy, 0);
+    SET(flying_model, s, layer, 0);
+    SET(flying_model, s, spin[0].angle, 0);
+    SET(flying_model, s, spin[0].step, 0);
+    SET(flying_model, s, spin[1].angle, 0);
+    SET(flying_model, s, spin[2].angle, 0);
+    SET(flying_model, s, spin[2].step, 0);
+    SET(flying_model, s, trail_steps[0], 0);
+    SET(flying_model, s, trail_steps[2], 0);
+    SET(flying_model, s, vertices, 0x10);
+    SET(flying_model, s, faces, 4);
+    SET(flying_model, s, last, 0x5c);
+    SET(flying_model, s, points, frames);
+    SET(flying_model, s, models, 0x4abdf4u);
+    SET(flying_model, s, speed[1], 8);
+    SET(flying_model, s, spin[1].step, spin);
+    SET(flying_model, s, copies, 6);
+    SET(flying_model, s, trail_steps[1], 0x1e0);
+    SET(flying_model, s, model_step, 4);
+    SET(flying_model, s, distance, 0x3000000u);
+    wr16(MODELS_COUNT, (uint16_t)(rd16(MODELS_COUNT) + 1));
     return true;
 }
 

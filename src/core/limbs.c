@@ -290,21 +290,21 @@ bool flash(const gun_flash *k)
 {
     const uint32_t s = free_slot100();
     if (!s) return false;
-    wr32(s, k->pictures);
-    wr16(s + 4, 0);
-    wr16(s + 6, 1);
-    wr16(s + 8, 1);
-    wr32(s + 0xa, k->x);
-    wr32(s + 0xe, k->y);
-    wr16(s + 0x12, (uint16_t)k->left);
-    wr16(s + 0x14, (uint16_t)k->top);
-    wr16(s + 0x16, k->w);
-    wr16(s + 0x18, k->h);
-    wr16(s + 0x1a, k->layer);
-    wr16(s + 0x1c, 0);
-    wr8(s + 0x1e, 0);
-    wr8(s + 0x1f, 8);
-    add16_at(0x4b04c8u, 1);
+    SET(flash_record, s, frame, k->pictures);
+    SET(flash_record, s, age, 0);
+    SET(flash_record, s, x, 1);
+    SET(flash_record, s, y, 1);
+    SET(flash_record, s, at_x, k->x);
+    SET(flash_record, s, at_y, k->y);
+    SET(flash_record, s, dx, (uint16_t)k->left);
+    SET(flash_record, s, dy, (uint16_t)k->top);
+    SET(flash_record, s, w, k->w);
+    SET(flash_record, s, h, k->h);
+    SET(flash_record, s, every, k->every);
+    SET(flash_record, s, mask, 0);
+    SET(flash_record, s, layer, 0);
+    SET(flash_record, s, blend, 8);
+    add16_at(FLASHES_COUNT, 1);
     return true;
 }
 

@@ -173,7 +173,7 @@ build, fuzz check, coverage and profiling builds) carries over.
   parameter where the original repeats the code (`init_ship`, `energy_up`,
   `copy_record`, `limb_reach`); fields still unknown stay as addresses.
 - **Records as structs**: `state.h` declares the records' layouts as packed C
-  structs with the original's offsets and widths, so far the players'
+  structs with the original's offsets and widths: the players'
   (`player_state`; `PL_GET(p, x)`, `PL_SET`, `PL_AT` for player 0 or 1),
   the shots' (`GET(missile_record, m, angle)`, `SET`, `AT`; with each list's
   address, count and size: `MISSILES`, `MISSILES_COUNT`, `MISSILES_MAX`) and
@@ -183,7 +183,9 @@ build, fuzz check, coverage and profiling builds) carries over.
   `B4_GET(age)`, `B5_SET`, `B5_AT`, the final boss's `FB_GET(core.stage)`;
   the limbs of bosses 2 and 3 share a `limb_record`), the pickups
   (`capsule_record`, `ship_part_state`) and the level script's objects
-  (`carrier_record`, `object1_record`, `mover_record`...).
+  (`carrier_record`, `object1_record`, `mover_record`...), and the effects'
+  (`piece_record`, `flash_record`, `puff_record`...; lists with a count for
+  each layer have `PIECES_COUNT1`, layers 0 and 1, and `PIECES_COUNT2`).
   The data stays in the emulated memory and the macros still go through `MEM_RD` /
   `MEM_WR`, so the differential check sees every access. An access of another
   width than the field's stays explicit (`rd16(PL_AT(p, speed))`).

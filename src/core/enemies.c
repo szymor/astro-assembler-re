@@ -829,24 +829,24 @@ static void e6_shot(uint32_t e, uint32_t g)
     const uint32_t dx = (uint32_t)((int32_t)((uint32_t)(int32_t)(int16_t)rd16(at + 0x1f4f76u) * GET(turret_gun, g, reach_x) + 0x8000) >> 16);
     const uint32_t s = free_slot100();
     if (!s) return;
-    wr16(s + 4, 0);
-    wr16(s + 6, 1);
-    wr16(s + 8, 1);
-    wr16(s + 0x1a, 1);
-    wr16(s + 0x1c, 0);
-    wr8(s + 0x1e, 0);
-    wr8(s + 0x1f, 8);
-    wr32(s + 0xa, AT(enemy6_record, e, x));
-    wr32(s + 0xe, AT(enemy6_record, e, y));
+    SET(flash_record, s, age, 0);
+    SET(flash_record, s, x, 1);
+    SET(flash_record, s, y, 1);
+    SET(flash_record, s, every, 1);
+    SET(flash_record, s, mask, 0);
+    SET(flash_record, s, layer, 0);
+    SET(flash_record, s, blend, 8);
+    SET(flash_record, s, at_x, AT(enemy6_record, e, x));
+    SET(flash_record, s, at_y, AT(enemy6_record, e, y));
     const uint32_t muzzle = rd32(GET(turret_gun, g, muzzle) + 0x4953c8u);
-    wr32(s, rd32(muzzle));
+    SET(flash_record, s, frame, rd32(muzzle));
     const uint16_t ox = (uint16_t)((uint16_t)((int16_t)(uint16_t)(GET(enemy6_record, e, turret_w) + 1) >> 1) + (uint16_t)dx);
-    wr16(s + 0x12, (uint16_t)(ox + rd16(muzzle + 4)));
+    SET(flash_record, s, dx, (uint16_t)(ox + rd16(muzzle + 4)));
     const uint16_t oy = (uint16_t)((uint16_t)((int16_t)(uint16_t)(GET(enemy6_record, e, turret_h) + 1) >> 1) + (uint16_t)bx);
-    wr16(s + 0x14, (uint16_t)(oy + rd16(muzzle + 6)));
-    wr16(s + 0x16, rd16(muzzle + 8));
-    wr16(s + 0x18, rd16(muzzle + 0xa));
-    wr16(0x4b04c8u, (uint16_t)(rd16(0x4b04c8u) + 1));
+    SET(flash_record, s, dy, (uint16_t)(oy + rd16(muzzle + 6)));
+    SET(flash_record, s, w, rd16(muzzle + 8));
+    SET(flash_record, s, h, rd16(muzzle + 0xa));
+    wr16(FLASHES_COUNT, (uint16_t)(rd16(FLASHES_COUNT) + 1));
     const uint16_t y = (uint16_t)(oy + GET(enemy6_record, e, y)), x = (uint16_t)(ox + GET(enemy6_record, e, x));
     const uint16_t angle = rd16(0x495130u);
     if (!GET(enemy6_record, e, polygons)) {
@@ -1210,18 +1210,18 @@ static uint32_t e8_animate(uint32_t e)
     const uint32_t slot = free_slot100(), rec = e;
     DIFF_POISON(R_EAX, 4);                         /* EAX = the record in the original */
     if (slot) {
-        wr32(slot, GET(enemy8_record, rec, craft));
-        wr16(slot + 4, 0);
-        wr16(slot + 6, 1);
-        wr16(slot + 8, 2);
-        wr32(slot + 0xa, AT(enemy8_record, rec, x) + 2);
-        wr32(slot + 0xe, AT(enemy8_record, rec, y) + 2);
-        for (uint32_t i = 0; i < 4; i++) wr16(slot + 0x12 + 2 * i, rd16(AT(enemy8_record, rec, craft_x) + 2 * i));
-        wr16(slot + 0x1a, 1);
-        wr16(slot + 0x1c, 0);
-        wr8(slot + 0x1e, 1);
-        wr8(slot + 0x1f, 8);
-        wr16(0x4b04c8u, (uint16_t)(rd16(0x4b04c8u) + 1));
+        SET(flash_record, slot, frame, GET(enemy8_record, rec, craft));
+        SET(flash_record, slot, age, 0);
+        SET(flash_record, slot, x, 1);
+        SET(flash_record, slot, y, 2);
+        SET(flash_record, slot, at_x, AT(enemy8_record, rec, x) + 2);
+        SET(flash_record, slot, at_y, AT(enemy8_record, rec, y) + 2);
+        for (uint32_t i = 0; i < 4; i++) wr16(AT(flash_record, slot, dx) + 2 * i, rd16(AT(enemy8_record, rec, craft_x) + 2 * i));
+        SET(flash_record, slot, every, 1);
+        SET(flash_record, slot, mask, 0);
+        SET(flash_record, slot, layer, 1);
+        SET(flash_record, slot, blend, 8);
+        wr16(FLASHES_COUNT, (uint16_t)(rd16(FLASHES_COUNT) + 1));
     }
     if (GET(enemy8_record, e, cue)) {
         cue_add(GET(enemy8_record, e, cue), 0);

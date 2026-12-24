@@ -432,21 +432,21 @@ static void b5_fire_cross(void)
     B5_SET(cross_angle, (uint16_t)wrap_index(from + 0x1b8u));
     const uint32_t s = free_slot100();
     if (s) {
-        wr32(s, 0x4b05cc);
-        wr16(s + 4, 0);
-        wr16(s + 6, 2);
-        wr16(s + 8, 2);
-        wr32(s + 0xa, B5_AT(x));                       /* it follows the boss */
-        wr32(s + 0xe, B5_AT(y));
-        wr16(s + 0x12, 0xffb1);
-        wr16(s + 0x14, 0xffbe);
-        wr16(s + 0x16, 0x9f);
-        wr16(s + 0x18, 0x85);
-        wr16(s + 0x1a, 1);
-        wr16(s + 0x1c, 0);
-        wr8(s + 0x1e, 0);
-        wr8(s + 0x1f, 8);
-        add16_at(0x4b04c8, 1);
+        SET(flash_record, s, frame, 0x4b05cc);
+        SET(flash_record, s, age, 0);
+        SET(flash_record, s, x, 2);
+        SET(flash_record, s, y, 2);
+        SET(flash_record, s, at_x, B5_AT(x));    /* it follows the boss */
+        SET(flash_record, s, at_y, B5_AT(y));
+        SET(flash_record, s, dx, 0xffb1);
+        SET(flash_record, s, dy, 0xffbe);
+        SET(flash_record, s, w, 0x9f);
+        SET(flash_record, s, h, 0x85);
+        SET(flash_record, s, every, 1);
+        SET(flash_record, s, mask, 0);
+        SET(flash_record, s, layer, 0);
+        SET(flash_record, s, blend, 8);
+        add16_at(FLASHES_COUNT, 1);
     }
     cue_add(0x4bc9c3, 0);
     sound(0x447c99, 0x3e8);

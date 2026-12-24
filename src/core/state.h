@@ -1719,3 +1719,189 @@ LAYOUT_AT(mover_record, target_x, 0x3c);
 #define ARMOURED_COUNT      0x496eb8u
 #define MOVERS              0x51bfa2u   /* @place mover_record 51bfe8 100 */
 #define MOVERS_COUNT        0x4aa27cu
+
+/* ---- the effects (effects.c makes them, effectsdraw.c draws them) ---------------- */
+#pragma pack(push, 1)
+
+/* Common to them: x in half pixels of the level, y in 1/30 of them; layers 0
+ * (its x halved, not scrolled), 1 and 2. `blend`: 8 + the colour table to
+ * draw through, or less: solid. A `mask`: shown when the frame & this is 0. */
+
+/* An animated piece. */
+typedef struct {
+    uint32_t frame;             /* in its frame list; 0 free */
+    uint16_t wait;              /* frames before it starts */
+    uint16_t x, y, w;
+    uint8_t shown;              /* 0x0c: frames so far */
+    uint8_t every;              /* frames per picture */
+    uint8_t blink_every, blink_on;      /* it shows in the first blink_on of every blink_every frames */
+    uint8_t layer, blend;
+    uint16_t h;
+} piece_record;
+
+/* A flash: placed alone, or following an object. */
+typedef struct {
+    uint32_t frame;             /* 0 free */
+    uint16_t age;               /* from below 0: it waits */
+    uint16_t x, y;              /* following: what the object's words are divided by */
+    uint32_t at_x, at_y;        /* 0x0a: the addresses of those; 0: alone */
+    uint16_t dx, dy;            /* added then (on the screen) */
+    uint16_t w, h;
+    uint16_t every, mask;       /* 0x1a */
+    uint8_t layer, blend;
+} flash_record;
+
+/* A 3D model with its trail, placed as a flash is. */
+typedef struct {
+    uint32_t life;              /* 0 free */
+    uint16_t age, x, y;
+    uint32_t at_x, at_y;
+    uint16_t dx, dy;
+    uint16_t layer;             /* 0x16 */
+    uint16_t vertices, faces, last;     /* how many; the last model's offset */
+    uint32_t points, models;    /* 0x1e: the vertices; the face lists, by offset */
+    uint32_t pos[3], speed[3];  /* 0x26: its place in 3D: x, z, y */
+    turning spin[3];            /* 0x3e */
+    uint16_t copies;            /* 0x4a: drawn each frame, the trail */
+    uint16_t trail_steps[3];    /* what the angles turn by from copy to copy */
+    uint32_t model, model_step; /* 0x52: the offset */
+    uint32_t distance;
+} flying_model;
+
+/* A growing disc. */
+typedef struct {
+    uint16_t left;              /* frames; 0 free */
+    uint16_t x, y;
+    uint16_t size, growth;      /* x 256 */
+    uint16_t radius;            /* per size */
+    uint16_t mask;
+    uint8_t grow_every, colour_every;   /* frames */
+    uint32_t colours;           /* 0x10 */
+    uint8_t layer, blend;
+} disc_record;
+
+/* A disc following an object. */
+typedef struct {
+    uint16_t left;              /* frames; 0 free */
+    uint32_t at_x, at_y;        /* the addresses of the object's words, */
+    uint16_t div_x, div_y;      /* what they are divided by, */
+    uint16_t dx, dy;            /* and what is added (on the screen) */
+    uint16_t size, growth, radius, mask;        /* 0x12: as the discs' */
+    uint8_t grow_every, colour_every;
+    uint32_t colours;           /* 0x1c */
+    uint8_t layer, blend;
+} glow_record;
+
+/* Debris: rings of circles, each between two sizes. */
+typedef struct {
+    uint16_t left;              /* frames; 0 free */
+    uint16_t x, y;
+    uint32_t outer, growth, factor;     /* 0x06: the outer size (22.10); each frame (it + growth) x factor */
+    uint32_t spread, closing;   /* 0x12: from the first circle to the last, and how fast it closes */
+    uint32_t radius;            /* per size */
+    uint16_t mask, colour_every, circles;       /* 0x1e */
+    uint32_t colours;
+    uint16_t layer, wait;       /* 0x28 */
+} debris_record;
+
+/* A puff of smoke: particles, each a picture (low 6 bits; 0x2c: gone) and a
+ * shade (bits 6, 7). */
+typedef struct {
+    uint16_t left;              /* frames; 0 free */
+    uint16_t x, y;
+    uint32_t places;            /* the particles' (word pairs) this frame */
+    uint16_t n;                 /* 0x0a: of them */
+    uint8_t layer, wait;
+    uint8_t speed;              /* frames the places move on */
+    uint8_t age_mask;           /* they age when left & this is 0 */
+    uint8_t particles[200];     /* 0x10 */
+} puff_record;
+
+typedef struct { uint8_t frame, set; } ring_particle;   /* frame 0x58: gone */
+typedef struct {
+    uint16_t left;              /* frames; 0 free */
+    uint16_t x, y;
+    uint32_t places;
+    uint16_t n;                 /* 0x0a */
+    uint16_t layer, wait;
+    ring_particle particles[200];       /* 0x10 */
+} ring_record;
+
+/* A turning textured quad. */
+typedef struct {
+    uint16_t used;
+    uint32_t x, y, dx, dy;      /* 17.15 and 16.16 */
+    uint16_t half_w, half_h, size;      /* 0x12 */
+    uint16_t angle, turn;
+    uint16_t wait, scrolls;     /* 0x1c */
+    uint32_t texture;
+    uint32_t factor;            /* the speeds' (16.16) */
+} texture_record;
+
+/* The bonus shown where a pickup was taken. */
+typedef struct {
+    uint16_t left;              /* frames; 0 free */
+    uint16_t picture, half;     /* byte offsets; half: 0 or 4 */
+    uint16_t x, y;              /* on the screen */
+} bonus_record;
+
+#pragma pack(pop)
+
+_Static_assert(sizeof(piece_record) == 0x14, "piece_record is 0x14 bytes");
+_Static_assert(sizeof(flash_record) == 0x20, "flash_record is 0x20 bytes");
+_Static_assert(sizeof(flying_model) == 0x5e, "flying_model is 0x5e bytes");
+_Static_assert(sizeof(disc_record) == 0x16, "disc_record is 0x16 bytes");
+_Static_assert(sizeof(glow_record) == 0x22, "glow_record is 0x22 bytes");
+_Static_assert(sizeof(debris_record) == 0x2c, "debris_record is 0x2c bytes");
+_Static_assert(sizeof(puff_record) == 0xd8, "puff_record is 0xd8 bytes");
+_Static_assert(sizeof(ring_record) == 0x1a0, "ring_record is 0x1a0 bytes");
+_Static_assert(sizeof(texture_record) == 0x28, "texture_record is 0x28 bytes");
+_Static_assert(sizeof(bonus_record) == 0x0a, "bonus_record is 0x0a bytes");
+LAYOUT_AT(piece_record, shown, 0x0c);
+LAYOUT_AT(piece_record, layer, 0x10);
+LAYOUT_AT(flash_record, at_x, 0x0a);
+LAYOUT_AT(flash_record, every, 0x1a);
+LAYOUT_AT(flying_model, layer, 0x16);
+LAYOUT_AT(flying_model, points, 0x1e);
+LAYOUT_AT(flying_model, pos, 0x26);
+LAYOUT_AT(flying_model, spin, 0x3e);
+LAYOUT_AT(flying_model, copies, 0x4a);
+LAYOUT_AT(flying_model, model, 0x52);
+LAYOUT_AT(disc_record, colours, 0x10);
+LAYOUT_AT(glow_record, size, 0x12);
+LAYOUT_AT(glow_record, colours, 0x1c);
+LAYOUT_AT(debris_record, spread, 0x12);
+LAYOUT_AT(debris_record, mask, 0x1e);
+LAYOUT_AT(debris_record, layer, 0x28);
+LAYOUT_AT(puff_record, n, 0x0a);
+LAYOUT_AT(puff_record, particles, 0x10);
+LAYOUT_AT(ring_record, particles, 0x10);
+LAYOUT_AT(texture_record, half_w, 0x12);
+LAYOUT_AT(texture_record, wait, 0x1c);
+
+/* The counts: _COUNT, or by layer, _COUNT1 (0 and 1) and _COUNT2. */
+#define PIECES              0x520ae8u   /* @place piece_record 520afc 200 */
+#define PIECES_COUNT1       0x4accceu
+#define PIECES_COUNT2       0x4accd0u
+#define FLASHES             0x521a7cu   /* @place flash_record 521a9c 100 */
+#define FLASHES_COUNT       0x4b04c8u
+#define MODELS              0x5226beu   /* @place flying_model 52271c 50 */
+#define MODELS_COUNT        0x4abba8u
+#define DISCS               0x523962u   /* @place disc_record 523978 25 */
+#define DISCS_COUNT1        0x4ab674u
+#define DISCS_COUNT2        0x4ab676u
+#define GLOWS               0x523b7eu   /* @place glow_record 523ba0 25 */
+#define GLOWS_COUNT         0x4ab450u
+#define DEBRIS              0x523ec8u   /* @place debris_record 523ef4 25 */
+#define DEBRIS_COUNT1       0x4ab678u
+#define DEBRIS_COUNT2       0x4ab67au
+#define PUFFS               0x524268u   /* @place puff_record 524340 30 */
+#define PUFFS_COUNT1        0x4acab0u
+#define PUFFS_COUNT2        0x4acab2u
+#define RINGS               0x525af0u   /* @place ring_record 525c90 10 */
+#define RINGS_COUNT1        0x4acb64u
+#define RINGS_COUNT2        0x4acb66u
+#define TEXTURES            0x526ca8u   /* @place texture_record 526cd0 50 */
+#define TEXTURES_COUNT      0x4accccu
+#define BONUSES             0x51f436u   /* @place bonus_record 51f440 10 */
+#define BONUSES_COUNT       0x4b203cu

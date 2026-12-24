@@ -171,7 +171,7 @@ typedef struct { uint32_t range, near; uint8_t faster, type, pairs; uint16_t ste
 bool gun_fires(const gun *g, uint32_t at_x, uint32_t at_y, uint32_t left, uint32_t top);
 /* A flash of its guns: 100 records of 0x20 bytes, which follow the words at
  * x and y. False when there is no free one. */
-typedef struct { uint32_t pictures, x, y; int8_t left, top; uint8_t w, h, layer; } gun_flash;
+typedef struct { uint32_t pictures, x, y; int8_t left, top; uint8_t w, h, every; } gun_flash;
 bool flash(const gun_flash *k);
 /* 0x41bc3e (hazard_spawn): a hazard from the place at (x, y). */
 typedef struct { uint16_t v46, v3c, v42, v40, v3e, dx; } hazard_kind;

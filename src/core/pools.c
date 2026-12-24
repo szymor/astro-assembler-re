@@ -85,24 +85,18 @@ static void free_slot_entry(const slot_table *t)
     x86_ret();
 }
 
-/* 0x41c033: 200 entries of 0x14 bytes at 0x520afc (first dword), used = the
- * sum of the words at 0x4accce and 0x4accd0. */
-static const slot_table k_slot200 = {0x4accceu, 0x4accd0u, 200, 0x520ae8u, 0x14, 4};
-/* 0x41cb30: 30 entries of 0xd8 bytes at 0x524340 (first word), used = the
- * sum of the words at 0x4acab0 and 0x4acab2. */
-static const slot_table k_slot30 = {0x4acab0u, 0x4acab2u, 30, 0x524268u, 0xd8, 2};
-/* 0x41c27d: 100 entries of 0x20 bytes at 0x521a9c (first dword), used = the
- * word at 0x4b04c8. */
-static const slot_table k_slot100 = {0x4b04c8u, 0, 100, 0x521a7cu, 0x20, 4};
-/* 0x41c49a: 50 entries of 0x5e bytes at 0x522728 (first dword), used = the
- * word at 0x4abba8. */
-static const slot_table k_slot50 = {0x4abba8u, 0, 50, 0x5226beu, 0x5e, 4};
-/* 0x41c9b2: 25 entries of 0x2c bytes at 0x523ef4 (first word), used = the
- * sum of the words at 0x4ab678 and 0x4ab67a. */
-static const slot_table k_slot25 = {0x4ab678u, 0x4ab67au, 25, 0x523ec8u, 0x2c, 2};
-/* 0x41cdb2: 10 entries of 0x1a0 bytes at 0x525c90 (first word), used = the
- * sum of the words at 0x4acb64 and 0x4acb66. */
-static const slot_table k_slot10 = {0x4acb64u, 0x4acb66u, 10, 0x525af0u, 0x1a0, 2};
+/* 0x41c033. */
+static const slot_table k_slot200 = {PIECES_COUNT1, PIECES_COUNT2, 200, PIECES, sizeof(piece_record), 4};
+/* 0x41cb30. */
+static const slot_table k_slot30 = {PUFFS_COUNT1, PUFFS_COUNT2, 30, PUFFS, sizeof(puff_record), 2};
+/* 0x41c27d. */
+static const slot_table k_slot100 = {FLASHES_COUNT, 0, 100, FLASHES, sizeof(flash_record), 4};
+/* 0x41c49a. */
+static const slot_table k_slot50 = {MODELS_COUNT, 0, 50, MODELS, sizeof(flying_model), 4};
+/* 0x41c9b2. */
+static const slot_table k_slot25 = {DEBRIS_COUNT1, DEBRIS_COUNT2, 25, DEBRIS, sizeof(debris_record), 2};
+/* 0x41cdb2. */
+static const slot_table k_slot10 = {RINGS_COUNT1, RINGS_COUNT2, 10, RINGS, sizeof(ring_record), 2};
 
 uint32_t free_slot200(void) { return free_slot(&k_slot200); }
 uint32_t free_slot100(void) { return free_slot(&k_slot100); }

@@ -99,7 +99,7 @@ static void smoke(uint32_t part, uint32_t at, int32_t dx, int32_t dy, uint16_t s
 
 /* One frame of the volley v (a shot_attack) with its shot_wait w; a new one
  * has `shots`. */
-typedef enum { IDLE, STARTS, FIRES, FLASHES } volley_step;
+typedef enum { IDLE, STARTS, FIRES, FLASHING } volley_step;
 static volley_step volley(uint32_t v, uint32_t w, uint16_t shots)
 {
     if (!GET(shot_attack, v, on)) return IDLE;
@@ -118,7 +118,7 @@ static volley_step volley(uint32_t v, uint32_t w, uint16_t shots)
     }
     if (!GET(shot_attack, v, count)) return IDLE;
     add16_at(AT(shot_wait, w, left), -1);
-    if (GET(shot_wait, w, left)) return GET(shot_wait, w, left) == GET(shot_wait, w, flash) ? FLASHES : IDLE;
+    if (GET(shot_wait, w, left)) return GET(shot_wait, w, left) == GET(shot_wait, w, flash) ? FLASHING : IDLE;
     SET(shot_wait, w, left, GET(shot_wait, w, delay));
     return FIRES;
 }
@@ -133,21 +133,21 @@ static void volley_start(uint32_t v, uint16_t frames, uint16_t from)
 static void muzzle_flash(uint32_t slot, uint16_t x, uint16_t y)
 {
     if (slot) {
-        wr32(slot, 0x4b0564);
-        wr16(slot + 4, 0);
-        wr16(slot + 6, x);
-        wr16(slot + 8, y);
-        wr32(slot + 0xa, 0);
-        wr32(slot + 0xe, 0);
-        wr16(slot + 0x12, 0);
-        wr16(slot + 0x14, 0);
-        wr16(slot + 0x16, 0x9f);
-        wr16(slot + 0x18, 0x85);
-        wr16(slot + 0x1a, 1);
-        wr16(slot + 0x1c, 0);
-        wr8(slot + 0x1e, 2);
-        wr8(slot + 0x1f, 8);
-        add16_at(0x4b04c8, 1);
+        SET(flash_record, slot, frame, 0x4b0564);
+        SET(flash_record, slot, age, 0);
+        SET(flash_record, slot, x, x);
+        SET(flash_record, slot, y, y);
+        SET(flash_record, slot, at_x, 0);
+        SET(flash_record, slot, at_y, 0);
+        SET(flash_record, slot, dx, 0);
+        SET(flash_record, slot, dy, 0);
+        SET(flash_record, slot, w, 0x9f);
+        SET(flash_record, slot, h, 0x85);
+        SET(flash_record, slot, every, 1);
+        SET(flash_record, slot, mask, 0);
+        SET(flash_record, slot, layer, 2);
+        SET(flash_record, slot, blend, 8);
+        add16_at(FLASHES_COUNT, 1);
     }
     cue_add(0x4bc7a6, 0);
 }
@@ -248,7 +248,7 @@ static void outer_rings(void)
         add16_at(FB_AT(outer.rings.volley.count), -1);
         break;
     }
-    case FLASHES:
+    case FLASHING:
         muzzle_flash(free_slot100(), (uint16_t)(FB_GET(outer.part.x) + 0x2b), (uint16_t)(FB_GET(outer.part.y) - 0x2274));
         break;
     default: break;
@@ -429,7 +429,7 @@ static void turret_move(uint32_t e)
 static void turret_fire(uint32_t e)
 {
     const volley_step step = gun_volley(e, &k_turret);
-    if (step == FLASHES) cue_add(0x4bc7a6, 0);
+    if (step == FLASHING) cue_add(0x4bc7a6, 0);
     if (step != FIRES) return;
     wr32(G_MUZZLE_X, shot_x(AT(final_gun, e, x), 0x28));
     wr32(G_MUZZLE_Y, shot_y(AT(final_gun, e, y), 0x492));
@@ -488,15 +488,15 @@ static void dome_fire(void)
 {
     const uint32_t e = FB_AT(dome.gun);
     const volley_step step = gun_volley(e, &k_dome);
-    if (step != FIRES && step != FLASHES) return;
-    const uint32_t slot = step == FLASHES ? free_slot100() : 0;
+    if (step != FIRES && step != FLASHING) return;
+    const uint32_t slot = step == FLASHING ? free_slot100() : 0;
     const uint32_t angle = wrap_index(GET(final_gun, e, direction) * 0x18u + 0x2d0);
     uint32_t x, y;
     if (step == FIRES || slot) {
         wr32(G_MUZZLE_X, shot_x(AT(final_gun, e, x), 0x5c));
         wr32(G_MUZZLE_Y, shot_y(AT(final_gun, e, y), 0x924));
     }
-    if (step == FLASHES) {
+    if (step == FLASHING) {
         muzzle(wrap_index(to_table(angle) + 0x168), 0x25, 0x1f, &x, &y);
         muzzle_flash(slot, (uint16_t)(((int32_t)x >> 13) - 0x9f), (uint16_t)(((int32_t)(y * 0x1e) >> 13) - 0xf96));
         return;
@@ -580,7 +580,7 @@ static void core_rings(const core_ring *c)
         sound(0x4477f3, 0x3ac);
         add16_at(AT(shot_attack, c->v, count), -1);
         break;
-    case FLASHES:
+    case FLASHING:
         muzzle_flash(free_slot100(), (uint16_t)(FB_GET(core.part.x) - 0xd), (uint16_t)(FB_GET(core.part.y) - 0x1c20));
         break;
     default: break;

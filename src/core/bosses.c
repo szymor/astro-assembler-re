@@ -155,21 +155,21 @@ static void wreck_blast(void)
 static bool wreck_piece(uint32_t part, uint32_t x, uint32_t y, uint32_t picture, const uint16_t size[3],
                         uint16_t spin, uint32_t turn, uint32_t speed)
 {
-    if (rd16(0x4acccc) == 0x32) return false;
-    uint32_t s = 0x526ca8;
-    do s += 0x28; while (rd16(s));
+    if (rd16(TEXTURES_COUNT) == 0x32) return false;
+    uint32_t s = TEXTURES;
+    do s += sizeof(texture_record); while (GET(texture_record, s, used));
     const uint32_t arena = rd32(G_ARENA_BASE);
     const uint16_t angle = GET(trail_point, part, angle);
-    wr16(s, 1);
-    wr32(s + 2, x);
-    wr32(s + 6, y);
-    for (unsigned i = 0; i < 3; i++) wr16(s + 0x12 + 2 * i, size[i]);
-    wr16(s + 0x18, angle);
-    wr16(s + 0x1a, spin);
-    wr16(s + 0x1c, 1);
-    wr16(s + 0x1e, 0);
-    wr32(s + 0x20, rd32(picture) + arena);
-    wr32(s + 0x24, 0xff00);
+    SET(texture_record, s, used, 1);
+    SET(texture_record, s, x, x);
+    SET(texture_record, s, y, y);
+    for (unsigned i = 0; i < 3; i++) wr16(AT(texture_record, s, half_w) + 2 * i, size[i]);
+    SET(texture_record, s, angle, angle);
+    SET(texture_record, s, turn, spin);
+    SET(texture_record, s, wait, 1);
+    SET(texture_record, s, scrolls, 0);
+    SET(texture_record, s, texture, rd32(picture) + arena);
+    SET(texture_record, s, factor, 0xff00);
     /* 0x41cf37: its speed along the angle (4 units to the half degree) */
     int32_t at = (int32_t)(angle + turn);
     if (at < 0) at += 0xb40;
@@ -178,9 +178,9 @@ static bool wreck_piece(uint32_t part, uint32_t x, uint32_t y, uint32_t picture,
     if (at >= 0xb40) at -= 0xb40;
     const int32_t sine = (int32_t)((uint32_t)(int32_t)(int16_t)rd16(arena + 0x1f4f74u + (uint32_t)at) * speed);
     const int32_t cosine = (int32_t)((uint32_t)(int32_t)(int16_t)rd16(arena + 0x1f4f76u + (uint32_t)at) * speed);
-    wr32(s + 0xa, (uint32_t)cosine);
-    wr32(s + 0xe, 2u * (uint32_t)(((int64_t)sine * 0x6aaaaaab) >> 32));
-    wr16(0x4acccc, (uint16_t)(rd16(0x4acccc) + 1));
+    SET(texture_record, s, dx, (uint32_t)cosine);
+    SET(texture_record, s, dy, 2u * (uint32_t)(((int64_t)sine * 0x6aaaaaab) >> 32));
+    wr16(TEXTURES_COUNT, (uint16_t)(rd16(TEXTURES_COUNT) + 1));
     return true;
 }
 
@@ -266,21 +266,21 @@ static void boss2_explodes(void)
     burst_at_fine(x, fy);
     const uint32_t s = free_slot100();
     if (!s) return;
-    wr32(s, 0x4ae354);
-    wr16(s + 4, 0xfff8);
-    wr16(s + 6, (uint16_t)(x - 0xdb));
-    wr16(s + 8, (uint16_t)(fy - 0x1572));
-    wr32(s + 0xa, 0);
-    wr32(s + 0xe, 0);
-    wr16(s + 0x12, 0);
-    wr16(s + 0x14, 0);
-    wr16(s + 0x16, 0xdb);
-    wr16(s + 0x18, 0xb7);
-    wr16(s + 0x1a, 1);
-    wr16(s + 0x1c, 0);
-    wr8(s + 0x1e, 1);
-    wr8(s + 0x1f, 8);
-    wr16(0x4b04c8, (uint16_t)(rd16(0x4b04c8) + 1));
+    SET(flash_record, s, frame, 0x4ae354);
+    SET(flash_record, s, age, 0xfff8);
+    SET(flash_record, s, x, (uint16_t)(x - 0xdb));
+    SET(flash_record, s, y, (uint16_t)(fy - 0x1572));
+    SET(flash_record, s, at_x, 0);
+    SET(flash_record, s, at_y, 0);
+    SET(flash_record, s, dx, 0);
+    SET(flash_record, s, dy, 0);
+    SET(flash_record, s, w, 0xdb);
+    SET(flash_record, s, h, 0xb7);
+    SET(flash_record, s, every, 1);
+    SET(flash_record, s, mask, 0);
+    SET(flash_record, s, layer, 1);
+    SET(flash_record, s, blend, 8);
+    wr16(FLASHES_COUNT, (uint16_t)(rd16(FLASHES_COUNT) + 1));
     if (debris(x, fy, 1, &k_debris_boss) && ring(RING_WIDE, 0x64, x, fy, 1, 0) && ring(RING_WIDE, 0x46, x, fy, 1, 6))
         cue_add(0x4bc203, 0);
 }

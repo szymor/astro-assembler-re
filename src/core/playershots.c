@@ -141,40 +141,40 @@ static void ship7_waves(void)
 /* A puff of the mega bomb's blast: a 0x5e-byte record (0x41c49a) at the bomb. */
 static void puff(uint32_t s, uint16_t dir, uint16_t speed, uint32_t pictures, uint16_t x, uint16_t y)
 {
-    wr32(s, 0x32);
-    wr16(s + 4, dir);
-    wr16(s + 6, x);
-    wr16(s + 8, y);
-    wr32(s + 0xa, 0);
-    wr32(s + 0xe, 0);
-    wr16(s + 0x12, 0);
-    wr16(s + 0x14, 0);
-    wr16(s + 0x16, 0);
-    wr16(s + 0x18, 0x10);
-    wr16(s + 0x1a, 4);
-    wr16(s + 0x1c, 0xc4);
-    wr32(s + 0x1e, pictures);
-    wr32(s + 0x22, 0x4abd2cu);
-    wr32(s + 0x26, 0);
-    wr32(s + 0x2a, 0);
-    wr32(s + 0x2e, 0);
-    wr32(s + 0x32, 0);
-    wr32(s + 0x36, 7);
-    wr32(s + 0x3a, 0);
-    wr16(s + 0x3e, 0);
-    wr16(s + 0x40, 0);
-    wr16(s + 0x42, 0);
-    wr16(s + 0x44, speed);
-    wr16(s + 0x46, 0);
-    wr16(s + 0x48, 0);
-    wr16(s + 0x4a, 0xa);
-    wr16(s + 0x4c, 0);
-    wr16(s + 0x4e, 0x120);
-    wr16(s + 0x50, 0);
-    wr32(s + 0x52, 0);
-    wr32(s + 0x56, 4);
-    wr32(s + 0x5a, 0x2800000u);
-    wr16(0x4abba8u, (uint16_t)(rd16(0x4abba8u) + 1));
+    SET(flying_model, s, life, 0x32);
+    SET(flying_model, s, age, dir);
+    SET(flying_model, s, x, x);
+    SET(flying_model, s, y, y);
+    SET(flying_model, s, at_x, 0);
+    SET(flying_model, s, at_y, 0);
+    SET(flying_model, s, dx, 0);
+    SET(flying_model, s, dy, 0);
+    SET(flying_model, s, layer, 0);
+    SET(flying_model, s, vertices, 0x10);
+    SET(flying_model, s, faces, 4);
+    SET(flying_model, s, last, 0xc4);
+    SET(flying_model, s, points, pictures);
+    SET(flying_model, s, models, 0x4abd2cu);
+    SET(flying_model, s, pos[0], 0);
+    SET(flying_model, s, pos[1], 0);
+    SET(flying_model, s, pos[2], 0);
+    SET(flying_model, s, speed[0], 0);
+    SET(flying_model, s, speed[1], 7);
+    SET(flying_model, s, speed[2], 0);
+    SET(flying_model, s, spin[0].angle, 0);
+    SET(flying_model, s, spin[0].step, 0);
+    SET(flying_model, s, spin[1].angle, 0);
+    SET(flying_model, s, spin[1].step, speed);
+    SET(flying_model, s, spin[2].angle, 0);
+    SET(flying_model, s, spin[2].step, 0);
+    SET(flying_model, s, copies, 0xa);
+    SET(flying_model, s, trail_steps[0], 0);
+    SET(flying_model, s, trail_steps[1], 0x120);
+    SET(flying_model, s, trail_steps[2], 0);
+    SET(flying_model, s, model, 0);
+    SET(flying_model, s, model_step, 4);
+    SET(flying_model, s, distance, 0x2800000u);
+    wr16(MODELS_COUNT, (uint16_t)(rd16(MODELS_COUNT) + 1));
 }
 
 /* The mega bombs (0x4191e1), 0xc bytes from 0x51f39c (0x4b0e98): the first

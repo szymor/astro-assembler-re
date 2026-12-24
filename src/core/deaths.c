@@ -38,14 +38,14 @@ void show_bonus(uint16_t picture, uint32_t points, uint16_t x, uint16_t y)
 {
     const uint32_t at = rd32(G_SCORE_AT), score = rd32(at) + points;
     wr32(at, score & 0x80000000u ? 0 : score);
-    wr16(0x4b203c, (uint16_t)(rd16(0x4b203c) + 1));
-    uint32_t e = 0x51f436;
-    do e += 0xa; while (rd16(e));
-    wr16(e, 0x78);
-    wr16(e + 2, picture);
-    wr16(e + 4, 0);
-    wr16(e + 6, x);
-    wr16(e + 8, y);
+    wr16(BONUSES_COUNT, (uint16_t)(rd16(BONUSES_COUNT) + 1));
+    uint32_t e = BONUSES;
+    do e += sizeof(bonus_record); while (GET(bonus_record, e, left));
+    SET(bonus_record, e, left, 0x78);
+    SET(bonus_record, e, picture, picture);
+    SET(bonus_record, e, half, 0);
+    SET(bonus_record, e, x, x);
+    SET(bonus_record, e, y, y);
 }
 
 /* ---- the enemies' explosions ------------------------------------------------------------ */

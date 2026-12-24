@@ -154,28 +154,28 @@ static void spawn_angle_r(regs32 *r)                                /* 0x41b568 
     if (r->esi) {
         const uint32_t slot = free_slot100();                       /* EBX, EDI pushed around it */
         if (slot) {
-            wr32(slot, r->esi);
-            wr16(slot + 4, 0);
+            SET(flash_record, slot, frame, r->esi);
+            SET(flash_record, slot, age, 0);
             const uint32_t sprite = rd32(r->edi + BULLET_KINDS);
             uint16_t cx = (uint16_t)(0x1b - GET(bullet_spec, sprite, h));
             const uint16_t sbx = (uint16_t)(0x20 - GET(bullet_spec, sprite, w));
             cx = (uint16_t)(cx * 0x1e);
-            wr16(slot + 6, (uint16_t)(((int16_t)rd16(G_SHOT_FROM + 2) >> 4) - sbx));
+            SET(flash_record, slot, x, (uint16_t)(((int16_t)rd16(G_SHOT_FROM + 2) >> 4) - sbx));
             r->eax = (uint32_t)(((int32_t)(int16_t)rd16(G_SHOT_FROM) * 0x1e) >> 4);
             set_lo16(&r->eax, (uint16_t)(r->eax - cx));
-            wr16(slot + 8, (uint16_t)r->eax);
-            wr32(slot + 0xa, 0);
-            wr32(slot + 0xe, 0);
-            wr16(slot + 0x12, 0);
-            wr16(slot + 0x14, 0);
-            wr16(slot + 0x16, 0x20);
-            wr16(slot + 0x18, 0x1b);
-            wr16(slot + 0x1a, 1);
-            wr16(slot + 0x1c, 0);
-            wr8(slot + 0x1e, 2);
-            wr8(slot + 0x1f, 8);
+            SET(flash_record, slot, y, (uint16_t)r->eax);
+            SET(flash_record, slot, at_x, 0);
+            SET(flash_record, slot, at_y, 0);
+            SET(flash_record, slot, dx, 0);
+            SET(flash_record, slot, dy, 0);
+            SET(flash_record, slot, w, 0x20);
+            SET(flash_record, slot, h, 0x1b);
+            SET(flash_record, slot, every, 1);
+            SET(flash_record, slot, mask, 0);
+            SET(flash_record, slot, layer, 2);
+            SET(flash_record, slot, blend, 8);
             set_lo16(&r->ecx, cx);
-            wr16(0x4b04c8u, (uint16_t)(rd16(0x4b04c8u) + 1));
+            wr16(FLASHES_COUNT, (uint16_t)(rd16(FLASHES_COUNT) + 1));
         }
     }
     bx = (uint16_t)((uint16_t)r->ebx << 5);                         /* SHL BX, 5 */
@@ -247,21 +247,21 @@ void hazard_spawn(uint16_t x16, uint16_t y16, uint16_t angle, uint16_t type)
         const uint32_t effect = rd32(G_SHOT_EFFECT);
         const uint32_t slot = effect ? free_slot100() : 0;
         if (slot) {
-            wr32(slot, effect);
-            wr16(slot + 4, 0);
-            wr16(slot + 6, (uint16_t)(x - 0x20 + rd16(G_SCROLL_X)));
-            wr16(slot + 8, (uint16_t)((y - 0x1b) * 0x1e));
-            wr32(slot + 0xa, 0);
-            wr32(slot + 0xe, 0);
-            wr16(slot + 0x12, 0);
-            wr16(slot + 0x14, 0);
-            wr16(slot + 0x16, 0x20);
-            wr16(slot + 0x18, 0x1b);
-            wr16(slot + 0x1a, 1);
-            wr16(slot + 0x1c, 0);
-            wr8(slot + 0x1e, 2);
-            wr8(slot + 0x1f, 8);
-            wr16(0x4b04c8u, (uint16_t)(rd16(0x4b04c8u) + 1));
+            SET(flash_record, slot, frame, effect);
+            SET(flash_record, slot, age, 0);
+            SET(flash_record, slot, x, (uint16_t)(x - 0x20 + rd16(G_SCROLL_X)));
+            SET(flash_record, slot, y, (uint16_t)((y - 0x1b) * 0x1e));
+            SET(flash_record, slot, at_x, 0);
+            SET(flash_record, slot, at_y, 0);
+            SET(flash_record, slot, dx, 0);
+            SET(flash_record, slot, dy, 0);
+            SET(flash_record, slot, w, 0x20);
+            SET(flash_record, slot, h, 0x1b);
+            SET(flash_record, slot, every, 1);
+            SET(flash_record, slot, mask, 0);
+            SET(flash_record, slot, layer, 2);
+            SET(flash_record, slot, blend, 8);
+            wr16(FLASHES_COUNT, (uint16_t)(rd16(FLASHES_COUNT) + 1));
         }
         wr16(SHAPES_COUNT, (uint16_t)(rd16(SHAPES_COUNT) + 1));
         uint32_t h = SHAPES;

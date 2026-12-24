@@ -37,8 +37,6 @@
 #define G_BOX_R         0x47088au
 #define G_BOX_T         0x47088cu
 #define G_BOX_B         0x47088eu
-#define G_EFFECTS_1     0x4accceu   /* word: effects in the slots, layers 0 and 1 */
-#define G_EFFECTS_2     0x4accd0u   /* word: the same, layer 2 */
 
 static void set16(unsigned r, uint32_t v) { WR_REG(r, 2, v & 0xffff); }
 static void set32(unsigned r, uint32_t v) { WR_REG(r, 4, v); }
@@ -189,7 +187,7 @@ static bool gone(const target *t, uint32_t e)
 
 static void effect_count(int layer)
 {
-    const uint32_t at = layer == 2 ? G_EFFECTS_2 : G_EFFECTS_1;
+    const uint32_t at = layer == 2 ? PIECES_COUNT2 : PIECES_COUNT1;
     wr16(at, (uint16_t)(rd16(at) + 1));
 }
 
@@ -242,20 +240,20 @@ static void spark(int w, uint32_t s, int layer)
 
     const uint32_t slot = free_slot200();
     if (slot) {
-        wr16(slot + 4, 0);
-        wr16(slot + 6, x);
-        wr16(slot + 8, (uint16_t)(y * 0x1e));
+        SET(piece_record, slot, wait, 0);
+        SET(piece_record, slot, x, x);
+        SET(piece_record, slot, y, (uint16_t)(y * 0x1e));
         if (w == GUN) frames = rd32(GET(shot_record, s, owner) + 0x4ae59cu);       /* by its owner */
         if (!frame) frame = rd32(frames + (core_random() & 0xcu));
-        wr32(slot, frame);
-        wr16(slot + 0xa, width);
-        wr16(slot + 0x12, height);
-        wr8(slot + 0xc, 0);
-        wr8(slot + 0xd, 1);
-        wr8(slot + 0xe, 1);
-        wr8(slot + 0xf, 1);
-        wr8(slot + 0x10, (uint8_t)layer);
-        wr8(slot + 0x11, last);
+        SET(piece_record, slot, frame, frame);
+        SET(piece_record, slot, w, width);
+        SET(piece_record, slot, h, height);
+        SET(piece_record, slot, shown, 0);
+        SET(piece_record, slot, every, 1);
+        SET(piece_record, slot, blink_every, 1);
+        SET(piece_record, slot, blink_on, 1);
+        SET(piece_record, slot, layer, (uint8_t)layer);
+        SET(piece_record, slot, blend, last);
         effect_count(layer);
     }
     sound(sound_at, volume);
@@ -272,10 +270,10 @@ static bool wear_blast(uint32_t s, uint16_t wear, int layer)
     const uint32_t slot = free_slot200();
     if (slot) {
         copy_forward(slot, strength * 0xa + 0x4b0d30u, 0x14);
-        wr16(slot + 0x10, (uint16_t)(0x800 + layer));
-        const uint16_t x = (uint16_t)(GET(charge_record, s, x) + rd16(slot + 6));
-        wr16(slot + 6, layer == 0 ? sar(x, 1) : (uint16_t)(x + rd16(G_SCROLL_X)));
-        wr16(slot + 8, (uint16_t)(rd16(slot + 8) + GET(charge_record, s, y) * 0x1e));
+        wr16(AT(piece_record, slot, layer), (uint16_t)(0x800 + layer));
+        const uint16_t x = (uint16_t)(GET(charge_record, s, x) + GET(piece_record, slot, x));
+        SET(piece_record, slot, x, layer == 0 ? sar(x, 1) : (uint16_t)(x + rd16(G_SCROLL_X)));
+        SET(piece_record, slot, y, (uint16_t)(GET(piece_record, slot, y) + GET(charge_record, s, y) * 0x1e));
         effect_count(layer);
     }
     sound_panned(0x447559, (uint32_t)(int32_t)s16(AT(charge_record, s, x)), strength * 0xc + 0x3a0);
