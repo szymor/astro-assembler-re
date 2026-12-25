@@ -53,7 +53,9 @@
 #define G_APP_ACTIVE       0x556aacu
 #define G_APP_QUIT_MSG     0x556ab4u
 #define G_SOUND_ENABLED    0x55c814u
+#define G_SFX_VOLUME_CTL   0x55c818u   /* the sound card has a volume control for the sounds, */
 #define G_CD_ENABLED       0x55c81cu
+#define G_CD_VOLUME_CTL    0x55c820u   /* and for the CD */
 #define G_CFG_RUNCOUNT     0x55cbe0u
 #define G_CFG_PLAYERS      0x46f440u
 #define G_CFG_CTRL_P1      0x46f444u

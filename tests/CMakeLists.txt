@@ -45,11 +45,19 @@ astro_regression(replay-two-players REPLAY two-players.rec)
 # two-player game on the changed controls, abandoned, and quitting.
 astro_regression(replay-menus REPLAY menus.rec)
 
+# The display modes' list, scrolled: the original's twelve modes instead of the
+# port's one (the list shows ten).
+astro_regression(replay-mode-list REPLAY mode-list.rec ENV ASTRO_MODE_LIST=original)
+
 # The joystick schemes, chosen in Options > Controls with two joysticks
 # (scripted with ASTRO_JOY): a two-player game with player 1 on joystick 2 and
 # player 2 on joystick 1, then one with player 1 on keyboard 1 and player 2 on
 # joystick 2.
 astro_regression(replay-joysticks REPLAY joysticks.rec)
+
+# Ship 1 assembled, then given up for the main ship while it still has energy;
+# the ship window opened while a part is being shown.
+astro_regression(replay-ship-dismissed REPLAY ship-dismissed.rec)
 
 # Each later level started directly (ASTRO_LEVEL in the recording), and the ending.
 foreach(n 2 3 4 5 6)

@@ -56,20 +56,30 @@ static void put_number(char *buf, int *pos, int *width, int v)
 /*
  * The original enumerated the DirectDraw modes (640x400..1024x768, 16/24/32 bpp)
  * into g_modeTable and built text records for the options menu (DD_Init,
- * 0x40393f..0x403bf8). The port has a single logical mode. Records, exactly as
- * the original laid them out:
+ * 0x40393f..0x403bf8). The port has a single logical mode; with
+ * ASTRO_MODE_LIST=original (for tests: over ten modes, so the menu's list
+ * scrolls) it lists the original's. Records, exactly as the original laid them
+ * out:
  *   text: u32 x, u32 y, "<w>X<h>X<bpp> <DEVICE>" NUL, u32 0xffffffff
  *   rect: u32 x, u32 width + 0x12, u32 y, u32 0x23
  * x = 0x15e - width of "<w>X<h>X<bpp> ", so the device names line up at 350.
  */
 static void build_mode_table(void)
 {
-    struct mode modes[1] = {{640, 480, 32}};    /* the port's output resolution */
+    static const struct mode original[] = {
+        {640, 400, 16}, {640, 400, 24}, {640, 400, 32}, {640, 480, 16}, {640, 480, 24}, {640, 480, 32},
+        {800, 600, 16}, {800, 600, 24}, {800, 600, 32}, {1024, 768, 16}, {1024, 768, 24}, {1024, 768, 32}};
+    struct mode modes[sizeof original / sizeof original[0]] = {{640, 480, 32}};   /* the port's output resolution */
     video_output_size(&modes[0].w, &modes[0].h);
     if (settings.gameplay_aspect == ASPECT_16_10 && settings.resolution == RES_640X480)
         modes[0].h = 400;                       /* the original's 640X400 mode: gameplay 2x, 16:10 */
     const char *device = plat_device_name();      /* original: DirectDraw device description */
-    const int n = (int)(sizeof modes / sizeof modes[0]);
+    int n = 1;
+    const char *list = getenv("ASTRO_MODE_LIST");
+    if (list && !strcmp(list, "original")) {
+        n = (int)(sizeof original / sizeof original[0]);
+        memcpy(modes, original, sizeof original);
+    }
     uint32_t text = G_MODE_LABEL_BUF;
     int y = ((16 - (n > 10 ? 10 : n)) * 30) / 2;
     for (int i = 0; i < n; i++) {
@@ -194,6 +204,8 @@ bool shell_init(const char *assets_dir)
     wr32(G_JOYSTICK_COUNT, (uint32_t)joysticks);   /* DI_Init  */
     wr32(G_SOUND_ENABLED, 1);                    /* DS_Init                   */
     wr32(G_CD_ENABLED, 1);                       /* CD init                   */
+    wr32(G_SFX_VOLUME_CTL, 1);                   /* 0x407af0: the volume controls the options' */
+    wr32(G_CD_VOLUME_CTL, 1);                    /* sliders need (auxGetDevCaps) */
 
     /* Gfx_LoadTitleAssets: MENU.DAT, then the menu images in screen format. */
     uint32_t p = VA_ALLOC, size = 0;

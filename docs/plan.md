@@ -490,11 +490,21 @@ Order from here:
         goal) runs nine that no other recording did. Kind 28 is in no capsule
         of the level scripts and the choice for `0xff` never gives it
   - [x] The joystick schemes' readers (above; `replay-joysticks`)
-  - [ ] Branches no recording takes in functions that run:
-        `Ship1_Disassemble` / `Ship2_Disassemble` (from
-        `Ship1_SelectOrAssemble` and `0x41714c`), `0x41c55f` (from
-        `0x41c4b9`, `0x41c4f1`), `0x446011`, `0x44604c` (from `0x445c73`), and the functions only
-        these call
+  - [x] Branches no recording took in functions that run (coverage build
+        over all recordings, 2026-12-24): a special ship given up for the main
+        one, and the ship window opened while a part is shown
+        (`replay-ship-dismissed`); a ship out of energy or swapped for another
+        is in the ship runs since. The option list's scrolling (`0x446011`,
+        `0x44604c`) needs over ten display modes: `replay-mode-list`, with the
+        original's twelve (`ASTRO_MODE_LIST`). The volume sliders never moved
+        in the port, as it left the flags of the sound card's volume controls
+        unset (`0x55c818`, `0x55c820`): fixed, and `replay-menus` moves them.
+        Never taken: the discs (`0x41c55f`) and glows (`0x41c672`), since
+        nothing in the original makes one
+  - Still in no recording, but run by the fuzz check: the bosses of levels 2
+        to 4 firing faster when a fight lasts long, ship 5's beams and ship
+        6's charges hitting a boss's arms, a player hit by a hazard or by
+        boss 4
 - [x] **Embedded data**: jump tables and the constants the game patches into
       its own code become C tables and variables, so the code image
       (`ASTRO_TEXT.BIN`) is no longer needed. Done: logged over every

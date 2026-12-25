@@ -233,7 +233,9 @@ handhelds) with `exclusive = 1`. The original's mode list started at
   like a CD played without an end position. Pause remembers the position,
   resume seeks back to it.
 - **Volumes**: the configured wave and CD levels (originally `auxSetVolume`,
-  0..0xFFFF) are applied as linear gains.
+  0..0xFFFF) are applied as linear gains. The options' sliders move only if
+  the sound card has volume controls (flags `0x55c818` for the sounds,
+  `0x55c820` for the CD, from the original's `0x407af0`); the port sets both.
 - **Focus**: when the window loses focus the CD pauses and the game waits, as
   the original `WndProc`/`App_PumpMessages` did.
 - **Limiter** (decided): the original mixed the CD music in the sound card's
@@ -287,6 +289,7 @@ game on Windows 98/2000 was almost always 60 Hz (decided).
 | `ASTRO_NO_FOCUS_PAUSE=1` | do not pause when the window loses focus (automated runs) |
 | `SDL_AUDIO_DRIVER=disk` | SDL writes the mixed audio to `sdlaudio.raw` (F32 stereo 44.1 kHz) instead of playing it |
 | `ASTRO_LEVEL=<1-6>` | start the game at that level (state from earlier levels is missing) |
+| `ASTRO_MODE_LIST=original` | Options > Display lists the original's twelve modes instead of the port's one (for tests: the list scrolls); the choice has no effect |
 | `ASTRO_ENDING=1` | show the ending right after the logos |
 | `ASTRO_VPAD="frame:control[:frames],…"` | SDL3: attach a virtual gamepad and press `a`, `b`, `left`, `right`, `up`, `down` at given frames |
 | `ASTRO_RECORD=<file>` | record every input the core reads (any frontend), see below |
@@ -488,6 +491,8 @@ ctest --test-dir build/cmake -j8 --output-on-failure
 | `replay-full-bot-two-players-pickups` | (long) astro-bot's two-player game with the `pickups` goal: takes nine capsule items no other recording does (player 1: kinds 7, 21, 27; player 2: 8, 10, 20; either: 4, 5, 29); levels 1-5 and half of 6, then Escape and quitting (102 528 frames) |
 | `replay-two-players` | TWO PLAYERS chosen in Options > Controls, then a two-player game: player 1 runs out of ships first, player 2 plays on, game over |
 | `replay-menus` | the title's attract cycle, every options screen (both players' schemes, a key redefinition, display, sound volumes, difficulty), a short two-player game on the changed controls with pause, abandoned with Escape, and Escape on the title to quit |
+| `replay-mode-list` | Options > Display with the original's twelve modes (`ASTRO_MODE_LIST`): the list scrolled past both ends, a mode chosen |
+| `replay-ship-dismissed` | `bot-ships-13456` up to the third part of ship 1 (frame 17 080), then scripted: the ship window opened while the part is shown, ship 1 assembled, then given up for the main ship while it has energy; Escape and quitting |
 | `replay-joysticks` | two joysticks (scripted with `ASTRO_JOY`), chosen in Options > Controls: a two-player game with player 1 on joystick 2 and player 2 on joystick 1, then one with player 1 on keyboard 1 and player 2 on joystick 2 |
 | `replay-level2-start` … `replay-level6-start` | 70 s of each later level started with `ASTRO_LEVEL` (no state from earlier levels; on level 6 no player ship appears) |
 | `replay-ending` | the ending sequence to the game's own quit |
