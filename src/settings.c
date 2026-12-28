@@ -31,8 +31,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-#ifdef ASTRO_MIYOO                       /* handhelds with a 320x240 screen */
-port_settings settings = {.filter = FILTER_SHARP, .fullscreen = true, .resolution = RES_320X240};
+#ifdef ASTRO_MIYOO                       /* handhelds with a 320x240 screen: gameplay 1:1 */
+port_settings settings = {.filter = FILTER_SHARP, .fullscreen = true, .resolution = RES_320X240,
+                          .gameplay_aspect = ASPECT_16_10};
 #else
 port_settings settings = {.filter = FILTER_SHARP, .resolution = RES_640X480, .gameplay_aspect = ASPECT_4_3};
 #endif

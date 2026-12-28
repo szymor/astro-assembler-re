@@ -85,7 +85,7 @@ and without them the other builds are what they were.
 | `ASTRO_LOW_MEMORY` | the emulated memory costs only the pages in use (`src/lowmem.c`), the sounds stay as they are in the WAV files, and the menus' pictures are given back during levels and decoded again afterwards. Same picture and sound |
 | `ASTRO_NO_FLOAT` | mixer, limiter (`src/audio_fixed.h`) and the core's square roots in whole numbers |
 | `ASTRO_MIX_RATE` | with `ASTRO_NO_FLOAT`: 44100 (default) or 22050 |
-| `ASTRO_MIYOO` | the handhelds' buttons, a 320x240 screen, and `resolution = 320x240` as the default |
+| `ASTRO_MIYOO` | the handhelds' buttons, a 320x240 screen, and as defaults `resolution = 320x240` and `gameplay_aspect = 16:10` (gameplay 1:1 between black bars, no stretching; `4:3` fills the screen) |
 | `ASTRO_ALIGNED_ACCESS` | whole-word access to the emulated memory only at aligned addresses. ARM before v6 always gets this (it would otherwise read every word byte by byte); the option turns it on elsewhere, for tests |
 
 `ASTRO_RGB565` and `ASTRO_NO_FLOAT` need the SDL3, SDL2 and astro-bot builds

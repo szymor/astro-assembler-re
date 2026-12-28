@@ -178,8 +178,10 @@ They stand for the game's default keys, so leave player 1 on the first
 keyboard set. Quit from the title screen: high scores and settings are saved
 then, in "$HOME/.local/share/Astro Assembler/".
 
-astro-port.ini there also has gameplay_aspect = 16:10 (square pixels between
-black bars, a little faster) and color_depth = auto | 16 | 32.
+The game is shown pixel for pixel, with black bars above and below. For a
+picture stretched to the whole screen, as on the original's monitors, set
+gameplay_aspect = 4:3 in astro-port.ini there (a little slower). It also has
+color_depth = auto | 16 | 32.
 
 This package contains the original game's data and code derived from its
 program. It was built by the owner of the game for their own use; do not
