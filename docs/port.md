@@ -34,6 +34,10 @@ cmake --build --preset linux -j
    an argument the game uses `assets` next to the executable if it is there
    (packages), else `assets` in the current directory.
 
+Optimised builds use link-time optimisation when the compiler supports it
+(`-DASTRO_LTO=OFF` turns it off, e.g. for quicker rebuilds); builds with the
+generated core and the coverage build never do.
+
 Dependencies: zlib for every frontend, plus SDL3 (3.4+), SDL2 (2.0.12+) or
 SDL 1.2 for the respective frontend. FLAC decoding uses the vendored
 [dr_flac](../third_party/dr_flac/README.md) (public domain / MIT-0).
@@ -245,7 +249,8 @@ handhelds) with `exclusive = 1`. The original's mode list started at
   gets there), above it the whole mix is turned down just enough, seen 1.45 ms
   ahead so the gain arrives in time, and released over ~200 ms. Measured on an
   explosion-heavy run: 3 673 clipped samples before, 0 after, quiet passages
-  unchanged.
+  unchanged. It searches its look-ahead only while something in it is too
+  loud; that search was the port's largest cost.
 
 ## Configuration and quitting
 

@@ -26,6 +26,20 @@ if(ASTRO_DIFF OR ASTRO_PROFILE)
     set(ASTRO_REFERENCE ON CACHE BOOL "" FORCE)
 endif()
 
+# Optimised builds: optimise across files when linking. Not with the generated
+# core (far too large) and not for the coverage build.
+option(ASTRO_LTO "Link-time optimisation of the Release and RelWithDebInfo builds, if the compiler supports it" ON)
+if(ASTRO_LTO AND NOT ASTRO_REFERENCE AND NOT ASTRO_COVERAGE)
+    include(CheckIPOSupported)
+    check_ipo_supported(RESULT ASTRO_IPO OUTPUT ipo_error LANGUAGES C)
+    if(ASTRO_IPO)
+        set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
+        set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELWITHDEBINFO ON)
+    else()
+        message(STATUS "No link-time optimisation: ${ipo_error}")
+    endif()
+endif()
+
 # Functions rewritten by hand replace generated ones (src/core/replaced.h).
 # With Ghidra's p-code export at hand (docs/recompiler.md, step 2), the core
 # is regenerated whenever that list or the recompiler changes; otherwise the

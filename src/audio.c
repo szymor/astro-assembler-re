@@ -225,6 +225,7 @@ static float g_lim_gain = 1.0f;
 static float g_lim_buf[2 * LIM_LOOKAHEAD];   /* delayed samples (stereo)   */
 static float g_lim_req[LIM_LOOKAHEAD];       /* gain each delayed frame needs */
 static int g_lim_pos;                        /* oldest frame = next output  */
+static int g_lim_loud;                       /* how many of g_lim_req are below 1 */
 
 static void limit(float *buf, int frames)
 {
@@ -242,13 +243,15 @@ static void limit(float *buf, int frames)
         g_lim_buf[2 * g_lim_pos + 1] = in_r;
         float req_out = g_lim_req[g_lim_pos];
         g_lim_req[g_lim_pos] = peak > LIM_THRESHOLD ? LIM_THRESHOLD / peak : 1.0f;
+        g_lim_loud += (g_lim_req[g_lim_pos] < 1.0f) - (req_out < 1.0f);
         g_lim_pos = (g_lim_pos + 1) % LIM_LOOKAHEAD;
 
         /* lowest gain needed by the frame being output or any frame within the
-         * look-ahead, and how many frames away the first such frame is */
+         * look-ahead, and how many frames away the first such frame is;
+         * mostly nothing in the look-ahead needs less than 1 */
         float need = req_out;
         int dist = 0;
-        for (int k = 0; k < LIM_LOOKAHEAD; k++) {
+        for (int k = 0; g_lim_loud && k < LIM_LOOKAHEAD; k++) {
             float q = g_lim_req[(g_lim_pos + k) % LIM_LOOKAHEAD];
             if (q < need) { need = q; dist = k + 1; }
         }

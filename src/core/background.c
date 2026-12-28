@@ -231,7 +231,8 @@ static void draw_stars(unsigned way, uint32_t mask400, uint32_t src320)
  * Each layer is a colour plane and, for the layers drawn over others, a mask
  * plane further on (layer A: 0x29040 bytes, 400-pixel rows; layer B: 0x20d00
  * bytes, 320-pixel rows): where the mask is 0xff the layer is transparent. The
- * frame is composed dword by dword: lower & mask | colour. */
+ * frame is composed as lower & mask | colour (dword by dword in the original,
+ * eight bytes at a time here, with the same result). */
 #define FRAME_BYTES   64000u
 #define A_MASK        0x29040u
 #define B_MASK        0x20d00u
@@ -268,17 +269,17 @@ static void compose(uint32_t lower, uint32_t over, uint32_t over_pitch, uint32_t
 {
     uint32_t dst = rd32(G_FRAME);
     for (unsigned row = 0; row < 200; row++, over += over_pitch - 320)
-        for (unsigned x = 0; x < 320; x += 4, lower += 4, over += 4, dst += 4)
-            wr32(dst, (rd32(lower) & rd32(over + mask_offset)) | rd32(over));
+        for (unsigned x = 0; x < 320; x += 8, lower += 8, over += 8, dst += 8)
+            MEM_WR(dst, 8, (MEM_RD(lower, 8) & MEM_RD(over + mask_offset, 8)) | MEM_RD(over, 8));
 }
 /* Layer C under B under A (0x41e284). */
 static void compose3(uint32_t c, uint32_t b, uint32_t a)
 {
     uint32_t dst = rd32(G_FRAME);
     for (unsigned row = 0; row < 200; row++, a += 80)
-        for (unsigned x = 0; x < 320; x += 4, c += 4, b += 4, a += 4, dst += 4) {
-            const uint32_t under = (rd32(c) & rd32(b + B_MASK)) | rd32(b);
-            wr32(dst, (under & rd32(a + A_MASK)) | rd32(a));
+        for (unsigned x = 0; x < 320; x += 8, c += 8, b += 8, a += 8, dst += 8) {
+            const uint64_t under = (MEM_RD(c, 8) & MEM_RD(b + B_MASK, 8)) | MEM_RD(b, 8);
+            MEM_WR(dst, 8, (under & MEM_RD(a + A_MASK, 8)) | MEM_RD(a, 8));
         }
     wr32(0x46ff8cu, 0);                                        /* its row counter, left at 0 */
 }
@@ -289,8 +290,8 @@ static void layer_a_in_front(void)
     if (!(rd16(G_LAYERS) & 4)) return;
     uint32_t a = layer_a_view(), dst = rd32(G_FRAME);
     for (unsigned row = 0; row < 200; row++, a += 80)
-        for (unsigned x = 0; x < 320; x += 4, a += 4, dst += 4)
-            wr32(dst, (rd32(a + A_MASK) & rd32(dst)) | rd32(a));
+        for (unsigned x = 0; x < 320; x += 8, a += 8, dst += 8)
+            MEM_WR(dst, 8, (MEM_RD(a + A_MASK, 8) & MEM_RD(dst, 8)) | MEM_RD(a, 8));
 }
 
 /* ---- decorations -----------------------------------------------------------
