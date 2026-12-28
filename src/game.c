@@ -8,16 +8,27 @@
 
 /* The asset folder: the first argument, else "assets" next to the executable
  * (a package started from a file manager or shortcut), else "assets" in the
- * current directory (development builds run from the source tree). */
+ * current directory (development builds run from the source tree). RetroFW's
+ * packages are read-only, so there also in the settings folder. */
+static bool has_assets(const char *path)
+{
+    char probe[1200];
+    snprintf(probe, sizeof probe, "%s/manifest.json", path);
+    FILE *f = astro_fopen(probe, "rb");
+    if (f) fclose(f);
+    return f != NULL;
+}
+
 static const char *find_assets(int argc, char **argv)
 {
     static char path[1100];
     if (argc > 1) return argv[1];
     snprintf(path, sizeof path, "%sassets", astro_exe_dir());
-    char probe[1200];
-    snprintf(probe, sizeof probe, "%s/manifest.json", path);
-    FILE *f = astro_exe_dir()[0] ? astro_fopen(probe, "rb") : NULL;
-    if (f) { fclose(f); return path; }
+    if (astro_exe_dir()[0] && has_assets(path)) return path;
+#ifdef ASTRO_RETROFW
+    snprintf(path, sizeof path, "%sassets", astro_pref_dir());
+    if (has_assets(path)) return path;
+#endif
     return "assets";
 }
 

@@ -72,7 +72,7 @@ original DirectInput joysticks: stick or d-pad (digital beyond half
 deflection, as the original's 50% dead zone), south button = fire, east button
 = fire 2. Escape on the title quits; Alt+Enter toggles fullscreen.
 
-### Handhelds (Bittboy)
+### Handhelds (Bittboy, RetroFW)
 
 Options for small handhelds, in particular the Bittboy and its relatives with
 [MiyooCFW](https://github.com/TriForceX/MiyooCFW) (Allwinner F1C100s: ARMv5
@@ -86,14 +86,20 @@ and without them the other builds are what they were.
 | `ASTRO_NO_FLOAT` | mixer, limiter (`src/audio_fixed.h`) and the core's square roots in whole numbers |
 | `ASTRO_MIX_RATE` | with `ASTRO_NO_FLOAT`: 44100 (default) or 22050 |
 | `ASTRO_MIYOO` | the handhelds' buttons, a 320x240 screen, and as defaults `resolution = 320x240` and `gameplay_aspect = 16:10` (gameplay 1:1 between black bars, no stretching; `4:3` fills the screen) |
+| `ASTRO_RETROFW` | the same screen and defaults for RetroFW handhelds, with their buttons; settings and scores in `~/.astro-assembler`, where the game also looks for `assets` |
 | `ASTRO_ALIGNED_ACCESS` | whole-word access to the emulated memory only at aligned addresses. ARM before v6 always gets this (it would otherwise read every word byte by byte); the option turns it on elsewhere, for tests |
 
 `ASTRO_RGB565` and `ASTRO_NO_FLOAT` need the SDL3, SDL2 and astro-bot builds
-off. Three presets use the options:
+off. Four presets use the options:
 
 - `miyoo`: the build for the device, with the MiyooCFW SDK in `/opt/miyoo`
   (`-DMIYOO_ROOT=<dir>` for another place; `cmake/miyoo.cmake`). It builds
   `build/miyoo/astro-sdl1`; `python3 tools/make_package.py miyoo` packs it.
+- `retrofw`: the build for [RetroFW](https://github.com/retrofw/retrofw.github.io)
+  handhelds (Ingenic JZ4760: MIPS32), with the SDK of RetroFW 2.3 in
+  `/opt/retrofw` (`-DRETROFW_ROOT=<dir>` or the environment variable for
+  another place, after its `relocate-sdk.sh`; `cmake/retrofw.cmake`).
+  `python3 tools/make_package.py retrofw` packs `build/retrofw/astro-sdl1`.
 - `handheld`: the same options on the PC (SDL 1.2 and headless), for testing.
 - `compact`: low memory and aligned access only (headless); must give exactly
   the usual results.
@@ -105,6 +111,8 @@ off. Three presets use the options:
 | B, TA | Enter (fire 2; select in the menus) |
 | Start | Enter in the menus, F5 (pause) in the game |
 | Select | Escape |
+
+RetroFW's buttons do the same: A and X fire, B and Y are fire 2.
 
 What was measured on the PC:
 
@@ -120,9 +128,12 @@ What was measured on the PC:
 2.0.0-beta-2, uClibc and musl. Its core with the headless frontend
 (`-DASTRO_HEADLESS=ON`), run under `qemu-arm` (ARM926), gives the expected
 `handheld` pictures and sound for six recordings (level 1 in both resolutions,
-starts of levels 3 and 5, menus, ending). QEMU does not check alignment like
-the real processor. The SDL 1.2 frontend, speed, free memory and the buttons
-on real hardware are open.
+starts of levels 3 and 5, menus, ending). So does the `retrofw` preset with the
+SDK of RetroFW 2.3 under `qemu-mipsel`. The SDL 1.2 programs of all three run
+there on SDL's dummy screen and draw the same level 1 pictures. QEMU does not
+check alignment like the real processors. The real screens (some RetroFW
+models have 320x480 or 480x272 panels), speed, free memory and the buttons are
+open.
 
 ### Packages
 
@@ -141,6 +152,12 @@ python3 tools/make_package.py windows
 `build/miyoo`: a `.zip` of about 150 MB whose music is converted to 22050 Hz
 with ffmpeg (`--music-rate 44100` keeps it). `--libc uclibc` or `--libc musl`
 adds the firmware's C library to the name.
+
+`python3 tools/make_package.py retrofw` makes an `.opk` from `build/retrofw`, the
+package file RetroFW's menu starts (needs `mksquashfs`), also with 22050 Hz
+music. It is read-only, so a package without game data finds `assets` in
+`/home/retrofw/.astro-assembler/`. The menu entry and the icon, drawn for the
+port, are in `tools/retrofw/`.
 
 `--no-assets` packs the program alone; the README in it says how to add the
 `assets` folder.
@@ -177,7 +194,7 @@ music; the Linux one uses its bundled SDL3.
 
 ### Automatic builds
 
-`.github/workflows/build.yml` builds four packages without game data, and
+`.github/workflows/build.yml` builds five packages without game data, and
 compiles the `handheld` and `compact` presets, on every push to `master`,
 pull request and manual start. On `master` the packages then replace the files
 of the [`latest`](https://github.com/szymor/astro-assembler-re/releases/tag/latest)
@@ -190,8 +207,9 @@ package versions ignore it. It is the repository's main ("Latest") release.
 | `windows` | `ubuntu:24.04`, MinGW-w64, SDL3's own MinGW build | `astro-assembler-windows.zip` |
 | `miyoo-uclibc` | `miyoocfw/toolchain-shared-uclibc:2.0.0-beta-2` | `astro-assembler-miyoo-uclibc.zip` |
 | `miyoo-musl` | `miyoocfw/toolchain-shared-musl:2.0.0-beta-2` | `astro-assembler-miyoo-musl.zip` |
+| `retrofw` | `ubuntu:22.04`, the SDK of RetroFW 2.3 (checked by its SHA-256) | `astro-assembler-retrofw.opk` |
 
-The images are the SDKs of the latest released MiyooCFW, fixed by their
+The Miyoo images are the SDKs of the latest released MiyooCFW, fixed by their
 digests in the workflow. uClibc programs do not run on the musl firmware, or
 the other way round. All the work is in `tools/ci/build_release.sh`, which runs
 the same way here (`docker` works like `podman`), with the output in `dist/ci/`:

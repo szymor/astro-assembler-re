@@ -77,6 +77,24 @@
       }
     },
     {
+      "name": "retrofw",
+      "displayName": "RetroFW handhelds, cross-compiled with the RetroFW SDK (SDL 1.2)",
+      "binaryDir": "${sourceDir}/build/retrofw",
+      "toolchainFile": "${sourceDir}/cmake/retrofw.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "ASTRO_SDL3": "OFF",
+        "ASTRO_SDL2": "OFF",
+        "ASTRO_BOT": "OFF",
+        "ASTRO_HEADLESS": "OFF",
+        "ASTRO_RETROFW": "ON",
+        "ASTRO_RGB565": "ON",
+        "ASTRO_LOW_MEMORY": "ON",
+        "ASTRO_NO_FLOAT": "ON",
+        "ASTRO_MIX_RATE": "22050"
+      }
+    },
+    {
       "name": "handheld",
       "displayName": "Linux, the handheld build's options for testing (SDL 1.2 + headless)",
       "binaryDir": "${sourceDir}/build/handheld",
@@ -133,6 +151,10 @@
     {
       "name": "miyoo",
       "configurePreset": "miyoo"
+    },
+    {
+      "name": "retrofw",
+      "configurePreset": "retrofw"
     },
     {
       "name": "handheld",

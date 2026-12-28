@@ -634,7 +634,9 @@ Order from here:
 - [ ] Bittboy (MiyooCFW): build options, `miyoo` preset and package built
       with the SDK (uClibc and musl), core checked under QEMU; not yet run on a
       device
-- [x] Automatic builds on GitHub: Linux, Windows and Bittboy packages without
+- [ ] RetroFW: `retrofw` preset and `.opk` package, checked under QEMU; not yet
+      run on a device
+- [x] Automatic builds on GitHub: Linux, Windows, Bittboy and RetroFW packages without
       game data in the `latest` release
 
 ### Survey that led to the hybrid decision (2026-11-23)

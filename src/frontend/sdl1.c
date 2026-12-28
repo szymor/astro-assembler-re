@@ -40,8 +40,11 @@ static bool set_mode(int w, int h)
     Uint32 flags = SDL_SWSURFACE | (settings.fullscreen ? SDL_FULLSCREEN : SDL_RESIZABLE);
     if (settings.fullscreen && g_excl_ok[g_kind]) { w = g_excl_w[g_kind]; h = g_excl_h[g_kind]; }
     else if (settings.fullscreen && g_desktop_w > 0) { w = g_desktop_w; h = g_desktop_h; }
-#ifdef ASTRO_MIYOO                        /* one screen, 320x240 */
+#ifdef ASTRO_HANDHELD                     /* one screen, 320x240 */
     w = 320; h = 240;
+#endif
+#ifdef ASTRO_RETROFW                      /* flip between two buffers, as its other games do */
+    flags = SDL_HWSURFACE | SDL_DOUBLEBUF | SDL_FULLSCREEN;
 #endif
 #ifdef ASTRO_RGB565
     SDL_Surface *s = SDL_SetVideoMode(w, h, settings.color_depth ? settings.color_depth : g_desktop_bits, flags);
@@ -55,19 +58,25 @@ static bool set_mode(int w, int h)
 
 /* ---- input ------------------------------------------------------------------- */
 
-#ifdef ASTRO_MIYOO
+#ifdef ASTRO_HANDHELD
 /*
  * MiyooCFW reports the handheld's buttons as these keys (its wiki, "Making
- * games"; the Bittboy's names). Each stands for one of the game's default keys,
- * so the menus and the options' key redefinition work as with a keyboard.
+ * games"; the Bittboy's names), and RetroFW too, with A and B, X and Y the
+ * other way round. Each stands for one of the game's default keys, so the
+ * menus and the options' key redefinition work as with a keyboard.
  */
+#ifdef ASTRO_RETROFW
+enum { BTN_A = SDLK_LCTRL, BTN_B = SDLK_LALT, BTN_A2 = SDLK_SPACE, BTN_B2 = SDLK_LSHIFT };   /* A, B, X, Y */
+#else
+enum { BTN_A = SDLK_LALT, BTN_B = SDLK_LCTRL, BTN_A2 = SDLK_SPACE, BTN_B2 = SDLK_LSHIFT };   /* A, B, TB, TA */
+#endif
 static uint8_t dik_from_button(int k)
 {
     switch (k) {
     case SDLK_LEFT: return 0x18;         case SDLK_RIGHT: return 0x19;     /* O, P */
     case SDLK_UP: return 0x10;           case SDLK_DOWN: return 0x1E;      /* Q, A */
-    case SDLK_LALT: case SDLK_SPACE: return 0x39;                          /* A, TB: Space (fire) */
-    case SDLK_LCTRL: case SDLK_LSHIFT: return 0x1C;                        /* B, TA: Enter (fire 2) */
+    case BTN_A: case BTN_A2: return 0x39;                                  /* Space (fire) */
+    case BTN_B: case BTN_B2: return 0x1C;                                  /* Enter (fire 2) */
     case SDLK_RETURN: return video_is_game() ? 0x3F : 0x1C;                /* Start: F5 (pause), Enter */
     case SDLK_ESCAPE: return 0x01;                                         /* Select: Escape */
     default: return 0;
@@ -77,7 +86,7 @@ static uint8_t dik_from_button(int k)
 
 static uint8_t dik_from_sdlkey(int k)
 {
-#ifdef ASTRO_MIYOO
+#ifdef ASTRO_HANDHELD
     if (dik_from_button(k)) return dik_from_button(k);
 #endif
     static const uint8_t letters[26] = {
@@ -299,7 +308,7 @@ static void handle(const SDL_Event *ev)
         }
         break;
     case SDL_KEYDOWN:
-#ifndef ASTRO_MIYOO                       /* (its A and Start buttons) */
+#ifndef ASTRO_HANDHELD                    /* (their A and Start buttons) */
         if (ev->key.keysym.sym == SDLK_RETURN && (ev->key.keysym.mod & KMOD_ALT)) {
             settings.fullscreen = !settings.fullscreen;
             if (!set_mode(g_window_w, g_window_h)) {          /* fall back to the other mode */

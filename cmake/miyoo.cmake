@@ -5,8 +5,13 @@ set(CMAKE_SYSTEM_NAME Linux)
 set(CMAKE_SYSTEM_PROCESSOR arm)
 
 if(NOT DEFINED MIYOO_ROOT)
-    set(MIYOO_ROOT /opt/miyoo)
+    if(DEFINED ENV{MIYOO_ROOT})
+        set(MIYOO_ROOT $ENV{MIYOO_ROOT})
+    else()
+        set(MIYOO_ROOT /opt/miyoo)
+    endif()
 endif()
+set(ENV{MIYOO_ROOT} ${MIYOO_ROOT})    # for CMake's test projects, which do not get the variable
 list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES MIYOO_ROOT)
 
 set(CMAKE_C_COMPILER ${MIYOO_ROOT}/bin/arm-linux-gcc)

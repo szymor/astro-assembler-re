@@ -3,13 +3,13 @@
 # (.github/workflows/build.yml). Runs inside the target's container, see
 # docs/port.md, "Automatic builds":
 #
-#   tools/ci/build_release.sh linux|windows|miyoo-uclibc|miyoo-musl
+#   tools/ci/build_release.sh linux|windows|miyoo-uclibc|miyoo-musl|retrofw
 #
-# Output: dist/ci/astro-assembler-<target>.tar.gz or .zip. The folder inside
-# carries the version. JOBS: parallel compile jobs (default: all processors).
+# Output: dist/ci/astro-assembler-<target>.tar.gz, .zip or .opk. The
+# folder or README.txt inside carries the version. JOBS: parallel compile jobs (default: all processors).
 set -euo pipefail
 
-target=${1:?usage: build_release.sh linux|windows|miyoo-uclibc|miyoo-musl}
+target=${1:?usage: build_release.sh linux|windows|miyoo-uclibc|miyoo-musl|retrofw}
 root=$(cd "$(dirname "$0")/../.." && pwd)
 build=$root/build/ci/$target
 out=$root/dist/ci
@@ -20,25 +20,33 @@ sdl_version=3.4.22
 sdl_src_sha=60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427
 sdl_mingw_sha=ae41d22d9ce52214e9d691415caaa1205d9e3eedd0a903a87b0202dba73975c0
 
+# The SDK of RetroFW 2.3. It is published without a checksum: this is the sum
+# of the file as downloaded on 2026-12-28.
+retrofw_url=https://github.com/retrofw/retrofw.github.io/releases/download/v2.3/mipsel-RetroFW-linux-uclibc_sdk-buildroot.tar.gz
+retrofw_sha=8ceda398f9f4ba6d64c3c48c8699c0d6b2617090ca3a56db1a547ad7d5e0b80a
+
 # The checkout belongs to another user inside a container; accept it for the
 # git calls made from here only.
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0=$root
 
 die() { echo "build_release: $*" >&2; exit 1; }
 
-fetch_sdl() {       # <file name> <sha256>: unpack into $sdl
-    sdl=$root/build/ci/$1
-    [ -d "$sdl" ] && return
+fetch() {           # <url> <sha256> <folder>: download, check and unpack
+    [ -d "$3" ] && return
     mkdir -p "$root/build/ci"
     local tmp
-    tmp=$(mktemp -d "$root/build/ci/sdl.XXXXXX")
-    curl -fsSL --retry 3 -o "$tmp/sdl.tar.gz" \
-        "https://github.com/libsdl-org/SDL/releases/download/release-$sdl_version/$1.tar.gz"
-    echo "$2  $tmp/sdl.tar.gz" | sha256sum -c - || die "wrong checksum for $1"
-    mkdir "$tmp/src"
-    tar -xzf "$tmp/sdl.tar.gz" -C "$tmp/src" --strip-components=1
-    mv "$tmp/src" "$sdl"
+    tmp=$(mktemp -d "$root/build/ci/fetch.XXXXXX")
+    curl -fsSL --retry 3 -o "$tmp/file.tar.gz" "$1"
+    echo "$2  $tmp/file.tar.gz" | sha256sum -c - || die "wrong checksum for $1"
+    mkdir "$tmp/files"
+    tar -xzf "$tmp/file.tar.gz" -C "$tmp/files" --strip-components=1 --no-same-owner
+    mv "$tmp/files" "$3"
     rm -r "$tmp"
+}
+
+fetch_sdl() {       # <file name> <sha256>: unpack into $sdl
+    sdl=$root/build/ci/$1
+    fetch "https://github.com/libsdl-org/SDL/releases/download/release-$sdl_version/$1.tar.gz" "$2" "$sdl"
 }
 
 compile() {         # <preset> [cmake options]
@@ -57,6 +65,7 @@ package() {         # <platform> [make_package.py options]
     f=$(echo "$stage"/astro-assembler-*)
     case $f in
         *.tar.gz) mv "$f" "$out/astro-assembler-$target.tar.gz" ;;
+        *.opk) mv "$f" "$out/astro-assembler-$target.opk" ;;
         *.zip) mv "$f" "$out/astro-assembler-$target.zip" ;;
         *) die "no package made" ;;
     esac
@@ -66,13 +75,29 @@ package() {         # <platform> [make_package.py options]
 # The program must be for the handheld's processor (ARMv5, no FPU) and need
 # only libraries that the firmware's SDK has.
 check_miyoo() {     # <program> <libc>
-    local re=/opt/miyoo/bin/arm-linux-readelf sysroot lib
+    local re=/opt/miyoo/bin/arm-linux-readelf
     [ -f "$1" ] || die "$1 was not built (no SDL 1.2 in the SDK?)"
-    sysroot=$(/opt/miyoo/bin/arm-linux-gcc --print-sysroot)
     $re -A "$1" | grep -E 'Tag_CPU_arch:|Tag_FP_arch|Tag_ABI_VFP_args' || true
     $re -A "$1" | grep -q 'Tag_CPU_arch: v5TE' || die "not an ARMv5TE program"
     if $re -A "$1" | grep -qE 'Tag_FP_arch|Tag_ABI_VFP_args'; then die "uses an FPU"; fi
     $re -l "$1" | grep -i "interpreter: .*$2" || die "not linked for $2"
+    check_libraries "$1" $re "$(/opt/miyoo/bin/arm-linux-gcc --print-sysroot)"
+}
+
+# RetroFW: 32-bit little-endian MIPS, with the SDK's calling convention.
+check_retrofw() {   # <program>
+    local re=$sdk/bin/mipsel-linux-readelf header
+    [ -f "$1" ] || die "$1 was not built (no SDL 1.2 in the SDK?)"
+    header=$($re -h "$1")
+    echo "$header" | grep -E 'Data:|Machine:|Flags:'
+    echo "$header" | grep -q 'little endian' || die "not little-endian"
+    echo "$header" | grep -qE 'Flags:.*o32, mips32$' || die "not a MIPS32 program"
+    $re -l "$1" | grep 'interpreter: .*uClibc' || die "not linked for uClibc"
+    check_libraries "$1" "$re" "$("$sdk/bin/mipsel-linux-gcc" --print-sysroot)"
+}
+
+check_libraries() { # <program> <readelf> <sysroot>
+    local re=$2 sysroot=$3 lib
     for lib in $($re -d "$1" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p'); do
         [ -e "$sysroot/lib/$lib" ] || [ -e "$sysroot/usr/lib/$lib" ] || die "$lib is not in the SDK"
         echo "needs $lib"
@@ -101,6 +126,15 @@ miyoo-uclibc | miyoo-musl)
     compile miyoo
     check_miyoo "$build/astro-sdl1" "${target#miyoo-}"
     package miyoo --libc "${target#miyoo-}"
+    ;;
+retrofw)
+    sdk=$root/build/ci/retrofw-sdk
+    fetch $retrofw_url $retrofw_sha "$sdk"
+    "$sdk/relocate-sdk.sh"
+    export RETROFW_ROOT=$sdk
+    compile retrofw -DRETROFW_ROOT="$sdk"
+    check_retrofw "$build/astro-sdl1"
+    package retrofw
     ;;
 *)
     die "unknown target $target"

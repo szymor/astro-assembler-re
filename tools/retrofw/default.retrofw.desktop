@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=Astro Assembler
+Comment=Shoot 'em up
+Exec=astro-sdl1
+Terminal=false
+Type=Game
+StartupNotify=true
+Icon=icon
+Categories=games;
+X-OD-Manual=README.txt
+

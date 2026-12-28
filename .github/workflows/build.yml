@@ -1,5 +1,5 @@
 # Builds the packages without game data for Linux, Windows and the Bittboy
-# (MiyooCFW with uClibc and with musl). On master they replace the files of the
+# (MiyooCFW with uClibc and with musl) and RetroFW handhelds. On master they replace the files of the
 # "latest" release. See docs/port.md, "Automatic builds".
 name: Build
 
@@ -44,6 +44,10 @@ jobs:
           - target: miyoo-musl
             image: miyoocfw/toolchain-shared-musl@sha256:545c38e5b5ca717fee192dea906ca32ca502fddfea662660f5e793ef49e79fb1
             packages: cmake
+          # The script downloads the RetroFW 2.3 SDK.
+          - target: retrofw
+            image: ubuntu:22.04
+            packages: cmake make file squashfs-tools python3 git curl ca-certificates
     steps:
       - name: Install the build tools
         if: matrix.packages
@@ -113,7 +117,7 @@ jobs:
           cat > ../notes.md <<EOF
           Built automatically from commit $GITHUB_SHA; replaced with every change on master.
 
-          **These packages contain no game data.** Make the \`assets\` folder from your own copy of the game (see the README) and put it next to the program.
+          **These packages contain no game data.** Make the \`assets\` folder from your own copy of the game (see the README) and put it next to the program (RetroFW: into the \`.astro-assembler\` folder on the memory card).
 
           | File | For |
           |---|---|
@@ -121,6 +125,7 @@ jobs:
           | \`astro-assembler-windows.zip\` | Windows x64 |
           | \`astro-assembler-miyoo-uclibc.zip\` | Bittboy and other MiyooCFW handhelds, uClibc firmware |
           | \`astro-assembler-miyoo-musl.zip\` | the same, musl firmware |
+          | \`astro-assembler-retrofw.opk\` | RetroFW 2.3 handhelds |
           EOF
           if gh api "repos/$GH_REPO/git/ref/tags/latest" >/dev/null 2>&1; then
             gh api -X PATCH "repos/$GH_REPO/git/refs/tags/latest" -f sha="$GITHUB_SHA" -F force=true >/dev/null

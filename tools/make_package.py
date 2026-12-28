@@ -17,6 +17,9 @@ The miyoo package is a .zip with the SDL 1.2 frontend, which uses the
 firmware's SDL and zlib; its music is converted to the 22050 Hz the handheld
 build plays (ffmpeg; --music-rate 44100 keeps it as it is).
 
+The retrofw package is the same as an .opk, RetroFW's read-only package file
+(mksquashfs, from squashfs-tools), with a menu entry and icon (tools/retrofw/).
+
 The package contains the original game's data and code derived from
 ASTRO.exe (the recompiled core): it is for the owner of the game who built it,
 not for redistribution.
@@ -30,6 +33,7 @@ Usage:
   python3 tools/make_package.py windows             # from build/mingw
   python3 tools/make_package.py miyoo               # from build/miyoo (Bittboy)
   python3 tools/make_package.py miyoo --libc musl   # the same, named for musl firmware
+  python3 tools/make_package.py retrofw             # from build/retrofw (an .opk)
   python3 tools/make_package.py linux --no-assets   # the program without the game data
   python3 tools/make_package.py linux --build-dir build/x --frontends astro,astro-sdl2
 """
@@ -52,7 +56,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-DEFAULT_BUILD = {"linux": "build/cmake", "windows": "build/mingw", "miyoo": "build/miyoo"}
+DEFAULT_BUILD = {"linux": "build/cmake", "windows": "build/mingw", "miyoo": "build/miyoo",
+                 "retrofw": "build/retrofw"}
+HANDHELDS = ("miyoo", "retrofw")          # SDL 1.2 from the firmware, music at 22050 Hz
 
 # Where distributions keep the license files of the libraries we ship.
 SDL_LICENSES = {
@@ -122,7 +128,8 @@ def first_existing(candidates: list[str]) -> Path | None:
 
 def strip(path: Path, plat: str) -> None:
     tool = {"windows": "x86_64-w64-mingw32-strip",
-            "miyoo": os.environ.get("MIYOO_ROOT", "/opt/miyoo") + "/bin/arm-linux-strip"}.get(plat, "strip")
+            "miyoo": os.environ.get("MIYOO_ROOT", "/opt/miyoo") + "/bin/arm-linux-strip",
+            "retrofw": os.environ.get("RETROFW_ROOT", "/opt/retrofw") + "/bin/mipsel-linux-strip"}.get(plat, "strip")
     if shutil.which(tool):
         subprocess.run([tool, "--strip-debug", str(path)], check=True)
     else:
@@ -204,9 +211,41 @@ color_depth = auto | 16 | 32.
 """
 
 
+README_RETROFW = """Astro Assembler - port, version {version}, for RetroFW handhelds
+==========================================
+
+Copy the .opk file to the memory card, for example into apps/ or games/, and
+start Astro Assembler from the menu.
+
+Buttons
+-------
+  Direction pad   move; menus: choose and change values
+  A, X            fire (the keyboard's Space)
+  B, Y            fire 2, special weapon (Enter); menus: select
+  Start           menus: select; in the game: pause
+  Select          leave the game, back; on the title screen: quit (Escape)
+
+They stand for the game's default keys, so leave player 1 on the first
+keyboard set. Quit from the title screen: high scores and settings are saved
+then, in the folder .astro-assembler on the memory card
+(/home/retrofw/.astro-assembler/ on the device).
+
+The game is shown pixel for pixel, with black bars above and below. For a
+picture stretched to the whole screen, as on the original's monitors, set
+gameplay_aspect = 4:3 in astro-port.ini there (a little slower).
+
+{contents}
+"""
+
+
 def readme(plat: str, exe_names: list[str], version: str, libc: str | None, with_assets: bool) -> str:
     main = exe_names[0]
     contents = WITH_ASSETS if with_assets else WITHOUT_ASSETS
+    if plat == "retrofw":
+        if not with_assets:
+            contents = contents.replace("put it next to the program", "copy it into the\n.astro-assembler folder"
+                                        " (so that .astro-assembler/assets/manifest.json exists)")
+        return README_RETROFW.format(version=version, contents=contents)
     if plat == "miyoo":
         return README_MIYOO.format(main=main, version=version, contents=contents,
                                    libc=f" ({libc} firmware)" if libc else "")
@@ -259,7 +298,7 @@ def write_licenses(dest: Path, plat: str, sdl_license: str | None) -> list[str]:
     lic.mkdir()
     notes = []
     sdl = Path(sdl_license) if sdl_license else first_existing(SDL_LICENSES.get(plat, []))
-    if plat == "miyoo":
+    if plat in HANDHELDS:
         pass                                    # SDL 1.2 is the firmware's
     elif sdl and sdl.is_file():
         shutil.copy2(sdl, lic / "SDL3.txt")
@@ -279,7 +318,7 @@ def write_licenses(dest: Path, plat: str, sdl_license: str | None) -> list[str]:
         (lic / "dr_flac.txt").write_text("dr_flac by David Reid (https://github.com/mackron/dr_libs)\n\n"
                                          + header[start:].rstrip(" */\n") + "\n")
     summary = ["Third-party software in this package", "",
-               "- SDL 1.2: used from the system" if plat == "miyoo" else
+               "- SDL 1.2: used from the system" if plat in HANDHELDS else
                "- SDL3 (https://libsdl.org): zlib license, licenses/SDL3.txt",
                "- dr_flac (https://github.com/mackron/dr_libs): public domain or MIT-0, licenses/dr_flac.txt"]
     if plat == "windows":
@@ -328,16 +367,24 @@ def archive(stage: Path, out: Path, plat: str, epoch: int) -> Path:
     return path
 
 
+def archive_opk(stage: Path, out: Path, epoch: int) -> Path:
+    """The folder's contents as a SquashFS image, compressed so that RetroFW's old kernel reads it."""
+    path = out / f"{stage.name}.opk"
+    subprocess.run(["mksquashfs", str(stage), str(path), "-noappend", "-no-xattrs", "-all-root", "-comp", "gzip",
+                    "-mkfs-time", str(epoch), "-all-time", str(epoch), "-quiet", "-no-progress"], check=True)
+    return path
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("platform", choices=["linux", "windows", "miyoo"])
-    ap.add_argument("--build-dir", help="CMake build directory (default: build/cmake, build/mingw or build/miyoo)")
+    ap.add_argument("platform", choices=["linux", "windows", "miyoo", "retrofw"])
+    ap.add_argument("--build-dir", help="CMake build directory (default: build/cmake, build/mingw, build/miyoo or build/retrofw)")
     ap.add_argument("--assets", default="assets", help="asset folder from tools/package_assets.py")
     ap.add_argument("-o", "--out", default="dist", help="output folder (default: dist)")
     ap.add_argument("--frontends",
-                    help="comma-separated executables to include (default: astro; miyoo: astro-sdl1)")
+                    help="comma-separated executables to include (default: astro; handhelds: astro-sdl1)")
     ap.add_argument("--music-rate", type=int, choices=[22050, 44100],
-                    help="miyoo: sample rate of the packed music (default: 22050)")
+                    help="handhelds: sample rate of the packed music (default: 22050)")
     ap.add_argument("--no-assets", action="store_true", help="pack the program without the game data")
     ap.add_argument("--libc", choices=["uclibc", "musl"],
                     help="miyoo: the firmware's C library the build is for, added to the package name")
@@ -348,18 +395,20 @@ def main() -> None:
     args = ap.parse_args()
 
     plat = args.platform
-    if args.music_rate and plat != "miyoo":
-        fail("--music-rate is for miyoo: the other builds play 44100 Hz music")
+    if args.music_rate and plat not in HANDHELDS:
+        fail("--music-rate is for the handhelds: the other builds play 44100 Hz music")
     if args.libc and plat != "miyoo":
         fail("--libc is for miyoo")
-    frontends = args.frontends or ("astro-sdl1" if plat == "miyoo" else "astro")
+    frontends = args.frontends or ("astro-sdl1" if plat in HANDHELDS else "astro")
     build = (ROOT / (args.build_dir or DEFAULT_BUILD[plat])).resolve()
     assets = (ROOT / args.assets).resolve()
     out = (ROOT / args.out).resolve()
     version = args.version or git_version()
-    arch = {"windows": "x86_64", "miyoo": "armv5te"}.get(plat, platform.machine())
+    arch = {"windows": "x86_64", "miyoo": "armv5te", "retrofw": "mips32"}.get(plat, platform.machine())
     suffix = ".exe" if plat == "windows" else ""
 
+    if plat == "retrofw" and not shutil.which("mksquashfs"):
+        fail("mksquashfs not found (squashfs-tools)")
     exes = []
     for name in [n.strip() for n in frontends.split(",") if n.strip()]:
         p = build / f"{name}{suffix}"
@@ -390,13 +439,18 @@ def main() -> None:
 
     if not args.no_assets:
         shutil.copytree(assets, stage / "assets")
-        if plat == "miyoo" and args.music_rate != 44100:
+        if plat in HANDHELDS and args.music_rate != 44100:
             convert_music(stage / "assets", 22050)
     (stage / "README.txt").write_text(readme(plat, [e.name for e in exes], version, args.libc, not args.no_assets),
                                       newline="\r\n" if plat == "windows" else "\n")
     write_licenses(stage, plat, args.sdl_license)
 
-    path = archive(stage, out, plat, source_epoch())
+    if plat == "retrofw":
+        for f in ("default.retrofw.desktop", "icon.png"):
+            shutil.copy2(ROOT / "tools/retrofw" / f, stage / f)
+        path = archive_opk(stage, out, source_epoch())
+    else:
+        path = archive(stage, out, plat, source_epoch())
     if not args.keep_folder:
         shutil.rmtree(stage)
     print(f"{path} ({path.stat().st_size / 1e6:.1f} MB)")

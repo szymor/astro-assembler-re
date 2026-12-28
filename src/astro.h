@@ -18,6 +18,10 @@
 #include "platform.h"
 #include "recomp_rt.h"
 
+#if defined(ASTRO_MIYOO) || defined(ASTRO_RETROFW)
+#define ASTRO_HANDHELD 1             /* a handheld: 320x240 screen, buttons as keys */
+#endif
+
 /* ---- emulated address space layout (chosen by the port) ------------------ */
 #define VA_TEXT        0x00401000u   /* ASTRO.exe .text image                 */
 #define VA_DATA        0x0046e000u   /* ASTRO.exe .data image                 */

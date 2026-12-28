@@ -104,6 +104,7 @@ static void make_dirs(char *path)
  * SDL_GetPrefPath("", "Astro Assembler") uses, so every frontend shares it:
  *   Linux:   $XDG_DATA_HOME/Astro Assembler/ or ~/.local/share/Astro Assembler/
  *   Windows: %APPDATA%\Astro Assembler\
+ *   RetroFW: ~/.astro-assembler/
  *   macOS:   ~/Library/Application Support/Astro Assembler/
  * ASTRO_CONFIG_DIR overrides it.
  */
@@ -123,6 +124,9 @@ const char *astro_pref_dir(void)
 #elif defined(__APPLE__)
         const char *home = getenv("HOME");
         snprintf(dir, sizeof dir, "%s/Library/Application Support/Astro Assembler/", home ? home : ".");
+#elif defined(ASTRO_RETROFW)
+        const char *home = getenv("HOME");
+        snprintf(dir, sizeof dir, "%s/.astro-assembler/", home && *home ? home : "/home/retrofw");
 #else
         const char *xdg = getenv("XDG_DATA_HOME"), *home = getenv("HOME");
         if (xdg && *xdg) snprintf(dir, sizeof dir, "%s/Astro Assembler/", xdg);

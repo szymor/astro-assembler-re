@@ -8,7 +8,7 @@ you need your own copy of the retail CD image. The build pipeline converts
 it into a standalone game that does not need the disc at runtime.
 
 [![Build](https://github.com/szymor/astro-assembler-re/actions/workflows/build.yml/badge.svg)](https://github.com/szymor/astro-assembler-re/actions/workflows/build.yml)
-The program for Linux, Windows and the Bittboy (MiyooCFW), without the game
+The program for Linux, Windows, the Bittboy (MiyooCFW) and RetroFW handhelds, without the game
 data, is built automatically: see the
 [latest release](https://github.com/szymor/astro-assembler-re/releases/tag/latest).
 
@@ -20,7 +20,7 @@ data, is built automatically: see the
 | `docs/` | Reverse-engineering notes and file format docs |
 | `src/` | The port's common code; `src/frontend/` has the SDL3, SDL2, SDL1 and headless frontends; see [docs/port.md](docs/port.md) |
 | `third_party/` | Vendored dr_flac (FLAC decoder) |
-| `cmake/`, `CMakePresets.json`, `vcpkg.json` | Build presets (Linux, MinGW cross-build, MSVC + vcpkg, MiyooCFW handhelds) |
+| `cmake/`, `CMakePresets.json`, `vcpkg.json` | Build presets (Linux, MinGW cross-build, MSVC + vcpkg, MiyooCFW and RetroFW handhelds) |
 | `re/recomp/` | Static recompiler (p-code → C) and its runtime; see [docs/recompiler.md](docs/recompiler.md) |
 | `re/symbols.tsv` | Canonical function/global names for `ASTRO.exe` |
 | `re/scripts/`, `re/ghidra_scripts/` | RE helper scripts (seed finding, symbol import, exports) |
