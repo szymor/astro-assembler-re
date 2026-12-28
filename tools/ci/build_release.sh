@@ -72,14 +72,17 @@ package() {         # <platform> [make_package.py options]
     rmdir "$stage"
 }
 
+# (Below, grep -q reads from a variable: in a pipe it stops at the first match,
+# and with pipefail the writer's broken pipe would count as a failure.)
 # The program must be for the handheld's processor (ARMv5, no FPU) and need
 # only libraries that the firmware's SDK has.
 check_miyoo() {     # <program> <libc>
-    local re=/opt/miyoo/bin/arm-linux-readelf
+    local re=/opt/miyoo/bin/arm-linux-readelf attributes
     [ -f "$1" ] || die "$1 was not built (no SDL 1.2 in the SDK?)"
-    $re -A "$1" | grep -E 'Tag_CPU_arch:|Tag_FP_arch|Tag_ABI_VFP_args' || true
-    $re -A "$1" | grep -q 'Tag_CPU_arch: v5TE' || die "not an ARMv5TE program"
-    if $re -A "$1" | grep -qE 'Tag_FP_arch|Tag_ABI_VFP_args'; then die "uses an FPU"; fi
+    attributes=$($re -A "$1")
+    grep -E 'Tag_CPU_arch:|Tag_FP_arch|Tag_ABI_VFP_args' <<<"$attributes" || true
+    grep -q 'Tag_CPU_arch: v5TE' <<<"$attributes" || die "not an ARMv5TE program"
+    if grep -qE 'Tag_FP_arch|Tag_ABI_VFP_args' <<<"$attributes"; then die "uses an FPU"; fi
     $re -l "$1" | grep -i "interpreter: .*$2" || die "not linked for $2"
     check_libraries "$1" $re "$(/opt/miyoo/bin/arm-linux-gcc --print-sysroot)"
 }
@@ -89,9 +92,9 @@ check_retrofw() {   # <program>
     local re=$sdk/bin/mipsel-linux-readelf header
     [ -f "$1" ] || die "$1 was not built (no SDL 1.2 in the SDK?)"
     header=$($re -h "$1")
-    echo "$header" | grep -E 'Data:|Machine:|Flags:'
-    echo "$header" | grep -q 'little endian' || die "not little-endian"
-    echo "$header" | grep -qE 'Flags:.*o32, mips32$' || die "not a MIPS32 program"
+    grep -E 'Data:|Machine:|Flags:' <<<"$header"
+    grep -q 'little endian' <<<"$header" || die "not little-endian"
+    grep -qE 'Flags:.*o32, mips32$' <<<"$header" || die "not a MIPS32 program"
     $re -l "$1" | grep 'interpreter: .*uClibc' || die "not linked for uClibc"
     check_libraries "$1" "$re" "$("$sdk/bin/mipsel-linux-gcc" --print-sysroot)"
 }
@@ -115,7 +118,8 @@ linux)
     fi
     compile linux -DCMAKE_PREFIX_PATH="$sdl/install" -DASTRO_SDL2=OFF -DASTRO_SDL1=OFF
     package linux --sdl-license "$sdl/LICENSE.txt"
-    tar -tzf "$out/astro-assembler-linux.tar.gz" | grep -q '/lib/libSDL3.so.0$' || die "SDL3 is not in the package"
+    files=$(tar -tzf "$out/astro-assembler-linux.tar.gz")
+    grep -q '/lib/libSDL3.so.0$' <<<"$files" || die "SDL3 is not in the package"
     ;;
 windows)
     fetch_sdl SDL3-devel-$sdl_version-mingw $sdl_mingw_sha
