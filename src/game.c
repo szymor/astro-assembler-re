@@ -27,8 +27,13 @@ int astro_main(int argc, char **argv)
 
     if (!core_check_replaced()) return 1;   /* generated core out of date */
 
+#ifdef ASTRO_LOW_MEMORY
+    const bool mapped = lowmem_map();
+#else
     mem = calloc(RT_MEM_SIZE, 1);
-    if (!mem) { astro_log("out of memory"); return 1; }
+    const bool mapped = mem != NULL;
+#endif
+    if (!mapped) { astro_log("out of memory"); return 1; }
 
     settings_load();
     replay_init();

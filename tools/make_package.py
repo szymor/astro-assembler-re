@@ -13,6 +13,10 @@ The result is a ready-to-run folder, archived as .tar.gz (Linux) or .zip
     README.txt               how to run it, settings, controls
     licenses/                third-party licenses (SDL3, zlib, dr_flac)
 
+The miyoo package is a .zip with the SDL 1.2 frontend, which uses the
+firmware's SDL and zlib; its music is converted to the 22050 Hz the handheld
+build plays (ffmpeg; --music-rate 44100 keeps it as it is).
+
 The package contains the original game's data and code derived from
 ASTRO.exe (the recompiled core): it is for the owner of the game who built it,
 not for redistribution.
@@ -20,6 +24,7 @@ not for redistribution.
 Usage:
   python3 tools/make_package.py linux               # from build/cmake
   python3 tools/make_package.py windows             # from build/mingw
+  python3 tools/make_package.py miyoo               # from build/miyoo (Bittboy)
   python3 tools/make_package.py linux --build-dir build/x --frontends astro,astro-sdl2
 """
 
@@ -41,7 +46,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-DEFAULT_BUILD = {"linux": "build/cmake", "windows": "build/mingw"}
+DEFAULT_BUILD = {"linux": "build/cmake", "windows": "build/mingw", "miyoo": "build/miyoo"}
 
 # Where distributions keep the license files of the libraries we ship.
 SDL_LICENSES = {
@@ -109,7 +114,8 @@ def first_existing(candidates: list[str]) -> Path | None:
 
 
 def strip(path: Path, plat: str) -> None:
-    tool = "x86_64-w64-mingw32-strip" if plat == "windows" else "strip"
+    tool = {"windows": "x86_64-w64-mingw32-strip",
+            "miyoo": os.environ.get("MIYOO_ROOT", "/opt/miyoo") + "/bin/arm-linux-strip"}.get(plat, "strip")
     if shutil.which(tool):
         subprocess.run([tool, "--strip-debug", str(path)], check=True)
     else:
@@ -137,8 +143,54 @@ def bundle_linux_libs(exe: Path, dest: Path) -> list[str]:
     return copied
 
 
+def convert_music(assets: Path, rate: int) -> None:
+    """Resample the packed copy's tracks and bring its manifest up to date."""
+    if not shutil.which("ffmpeg"):
+        fail("ffmpeg not found (needed to convert the music; --music-rate 44100 packs it as it is)")
+    manifest = json.loads((assets / "manifest.json").read_text())
+    for track in manifest["music"]:
+        p = assets / track["file"]
+        tmp = p.with_suffix(".tmp.flac")
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(p), "-map_metadata", "-1", "-ar", str(rate),
+                        "-sample_fmt", "s16", "-compression_level", "8", str(tmp)], check=True)
+        tmp.replace(p)
+        track["format"] = track["format"].replace("44100 Hz", f"{rate} Hz")
+        manifest["files"][track["file"]] = {**manifest["files"][track["file"]], "size": p.stat().st_size,
+                                            "sha256": hashlib.sha256(p.read_bytes()).hexdigest()}
+    (assets / "manifest.json").write_text(json.dumps(manifest, indent=1) + "\n")
+
+
+README_MIYOO = """Astro Assembler - port, version {version}, for MiyooCFW handhelds
+==========================================
+
+Copy this folder to the memory card, for example into games/, and start
+{main} from the menu.
+
+Buttons (Bittboy)
+-----------------
+  Direction pad   move; menus: choose and change values
+  A, TB           fire (the keyboard's Space)
+  B, TA           fire 2, special weapon (Enter); menus: select
+  Start           menus: select; in the game: pause
+  Select          leave the game, back; on the title screen: quit (Escape)
+
+They stand for the game's default keys, so leave player 1 on the first
+keyboard set. Quit from the title screen: high scores and settings are saved
+then, in "$HOME/.local/share/Astro Assembler/".
+
+astro-port.ini there also has gameplay_aspect = 16:10 (square pixels between
+black bars, a little faster) and color_depth = auto | 16 | 32.
+
+This package contains the original game's data and code derived from its
+program. It was built by the owner of the game for their own use; do not
+redistribute it. Third-party licenses are in the "licenses" folder.
+"""
+
+
 def readme(plat: str, exe_names: list[str], version: str) -> str:
     main = exe_names[0]
+    if plat == "miyoo":
+        return README_MIYOO.format(main=main, version=version)
     run_line = {"linux": f"./{main}", "windows": f"{main} (double-click)"}[plat]
     config = {"linux": "~/.local/share/Astro Assembler/ (or $XDG_DATA_HOME/Astro Assembler/)",
               "windows": "%APPDATA%\\Astro Assembler\\"}[plat]
@@ -189,8 +241,10 @@ def write_licenses(dest: Path, plat: str, sdl_license: str | None) -> list[str]:
     lic = dest / "licenses"
     lic.mkdir()
     notes = []
-    sdl = Path(sdl_license) if sdl_license else first_existing(SDL_LICENSES[plat])
-    if sdl and sdl.is_file():
+    sdl = Path(sdl_license) if sdl_license else first_existing(SDL_LICENSES.get(plat, []))
+    if plat == "miyoo":
+        pass                                    # SDL 1.2 is the firmware's
+    elif sdl and sdl.is_file():
         shutil.copy2(sdl, lic / "SDL3.txt")
     else:
         print("warning: SDL3 license file not found (pass --sdl-license); "
@@ -208,6 +262,7 @@ def write_licenses(dest: Path, plat: str, sdl_license: str | None) -> list[str]:
         (lic / "dr_flac.txt").write_text("dr_flac by David Reid (https://github.com/mackron/dr_libs)\n\n"
                                          + header[start:].rstrip(" */\n") + "\n")
     summary = ["Third-party software in this package", "",
+               "- SDL 1.2: used from the system" if plat == "miyoo" else
                "- SDL3 (https://libsdl.org): zlib license, licenses/SDL3.txt",
                "- dr_flac (https://github.com/mackron/dr_libs): public domain or MIT-0, licenses/dr_flac.txt"]
     if plat == "windows":
@@ -258,12 +313,14 @@ def archive(stage: Path, out: Path, plat: str, epoch: int) -> Path:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("platform", choices=["linux", "windows"])
-    ap.add_argument("--build-dir", help="CMake build directory (default: build/cmake or build/mingw)")
+    ap.add_argument("platform", choices=["linux", "windows", "miyoo"])
+    ap.add_argument("--build-dir", help="CMake build directory (default: build/cmake, build/mingw or build/miyoo)")
     ap.add_argument("--assets", default="assets", help="asset folder from tools/package_assets.py")
     ap.add_argument("-o", "--out", default="dist", help="output folder (default: dist)")
-    ap.add_argument("--frontends", default="astro",
-                    help="comma-separated executables to include (default: astro)")
+    ap.add_argument("--frontends",
+                    help="comma-separated executables to include (default: astro; miyoo: astro-sdl1)")
+    ap.add_argument("--music-rate", type=int, choices=[22050, 44100],
+                    help="miyoo: sample rate of the packed music (default: 22050)")
     ap.add_argument("--version", help="version in the package name (default: git describe)")
     ap.add_argument("--sdl-license", help="SDL3 license file, if not found automatically")
     ap.add_argument("--no-strip", action="store_true", help="keep debug information")
@@ -271,18 +328,21 @@ def main() -> None:
     args = ap.parse_args()
 
     plat = args.platform
+    if args.music_rate and plat != "miyoo":
+        fail("--music-rate is for miyoo: the other builds play 44100 Hz music")
+    frontends = args.frontends or ("astro-sdl1" if plat == "miyoo" else "astro")
     build = (ROOT / (args.build_dir or DEFAULT_BUILD[plat])).resolve()
     assets = (ROOT / args.assets).resolve()
     out = (ROOT / args.out).resolve()
     version = args.version or git_version()
-    arch = "x86_64" if plat == "windows" else platform.machine()
+    arch = {"windows": "x86_64", "miyoo": "armv5te"}.get(plat, platform.machine())
     suffix = ".exe" if plat == "windows" else ""
 
     exes = []
-    for name in [n.strip() for n in args.frontends.split(",") if n.strip()]:
+    for name in [n.strip() for n in frontends.split(",") if n.strip()]:
         p = build / f"{name}{suffix}"
         if not p.is_file():
-            fail(f"{p} not found; build it first (cmake --build --preset {plat if plat == 'linux' else 'mingw'})")
+            fail(f"{p} not found; build it first (cmake --build --preset {'mingw' if plat == 'windows' else plat})")
         exes.append(p)
     verify_assets(assets)
 
@@ -299,13 +359,15 @@ def main() -> None:
     bundled = []
     if plat == "linux":
         bundled = bundle_linux_libs(exes[0], stage)
-    else:
+    elif plat == "windows":
         for dll in sorted(build.glob("*.dll")):
             shutil.copy2(dll, stage / dll.name)
             bundled.append(dll.name)
     print("bundled libraries: " + (", ".join(bundled) or "none"))
 
     shutil.copytree(assets, stage / "assets")
+    if plat == "miyoo" and args.music_rate != 44100:
+        convert_music(stage / "assets", 22050)
     (stage / "README.txt").write_text(readme(plat, [e.name for e in exes], version),
                                       newline="\r\n" if plat == "windows" else "\n")
     write_licenses(stage, plat, args.sdl_license)

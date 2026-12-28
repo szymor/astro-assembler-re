@@ -7,7 +7,21 @@
 #include <string.h>
 
 rt_cpu cpu;
+#ifndef ASTRO_LOW_MEMORY
 uint8_t *mem;
+#endif
+#ifdef RT_ALIGNED_ACCESS
+uint32_t rt_rd32_bytes(uint32_t a)
+{
+    const uint8_t *p = &mem[a];
+    return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
+void rt_wr32_bytes(uint32_t a, uint32_t v)
+{
+    uint8_t *p = &mem[a];
+    p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24);
+}
+#endif
 
 _Noreturn void rt_fail(const char *msg, const char *file, int line)
 {

@@ -15,7 +15,7 @@ it into a standalone game that does not need the disc at runtime.
 | `docs/` | Reverse-engineering notes and file format docs |
 | `src/` | The port's common code; `src/frontend/` has the SDL3, SDL2, SDL1 and headless frontends; see [docs/port.md](docs/port.md) |
 | `third_party/` | Vendored dr_flac (FLAC decoder) |
-| `cmake/`, `CMakePresets.json`, `vcpkg.json` | Build presets (Linux, MinGW cross-build, MSVC + vcpkg) |
+| `cmake/`, `CMakePresets.json`, `vcpkg.json` | Build presets (Linux, MinGW cross-build, MSVC + vcpkg, MiyooCFW handhelds) |
 | `re/recomp/` | Static recompiler (p-code → C) and its runtime; see [docs/recompiler.md](docs/recompiler.md) |
 | `re/symbols.tsv` | Canonical function/global names for `ASTRO.exe` |
 | `re/scripts/`, `re/ghidra_scripts/` | RE helper scripts (seed finding, symbol import, exports) |

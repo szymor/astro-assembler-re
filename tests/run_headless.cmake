@@ -26,7 +26,7 @@ execute_process(
     COMMAND ${CMAKE_COMMAND} -E env
         --unset=ASTRO_KEYS --unset=ASTRO_FRAMES --unset=ASTRO_LEVEL --unset=ASTRO_ENDING
         --unset=ASTRO_RECORD --unset=ASTRO_REPLAY --unset=ASTRO_DUMP --unset=ASTRO_HASH_EVERY
-        --unset=ASTRO_RESOLUTION --unset=ASTRO_GAMEPLAY_ASPECT --unset=ASTRO_MODE_LIST
+        --unset=ASTRO_RESOLUTION --unset=ASTRO_GAMEPLAY_ASPECT --unset=ASTRO_MODE_LIST --unset=ASTRO_COLOR_DEPTH
         ${env_args}
         "${EXE}" "${ASSETS}"
     OUTPUT_VARIABLE out

@@ -101,6 +101,12 @@ static inline void wr32(uint32_t va, uint32_t v) { MEM_WR(va, 4, v); }
 int astro_main(int argc, char **argv);      /* called by each frontend's main() */
 void astro_exit(void);                      /* save settings/config and leave    */
 
+#ifdef ASTRO_LOW_MEMORY
+/* ---- lowmem.c: the emulated memory of low-memory builds ----------------- */
+bool lowmem_map(void);
+void lowmem_discard(uint32_t va, uint32_t size);   /* zeroed and given back */
+#endif
+
 /* ---- shell.c: the original WinMain flow -------------------------------- */
 bool shell_init(const char *assets_dir);
 void shell_run(void);
@@ -120,6 +126,9 @@ typedef struct {
     out_resolution resolution;        /* detail of the picture handed to the frontend */
     gameplay_aspect gameplay_aspect;  /* 16:10 = square gameplay pixels (menus stay 4:3) */
     bool exclusive;                   /* fullscreen: switch the display to the picture's size */
+#ifdef ASTRO_RGB565
+    int color_depth;                  /* 16, 32, or 0 = as the display has it */
+#endif
 } port_settings;
 extern port_settings settings;
 void settings_load(void);
@@ -185,10 +194,12 @@ void video_picture_aspect(int *num, int *den);
 void video_exclusive_size(bool game, int *w, int *h);
 
 /* ---- audio.c ------------------------------------------------------------- */
+#ifndef MIX_RATE                            /* ASTRO_MIX_RATE, only with ASTRO_NO_FLOAT */
 #define MIX_RATE 44100
+#endif
 bool audio_init(void);
 void audio_shutdown(void);
-void audio_mix(float *out, int frames);     /* the frontend's audio callback calls this */
+void audio_mix(mix_sample *out, int frames);    /* the frontend's audio callback calls this */
 void audio_load_set(uint32_t list_va, bool load);   /* Sound_LoadSet / Sound_FreeSet */
 void audio_stop_set(uint32_t list_va);              /* Sound_StopSet */
 void audio_play(int id, unsigned flags, int pan, int volume);

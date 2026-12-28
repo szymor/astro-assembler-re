@@ -23,7 +23,14 @@ typedef struct {
 } rt_cpu;
 
 extern rt_cpu cpu;
+#ifdef ASTRO_LOW_MEMORY
+/* Handheld builds: mapped at a fixed address (src/lowmem.c) without reserving
+ * 64 MB up front; only the pages that get used cost memory. */
+#define RT_MEM_BASE 0x20000000u
+#define mem ((uint8_t *)(uintptr_t)RT_MEM_BASE)
+#else
 extern uint8_t *mem;
+#endif
 
 typedef void (*rt_func)(void);
 typedef struct { uint32_t addr; rt_func fn; } rt_func_entry;
@@ -65,9 +72,31 @@ void rt_textlog(uint32_t a, int size, int write);
 #else
 #define RT_TEXTLOG_AT(a, size, w) ((void)0)
 #endif
+/* Processors that cannot load an unaligned word (ARM before v6) read and write
+ * one through memcpy byte by byte, so whole words are used where the address
+ * allows it. ASTRO_ALIGNED_ACCESS forces this elsewhere, for tests. */
+#if defined(ASTRO_ALIGNED_ACCESS) || (defined(__ARM_ARCH) && __ARM_ARCH < 6)
+#define RT_ALIGNED_ACCESS 1
+typedef uint32_t __attribute__((may_alias)) rt_word;
+typedef uint16_t __attribute__((may_alias)) rt_half;
+uint32_t rt_rd32_bytes(uint32_t a);
+void rt_wr32_bytes(uint32_t a, uint32_t v);
+static inline uint32_t rt_rd32(uint32_t a) {
+    return a & 3 ? rt_rd32_bytes(a) : *(const rt_word *)(const void *)&mem[a];
+}
+static inline void rt_wr32(uint32_t a, uint32_t v) {
+    if (a & 3) rt_wr32_bytes(a, v); else *(rt_word *)(void *)&mem[a] = v;
+}
+#endif
 static inline uint64_t MEM_RD(uint32_t a, int size) {
     if ((uint64_t)a + (uint64_t)size > RT_MEM_SIZE) rt_bad_access(a, size);
     RT_TEXTLOG_AT(a, size, 0);
+#ifdef RT_ALIGNED_ACCESS
+    if (size == 4) return rt_rd32(a);
+    if (size == 1) return mem[a];
+    if (size == 2) return a & 1 ? (uint32_t)(mem[a] | mem[a + 1] << 8) : *(const rt_half *)(const void *)&mem[a];
+    if (size == 8) return rt_rd32(a) | (uint64_t)rt_rd32(a + 4) << 32;
+#endif
     uint64_t v = 0; memcpy(&v, &mem[a], (size_t)size); return v;
 }
 #ifdef RT_WATCH
@@ -106,6 +135,12 @@ static inline void MEM_WR(uint32_t a, int size, uint64_t v) {
     if (a < rt_watch_hi && a + (uint32_t)size > rt_watch_lo &&
         (rt_watch_byte < 0 || memchr(&v, rt_watch_byte, (size_t)size)))
         rt_watch(a, v, size);
+#endif
+#ifdef RT_ALIGNED_ACCESS
+    if (size == 4) { rt_wr32(a, (uint32_t)v); return; }
+    if (size == 1) { mem[a] = (uint8_t)v; return; }
+    if (size == 2 && !(a & 1)) { *(rt_half *)(void *)&mem[a] = (uint16_t)v; return; }
+    if (size == 8) { rt_wr32(a, (uint32_t)v); rt_wr32(a + 4, (uint32_t)(v >> 32)); return; }
 #endif
     memcpy(&mem[a], &v, (size_t)size);
 }

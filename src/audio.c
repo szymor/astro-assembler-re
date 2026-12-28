@@ -30,6 +30,12 @@
 #define DR_FLAC_NO_STDIO
 #include "dr_flac.h"
 
+/* Low-memory builds keep the effects as they are in the WAV files (3 MB instead
+ * of 19) and convert each sample when it is mixed. */
+#if defined(ASTRO_LOW_MEMORY) || defined(ASTRO_NO_FLOAT)
+#define COMPACT_SOUNDS
+#endif
+
 #define MAX_SOUNDS 128
 #define MAX_VOICES 8
 #define FIRST_TRACK 2
@@ -42,7 +48,14 @@ typedef struct {
 } voice_t;
 
 typedef struct {
+#ifdef COMPACT_SOUNDS
+    uint8_t *pcm;            /* the WAV file */
+    const uint8_t *data;     /* its samples: mono, 8 or 16-bit */
+    int count, bits;
+    int shift;               /* MIX_RATE is its rate << shift */
+#else
     float *pcm;              /* mono, MIX_RATE */
+#endif
     int frames;
     int voices;
     int current;
@@ -54,7 +67,7 @@ typedef struct {
     drflac *dec;
     FILE *file;
     int track;               /* 0 = stopped */
-    float buf[2 * 4096];     /* decoded frames waiting to be mixed */
+    mix_sample buf[2 * 4096];   /* decoded frames waiting to be mixed */
     int buf_frames, buf_pos;
     uint64_t track_pos;      /* frames consumed in the current track */
     int paused_track;
@@ -65,9 +78,11 @@ static bool g_open;          /* audio output available */
 static sound_t g_sounds[MAX_SOUNDS];
 static int g_sound_count;
 static music_t g_music;
+#ifndef ASTRO_NO_FLOAT
 static float g_sfx_gain = 1.0f, g_music_gain = 1.0f;
 
 static float db100_to_gain(int db100) { return powf(10.0f, (float)db100 / 2000.0f); }
+#endif
 
 /* ---- FLAC (dr_flac reading through our own FILE*, UTF-8 safe) ------------- */
 
@@ -119,6 +134,26 @@ static bool music_open(music_t *m, int track, uint64_t pos)
     return true;
 }
 
+#ifdef ASTRO_NO_FLOAT
+/* Whether there are decoded frames to mix, after decoding more if need be;
+ * continues into the following track like a CD. */
+static bool music_ready(music_t *m)
+{
+    while (m->track) {
+        if (m->buf_pos < m->buf_frames) return true;
+        m->buf_pos = 0;
+        m->buf_frames = (int)drflac_read_pcm_frames_s16(m->dec, m->dec->channels == 2 ? 4096 : 2048, m->buf);
+        if (m->dec->channels != 2)                /* mono (not used by the soundtrack) */
+            for (int i = m->buf_frames - 1; i >= 0; i--) m->buf[2 * i] = m->buf[2 * i + 1] = m->buf[i];
+        if (m->buf_frames == 0) {
+            int next = m->track + 1;
+            if (next > LAST_TRACK) { music_close(m); return false; }
+            music_open(m, next, 0);
+        }
+    }
+    return false;
+}
+#else
 /* Next decoded frame pair; continues into the following track like a CD. */
 static bool music_next(music_t *m, float *l, float *r)
 {
@@ -147,6 +182,8 @@ static bool music_next(music_t *m, float *l, float *r)
     return false;
 }
 
+#endif
+
 /* ---- WAV (PCM 8/16-bit) and resampling to the mix rate ----------------------- */
 
 static uint32_t le32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
@@ -157,6 +194,67 @@ static uint16_t le16(const uint8_t *p) { return (uint16_t)(p[0] | p[1] << 8); }
  * half of the mix rate. They are converted once to float at the mix rate with
  * linear interpolation, close to what DirectSound's software mixer did.
  */
+#ifdef COMPACT_SOUNDS
+/* Finds the samples in the file, which it takes over; frames are counted at
+ * the mix rate. */
+static bool wav_open(sound_t *s, uint8_t *d, size_t size)
+{
+    if (size < 12 || memcmp(d, "RIFF", 4) || memcmp(d + 8, "WAVE", 4)) return false;
+    int channels = 0, rate = 0;
+    uint32_t pcm_len = 0;
+    s->data = NULL;
+    for (size_t p = 12; p + 8 <= size;) {
+        uint32_t len = le32(d + p + 4);
+        if (p + 8 + len > size) len = (uint32_t)(size - p - 8);
+        if (!memcmp(d + p, "fmt ", 4) && len >= 16) {
+            if (le16(d + p + 8) != 1) return false;           /* PCM only */
+            channels = le16(d + p + 10);
+            rate = (int)le32(d + p + 12);
+            s->bits = le16(d + p + 22);
+        } else if (!memcmp(d + p, "data", 4)) {
+            s->data = d + p + 8;
+            pcm_len = len;
+        }
+        p += 8 + len + (len & 1);
+    }
+    for (s->shift = 0; s->shift < 4 && rate << s->shift != MIX_RATE;) s->shift++;
+    if (!s->data || channels != 1 || s->shift == 4 || (s->bits != 8 && s->bits != 16)) return false;
+    s->count = (int)(pcm_len / (uint32_t)(s->bits / 8));
+    s->frames = s->count << s->shift;
+    s->pcm = d;
+    return s->count > 0;
+}
+
+#ifdef ASTRO_NO_FLOAT
+static inline int32_t raw16(const sound_t *s, int k)
+{
+    return s->bits == 8 ? (s->data[k] - 128) * 256 : (int16_t)le16(s->data + 2 * k);
+}
+/* The sample at a mix-rate position, interpolated. */
+static inline int32_t sample16_at(const sound_t *s, int pos)
+{
+    const int k = pos >> s->shift, t = pos & ((1 << s->shift) - 1);
+    const int32_t a = raw16(s, k);
+    if (!t || k + 1 >= s->count) return a;
+    return a + (((raw16(s, k + 1) - a) * t) >> s->shift);
+}
+#else
+static inline float raw_float(const sound_t *s, int k)
+{
+    return s->bits == 8 ? ((float)s->data[k] - 128.0f) / 128.0f : (float)(int16_t)le16(s->data + 2 * k) / 32768.0f;
+}
+/* As wav_to_float converts it. */
+static inline float sample_at(const sound_t *s, int pos)
+{
+    const int k = pos >> s->shift;
+    const float t = (float)(pos & ((1 << s->shift) - 1)) / (float)(1 << s->shift);
+    const float a = raw_float(s, k), b = k + 1 < s->count ? raw_float(s, k + 1) : a;
+    return a + (b - a) * t;
+}
+#endif
+#else
+static inline float sample_at(const sound_t *s, int pos) { return s->pcm[pos]; }
+
 static float *wav_to_float(const uint8_t *d, size_t size, int *frames_out)
 {
     if (size < 12 || memcmp(d, "RIFF", 4) || memcmp(d + 8, "WAVE", 4)) return NULL;
@@ -204,6 +302,11 @@ static float *wav_to_float(const uint8_t *d, size_t size, int *frames_out)
     return out;
 }
 
+#endif
+
+#ifdef ASTRO_NO_FLOAT
+#include "audio_fixed.h"
+#else
 /* ---- mixer ------------------------------------------------------------------- */
 
 /*
@@ -269,7 +372,7 @@ static void limit(float *buf, int frames)
 }
 
 /* Mix `frames` stereo frames; called from the frontend's audio callback. */
-void audio_mix(float *out, int frames)
+void audio_mix(mix_sample *out, int frames)
 {
     while (frames > 0) {
         int n = frames > 1024 ? 1024 : frames;
@@ -284,7 +387,7 @@ void audio_mix(float *out, int frames)
                 if (v->pan > 0) gl *= db100_to_gain(-v->pan);
                 if (v->pan < 0) gr *= db100_to_gain(v->pan);
                 for (int i = 0; i < n; i++) {
-                    float x = snd->pcm[v->pos];
+                    float x = sample_at(snd, v->pos);
                     out[2 * i] += x * gl;
                     out[2 * i + 1] += x * gr;
                     if (++v->pos >= snd->frames) {
@@ -306,12 +409,17 @@ void audio_mix(float *out, int frames)
     }
 }
 
+#endif
+
 /* ---- public API -------------------------------------------------------------- */
 
 #define SOUND_TABLE 0x46f1d0u     /* {char *name; int voices} per sound id */
 
 bool audio_init(void)
 {
+#ifdef ASTRO_NO_FLOAT
+    gains_init();
+#endif
     /* Decode every sound effect once, resampled to the mix rate. */
     for (int id = 0; id < MAX_SOUNDS; id++) {
         uint32_t name_va = rd32(SOUND_TABLE + 8u * (uint32_t)id);
@@ -325,9 +433,13 @@ bool audio_init(void)
         size_t size = 0;
         uint8_t *file = assets_read(rel, &size);
         if (file) {
+#ifdef COMPACT_SOUNDS
+            if (!wav_open(s, file, size)) { astro_log("cannot decode %s", rel); s->pcm = NULL; free(file); }
+#else
             s->pcm = wav_to_float(file, size, &s->frames);
             if (!s->pcm) astro_log("cannot decode %s", rel);
             free(file);
+#endif
         }
         g_sound_count = id + 1;
     }
@@ -410,8 +522,13 @@ void audio_set_volumes(unsigned sfx, unsigned cd)
 {
     if (!g_open) return;
     plat_audio_lock();
+#ifdef ASTRO_NO_FLOAT
+    g_sfx_gain = volume_gain(sfx);
+    g_music_gain = volume_gain(cd);
+#else
     g_sfx_gain = (float)(sfx & 0xffff) / 65535.0f;
     g_music_gain = (float)(cd & 0xffff) / 65535.0f;
+#endif
     plat_audio_unlock();
 }
 

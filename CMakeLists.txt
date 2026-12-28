@@ -40,6 +40,35 @@ if(ASTRO_LTO AND NOT ASTRO_REFERENCE AND NOT ASTRO_COVERAGE)
     endif()
 endif()
 
+# For small handhelds (docs/port.md, "Handhelds"): all off by default, and with
+# them off the program is the same as without these options.
+option(ASTRO_RGB565 "SDL 1.2: draw 320x240 pictures straight to a 16-bit screen" OFF)
+option(ASTRO_LOW_MEMORY "Use less memory: compact sounds, menu pictures only in the menus (POSIX only)" OFF)
+option(ASTRO_NO_FLOAT "Sound and square roots in whole numbers, for processors without an FPU" OFF)
+set(ASTRO_MIX_RATE 44100 CACHE STRING "Sound output rate with ASTRO_NO_FLOAT: 44100 or 22050")
+option(ASTRO_ALIGNED_ACCESS "Aligned data access as on ARM before v6 (chosen there by itself), for tests elsewhere" OFF)
+option(ASTRO_MIYOO "Buttons and defaults of the Bittboy and other MiyooCFW handhelds (SDL 1.2)" OFF)
+set(ASTRO_HANDHELD_DEFINES)
+foreach(o RGB565 LOW_MEMORY NO_FLOAT ALIGNED_ACCESS MIYOO)
+    if(ASTRO_${o})
+        list(APPEND ASTRO_HANDHELD_DEFINES ASTRO_${o})
+    endif()
+endforeach()
+if((ASTRO_RGB565 OR ASTRO_NO_FLOAT) AND (ASTRO_SDL3 OR ASTRO_SDL2 OR ASTRO_BOT))
+    message(FATAL_ERROR "ASTRO_RGB565 and ASTRO_NO_FLOAT are for the SDL 1.2 and headless frontends only")
+endif()
+if(ASTRO_HANDHELD_DEFINES AND ASTRO_REFERENCE)
+    message(FATAL_ERROR "The handheld options do not go with the generated core (ASTRO_DIFF, ASTRO_PROFILE, ASTRO_REFERENCE)")
+endif()
+if(ASTRO_LOW_MEMORY AND WIN32)
+    message(FATAL_ERROR "ASTRO_LOW_MEMORY needs mmap")
+endif()
+if(ASTRO_NO_FLOAT)
+    list(APPEND ASTRO_HANDHELD_DEFINES MIX_RATE=${ASTRO_MIX_RATE})
+elseif(NOT ASTRO_MIX_RATE EQUAL 44100)
+    message(FATAL_ERROR "ASTRO_MIX_RATE needs ASTRO_NO_FLOAT")
+endif()
+
 # Functions rewritten by hand replace generated ones (src/core/replaced.h).
 # With Ghidra's p-code export at hand (docs/recompiler.md, step 2), the core
 # is regenerated whenever that list or the recompiler changes; otherwise the
@@ -112,6 +141,7 @@ endif()
 # optimisation, no warnings.
 add_library(astro_core STATIC ${ASTRO_GEN_SOURCES} re/recomp/recomp_rt.c ${ASTRO_HAND_SOURCES} ${ASTRO_GEN_STAMP})
 target_include_directories(astro_core PUBLIC re/recomp src/core)
+target_compile_definitions(astro_core PUBLIC ${ASTRO_HANDHELD_DEFINES})
 if(ASTRO_REFERENCE)
     target_include_directories(astro_core PUBLIC "${ASTRO_GEN_DIR}")
     target_compile_definitions(astro_core PUBLIC ASTRO_GENERATED)
@@ -170,6 +200,12 @@ add_library(astro_common OBJECT
     src/scale.c
     src/fuzz.c
 )
+if(ASTRO_RGB565)
+    target_sources(astro_common PRIVATE src/rgb565.c)
+endif()
+if(ASTRO_LOW_MEMORY)
+    target_sources(astro_common PRIVATE src/lowmem.c)
+endif()
 target_include_directories(astro_common PUBLIC src third_party/dr_flac)
 target_link_libraries(astro_common PUBLIC astro_core ZLIB::ZLIB)
 target_compile_options(astro_common PRIVATE ${ASTRO_WARNINGS})

@@ -10,11 +10,22 @@ set(ASTRO_TEST_ASSETS "${CMAKE_SOURCE_DIR}/assets" CACHE PATH "Packaged assets f
 
 set(_dir "${CMAKE_CURRENT_SOURCE_DIR}")
 
+# The handheld options change the sound (ASTRO_NO_FLOAT) and the 320x240
+# pictures (ASTRO_RGB565), so the "handheld" preset has its own results; its
+# 640x480 pictures are the usual ones. "compact" must give the usual results.
+set(_expected "${_dir}/expected")
+if(ASTRO_RGB565 AND ASTRO_NO_FLOAT AND ASTRO_MIX_RATE EQUAL 22050)
+    set(_expected "${_dir}/expected/handheld")
+elseif(ASTRO_RGB565 OR ASTRO_NO_FLOAT)
+    message(STATUS "No expected results for this combination of handheld options: no tests")
+    return()
+endif()
+
 # astro_regression(<name> [REPLAY <file>] [ENV VAR=value...])
 function(astro_regression name)
     cmake_parse_arguments(A "" "REPLAY" "ENV" ${ARGN})
     set(args -DEXE=$<TARGET_FILE:astro-headless> -DASSETS=${ASTRO_TEST_ASSETS}
-             -DEXPECTED=${_dir}/expected/${name}.txt)
+             -DEXPECTED=${_expected}/${name}.txt)
     if(A_REPLAY)
         list(APPEND args -DREPLAY=${_dir}/replays/${A_REPLAY})
     endif()
@@ -31,6 +42,9 @@ astro_regression(keys-level1 ENV ASTRO_FRAMES=3000 "ASTRO_KEYS=800:39,1100:1c,17
 astro_regression(replay-level1 REPLAY level1-keys.rec)
 astro_regression(replay-level1-320x240 REPLAY level1-keys.rec ENV ASTRO_RESOLUTION=320x240)
 astro_regression(replay-level1-320x240-16x10 REPLAY level1-keys.rec ENV ASTRO_RESOLUTION=320x240 ASTRO_GAMEPLAY_ASPECT=16:10)
+if(ASTRO_RGB565)      # the same through the 32-bit pictures
+    astro_regression(replay-level1-320x240-32bit REPLAY level1-keys.rec ENV ASTRO_RESOLUTION=320x240 ASTRO_COLOR_DEPTH=32)
+endif()
 
 # Recorded with the SDL3 frontend and a (virtual) gamepad: joystick polls.
 astro_regression(replay-level1-gamepad REPLAY level1-gamepad-sdl3.rec)

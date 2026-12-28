@@ -57,6 +57,55 @@
         "ASTRO_SDL2": "OFF",
         "ASTRO_SDL1": "OFF"
       }
+    },
+    {
+      "name": "miyoo",
+      "displayName": "Bittboy and other MiyooCFW handhelds, cross-compiled with the MiyooCFW SDK (SDL 1.2)",
+      "binaryDir": "${sourceDir}/build/miyoo",
+      "toolchainFile": "${sourceDir}/cmake/miyoo.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "ASTRO_SDL3": "OFF",
+        "ASTRO_SDL2": "OFF",
+        "ASTRO_BOT": "OFF",
+        "ASTRO_HEADLESS": "OFF",
+        "ASTRO_MIYOO": "ON",
+        "ASTRO_RGB565": "ON",
+        "ASTRO_LOW_MEMORY": "ON",
+        "ASTRO_NO_FLOAT": "ON",
+        "ASTRO_MIX_RATE": "22050"
+      }
+    },
+    {
+      "name": "handheld",
+      "displayName": "Linux, the handheld build's options for testing (SDL 1.2 + headless)",
+      "binaryDir": "${sourceDir}/build/handheld",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_C_FLAGS": "-funsigned-char",
+        "ASTRO_SDL3": "OFF",
+        "ASTRO_SDL2": "OFF",
+        "ASTRO_BOT": "OFF",
+        "ASTRO_RGB565": "ON",
+        "ASTRO_LOW_MEMORY": "ON",
+        "ASTRO_NO_FLOAT": "ON",
+        "ASTRO_MIX_RATE": "22050",
+        "ASTRO_ALIGNED_ACCESS": "ON"
+      }
+    },
+    {
+      "name": "compact",
+      "displayName": "Linux, low memory and aligned access: same picture and sound as the usual build (headless only)",
+      "binaryDir": "${sourceDir}/build/compact",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "ASTRO_SDL3": "OFF",
+        "ASTRO_SDL2": "OFF",
+        "ASTRO_BOT": "OFF",
+        "ASTRO_SDL1": "OFF",
+        "ASTRO_LOW_MEMORY": "ON",
+        "ASTRO_ALIGNED_ACCESS": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -80,6 +129,18 @@
       "name": "msvc",
       "configurePreset": "msvc",
       "configuration": "Release"
+    },
+    {
+      "name": "miyoo",
+      "configurePreset": "miyoo"
+    },
+    {
+      "name": "handheld",
+      "configurePreset": "handheld"
+    },
+    {
+      "name": "compact",
+      "configurePreset": "compact"
     }
   ],
   "testPresets": []

@@ -8,9 +8,20 @@
 
 #include "../astro.h"
 #include "../scale.h"
+#ifdef ASTRO_RGB565
+#include "../rgb565.h"
+#endif
 
 static SDL_Surface *g_screen;
 static int g_desktop_w, g_desktop_h, g_window_w = SCREEN_W, g_window_h = SCREEN_H;
+#ifdef ASTRO_RGB565
+static int g_desktop_bits = 32;     /* the display's: 16, else 32 */
+static bool is_565(const SDL_Surface *s)
+{
+    return s->format->BytesPerPixel == 2 && s->format->Rmask == 0xf800 &&
+           s->format->Gmask == 0x07e0 && s->format->Bmask == 0x001f;
+}
+#endif
 static double g_next_frame;
 static bool g_quit, g_focused = true, g_audio_open;
 /* exclusive = 1: fullscreen mode sizes for menus [0] and gameplay [1].
@@ -29,7 +40,14 @@ static bool set_mode(int w, int h)
     Uint32 flags = SDL_SWSURFACE | (settings.fullscreen ? SDL_FULLSCREEN : SDL_RESIZABLE);
     if (settings.fullscreen && g_excl_ok[g_kind]) { w = g_excl_w[g_kind]; h = g_excl_h[g_kind]; }
     else if (settings.fullscreen && g_desktop_w > 0) { w = g_desktop_w; h = g_desktop_h; }
+#ifdef ASTRO_MIYOO                        /* one screen, 320x240 */
+    w = 320; h = 240;
+#endif
+#ifdef ASTRO_RGB565
+    SDL_Surface *s = SDL_SetVideoMode(w, h, settings.color_depth ? settings.color_depth : g_desktop_bits, flags);
+#else
     SDL_Surface *s = SDL_SetVideoMode(w, h, 32, flags);
+#endif
     if (!s) { astro_log("SDL_SetVideoMode: %s", SDL_GetError()); return false; }
     g_screen = s;
     return true;
@@ -37,8 +55,31 @@ static bool set_mode(int w, int h)
 
 /* ---- input ------------------------------------------------------------------- */
 
+#ifdef ASTRO_MIYOO
+/*
+ * MiyooCFW reports the handheld's buttons as these keys (its wiki, "Making
+ * games"; the Bittboy's names). Each stands for one of the game's default keys,
+ * so the menus and the options' key redefinition work as with a keyboard.
+ */
+static uint8_t dik_from_button(int k)
+{
+    switch (k) {
+    case SDLK_LEFT: return 0x18;         case SDLK_RIGHT: return 0x19;     /* O, P */
+    case SDLK_UP: return 0x10;           case SDLK_DOWN: return 0x1E;      /* Q, A */
+    case SDLK_LALT: case SDLK_SPACE: return 0x39;                          /* A, TB: Space (fire) */
+    case SDLK_LCTRL: case SDLK_LSHIFT: return 0x1C;                        /* B, TA: Enter (fire 2) */
+    case SDLK_RETURN: return video_is_game() ? 0x3F : 0x1C;                /* Start: F5 (pause), Enter */
+    case SDLK_ESCAPE: return 0x01;                                         /* Select: Escape */
+    default: return 0;
+    }
+}
+#endif
+
 static uint8_t dik_from_sdlkey(int k)
 {
+#ifdef ASTRO_MIYOO
+    if (dik_from_button(k)) return dik_from_button(k);
+#endif
     static const uint8_t letters[26] = {
         0x1E, 0x30, 0x2E, 0x20, 0x12, 0x21, 0x22, 0x23, 0x17, 0x24, 0x25, 0x26, 0x32,
         0x31, 0x18, 0x19, 0x10, 0x13, 0x1F, 0x14, 0x16, 0x2F, 0x11, 0x2D, 0x15, 0x2C};
@@ -112,6 +153,9 @@ bool plat_init(const char *title)
     }
     const SDL_VideoInfo *vi = SDL_GetVideoInfo();     /* before the first mode: desktop size */
     if (vi) { g_desktop_w = vi->current_w; g_desktop_h = vi->current_h; }
+#ifdef ASTRO_RGB565
+    if (vi && vi->vfmt && vi->vfmt->BitsPerPixel == 16) g_desktop_bits = 16;
+#endif
     SDL_WM_SetCaption(title, title);
     SDL_Rect **modes = settings.exclusive ? SDL_ListModes(NULL, SDL_FULLSCREEN | SDL_SWSURFACE) : NULL;
     for (int k = 0; modes && k < 2; k++) {                /* real display modes, if offered */
@@ -152,6 +196,37 @@ void plat_error(const char *message) { astro_log("%s", message); }
 
 /* ---- video ------------------------------------------------------------------- */
 
+/* ASTRO_DUMP_OUTPUT=<dir>: save the scaled window image every 300th gameplay frame */
+static void dump_output(SDL_Surface *s)
+{
+    const char *odir = getenv("ASTRO_DUMP_OUTPUT");
+    unsigned long frame = video_frame_count();
+    if (odir && video_is_game() && frame % 300 == 1) {
+        char path[1100];
+        snprintf(path, sizeof path, "%s/out%05lu.bmp", odir, frame - 1);
+        SDL_SaveBMP(s, path);
+    }
+}
+
+#ifdef ASTRO_RGB565
+/* The screen itself, when it is a 16-bit one of just the picture's size. */
+uint16_t *plat_screen_565(int width, int height, int *pitch)
+{
+    SDL_Surface *s = g_screen;
+    if (!s || s->w != width || s->h != height || !is_565(s)) return NULL;
+    if (SDL_MUSTLOCK(s) && SDL_LockSurface(s) != 0) return NULL;
+    *pitch = s->pitch / 2;
+    return (uint16_t *)s->pixels;
+}
+
+void plat_show_565(void)
+{
+    if (SDL_MUSTLOCK(g_screen)) SDL_UnlockSurface(g_screen);
+    dump_output(g_screen);
+    SDL_Flip(g_screen);
+}
+#endif
+
 void plat_present(const uint32_t *xrgb, int sw, int sh)
 {
     SDL_Surface *s = g_screen;
@@ -179,6 +254,12 @@ void plat_present(const uint32_t *xrgb, int sw, int sh)
         if (need > g_scaled_size) { free(g_scaled); g_scaled = malloc(need * 4); g_scaled_size = g_scaled ? need : 0; }
         if (g_scaled) {
             scale_xrgb(xrgb, sw, sh, g_scaled, w, 0, 0, w, h, settings.filter);
+#ifdef ASTRO_RGB565
+            if (is_565(s))
+                for (int r = 0; r < h; r++)
+                    rgb565_row((uint16_t *)s->pixels + (y + r) * (s->pitch / 2) + x, g_scaled + (size_t)r * (size_t)w, w);
+            else
+#endif
             for (int r = 0; r < h; r++) {
                 Uint8 *row = (Uint8 *)s->pixels + (size_t)(y + r) * s->pitch + (size_t)x * s->format->BytesPerPixel;
                 for (int c = 0; c < w; c++) {
@@ -190,14 +271,7 @@ void plat_present(const uint32_t *xrgb, int sw, int sh)
         }
     }
     if (SDL_MUSTLOCK(s)) SDL_UnlockSurface(s);
-    /* ASTRO_DUMP_OUTPUT=<dir>: save the scaled window image every 300th gameplay frame */
-    const char *odir = getenv("ASTRO_DUMP_OUTPUT");
-    unsigned long frame = video_frame_count();
-    if (odir && video_is_game() && frame % 300 == 1) {
-        char path[1100];
-        snprintf(path, sizeof path, "%s/out%05lu.bmp", odir, frame - 1);
-        SDL_SaveBMP(s, path);
-    }
+    dump_output(s);
     SDL_Flip(s);
 }
 
@@ -225,6 +299,7 @@ static void handle(const SDL_Event *ev)
         }
         break;
     case SDL_KEYDOWN:
+#ifndef ASTRO_MIYOO                       /* (its A and Start buttons) */
         if (ev->key.keysym.sym == SDLK_RETURN && (ev->key.keysym.mod & KMOD_ALT)) {
             settings.fullscreen = !settings.fullscreen;
             if (!set_mode(g_window_w, g_window_h)) {          /* fall back to the other mode */
@@ -232,6 +307,7 @@ static void handle(const SDL_Event *ev)
                 set_mode(g_window_w, g_window_h);
             }
         }
+#endif
         break;
     default: break;
     }
@@ -256,6 +332,9 @@ void plat_wait_focus(void)
 
 static void audio_cb(void *ud, Uint8 *stream, int len)
 {
+#ifdef ASTRO_NO_FLOAT
+    g_mix((int16_t *)stream, len / (int)(2 * sizeof(int16_t)));
+#else
     static float buf[2 * 2048];
     int16_t *out = (int16_t *)stream;
     int frames = len / (int)(2 * sizeof(int16_t));
@@ -266,6 +345,7 @@ static void audio_cb(void *ud, Uint8 *stream, int len)
         out += 2 * n;
         frames -= n;
     }
+#endif
 }
 
 bool plat_audio_open(int rate, plat_mix_fn mix)
@@ -275,7 +355,7 @@ bool plat_audio_open(int rate, plat_mix_fn mix)
     want.freq = rate;
     want.format = AUDIO_S16SYS;
     want.channels = 2;
-    want.samples = 1024;
+    want.samples = rate > 22050 ? 1024 : 512;
     want.callback = audio_cb;
     g_mix = mix;
     if (SDL_OpenAudio(&want, NULL) != 0) {           /* NULL: SDL converts to the device */

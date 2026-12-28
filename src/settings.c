@@ -18,15 +18,24 @@
  *   640x480   the original's look (default)  square gameplay pixels (640X400X32)
  *   320x240   gameplay stretched to 240 lines  gameplay 1:1 between black bars
  *
+ * Builds with ASTRO_RGB565 have one more:
+ *   color_depth = auto | 16 | 32        bits per pixel of the SDL 1.2 screen
+ *                                       (default auto: what the display has)
+ *
  * ASTRO_RESOLUTION and ASTRO_GAMEPLAY_ASPECT override `resolution` and
- * `gameplay_aspect` (also for the headless frontend) without being saved.
+ * `gameplay_aspect` (also for the headless frontend) without being saved, and
+ * so does ASTRO_COLOR_DEPTH `color_depth`.
  */
 #include "astro.h"
 
 #include <stdlib.h>
 #include <string.h>
 
-port_settings settings = {FILTER_SHARP, false, RES_640X480, ASPECT_4_3, false};
+#ifdef ASTRO_MIYOO                       /* handhelds with a 320x240 screen */
+port_settings settings = {.filter = FILTER_SHARP, .fullscreen = true, .resolution = RES_320X240};
+#else
+port_settings settings = {.filter = FILTER_SHARP, .resolution = RES_640X480, .gameplay_aspect = ASPECT_4_3};
+#endif
 
 static const char *const k_filters[] = {"sharp", "nearest", "smooth"};
 static const char *const k_resolutions[] = {"640x480", "320x240"};
@@ -49,6 +58,16 @@ static void parse_resolution(const char *value)
         if (!astro_strcasecmp(value, k_resolutions[i])) { settings.resolution = (out_resolution)i; return; }
     astro_log("resolution: unknown value %s, using %s", value, k_resolutions[settings.resolution]);
 }
+
+#ifdef ASTRO_RGB565
+static int g_file_depth;
+static void parse_depth(const char *value)
+{
+    if (!strcmp(value, "16") || !strcmp(value, "32")) settings.color_depth = atoi(value);
+    else if (!astro_strcasecmp(value, "auto")) settings.color_depth = 0;
+    else astro_log("color_depth: unknown value %s", value);
+}
+#endif
 
 static void settings_path(char *out, size_t size)
 {
@@ -76,6 +95,10 @@ static void load_file(void)
             parse_aspect(value);
         } else if (!strcmp(key, "exclusive")) {
             settings.exclusive = atoi(value) != 0;
+#ifdef ASTRO_RGB565
+        } else if (!strcmp(key, "color_depth")) {
+            parse_depth(value);
+#endif
         }
     }
     fclose(f);
@@ -90,6 +113,11 @@ void settings_load(void)
     if (res) parse_resolution(res);
     const char *asp = getenv("ASTRO_GAMEPLAY_ASPECT");
     if (asp) parse_aspect(asp);
+#ifdef ASTRO_RGB565
+    g_file_depth = settings.color_depth;
+    const char *depth = getenv("ASTRO_COLOR_DEPTH");
+    if (depth) parse_depth(depth);
+#endif
 }
 
 void settings_save(void)
@@ -117,5 +145,9 @@ void settings_save(void)
             "exclusive = %d\n",
             k_filters[settings.filter], settings.fullscreen ? 1 : 0,
             k_resolutions[g_file_resolution], k_aspects[g_file_aspect], settings.exclusive ? 1 : 0);
+#ifdef ASTRO_RGB565
+    fprintf(f, "#\n# color_depth: auto (default, as the display has it), 16 or 32 bits per pixel\n"
+               "color_depth = %s\n", g_file_depth == 16 ? "16" : g_file_depth == 32 ? "32" : "auto");
+#endif
     fclose(f);
 }

@@ -72,6 +72,55 @@ original DirectInput joysticks: stick or d-pad (digital beyond half
 deflection, as the original's 50% dead zone), south button = fire, east button
 = fire 2. Escape on the title quits; Alt+Enter toggles fullscreen.
 
+### Handhelds (Bittboy)
+
+Options for small handhelds, in particular the Bittboy and its relatives with
+[MiyooCFW](https://github.com/TriForceX/MiyooCFW) (Allwinner F1C100s: ARMv5
+without an FPU, 32 MB, a 320x240 16-bit screen). All are **off by default**,
+and without them the other builds are what they were.
+
+| CMake option | Effect |
+|---|---|
+| `ASTRO_RGB565` | SDL 1.2: 320x240 pictures are drawn straight into a 16-bit screen (`src/rgb565.c`), without the 32-bit picture in between; other sizes and filters are converted. Adds the setting `color_depth = auto \| 16 \| 32` |
+| `ASTRO_LOW_MEMORY` | the emulated memory costs only the pages in use (`src/lowmem.c`), the sounds stay as they are in the WAV files, and the menus' pictures are given back during levels and decoded again afterwards. Same picture and sound |
+| `ASTRO_NO_FLOAT` | mixer, limiter (`src/audio_fixed.h`) and the core's square roots in whole numbers |
+| `ASTRO_MIX_RATE` | with `ASTRO_NO_FLOAT`: 44100 (default) or 22050 |
+| `ASTRO_MIYOO` | the handhelds' buttons, a 320x240 screen, and `resolution = 320x240` as the default |
+| `ASTRO_ALIGNED_ACCESS` | whole-word access to the emulated memory only at aligned addresses. ARM before v6 always gets this (it would otherwise read every word byte by byte); the option turns it on elsewhere, for tests |
+
+`ASTRO_RGB565` and `ASTRO_NO_FLOAT` need the SDL3, SDL2 and astro-bot builds
+off. Three presets use the options:
+
+- `miyoo`: the build for the device, with the MiyooCFW SDK in `/opt/miyoo`
+  (`-DMIYOO_ROOT=<dir>` for another place; `cmake/miyoo.cmake`). It builds
+  `build/miyoo/astro-sdl1`; `python3 tools/make_package.py miyoo` packs it.
+- `handheld`: the same options on the PC (SDL 1.2 and headless), for testing.
+- `compact`: low memory and aligned access only (headless); must give exactly
+  the usual results.
+
+| Button (Bittboy) | Stands for |
+|---|---|
+| direction pad | O, P, Q, A |
+| A, TB | Space (fire) |
+| B, TA | Enter (fire 2; select in the menus) |
+| Start | Enter in the menus, F5 (pause) in the game |
+| Select | Escape |
+
+What was measured on the PC:
+
+- the stretch to 240 lines from tables gives the same pixels as the 32-bit
+  way cut to 16 bits (46 frames of level 1, 3.5 million pixels) in about half
+  the time
+- whole-number sound at 44.1 kHz differs from the usual by 64 to 72 dB below
+  the signal
+- game memory and sounds take about 21 MB in the menus and 15 MB in level 1,
+  before the program, its libraries and the system
+
+**Not tried on a device**: the `miyoo` preset has never been run, since the
+SDK was not at hand. The sources were compiled for ARMv5 with Clang (not
+linked), and everything else was tested on the PC. Speed, free memory and the
+buttons on real hardware are open.
+
 ### Packages
 
 `tools/make_package.py` packs a build and the assets into one archive, a
@@ -84,6 +133,10 @@ python3 tools/make_package.py linux
 ```bash
 python3 tools/make_package.py windows
 ```
+
+`python3 tools/make_package.py miyoo` makes the handheld one from
+`build/miyoo`: a `.zip` of about 150 MB whose music is converted to 22050 Hz
+with ffmpeg (`--music-rate 44100` keeps it).
 
 Output in `dist/`: `astro-assembler-<git describe>-linux-x86_64.tar.gz`
 (from `build/cmake`) or `…-windows-x86_64.zip` (from `build/mingw`), about
@@ -132,6 +185,7 @@ music; the Linux one uses its bundled SDL3.
 | `src/settings.c` | The port's own settings, `astro-port.ini` (filter, fullscreen, resolution) |
 | `src/util.c` | Logging, UTF-8 file access (Windows-safe), per-user folder, BMP writer, hash |
 | `src/scale.c` | 4:3 rectangle and the software scaler (sharp/nearest/smooth) |
+| `src/rgb565.c`, `src/lowmem.c`, `src/audio_fixed.h` | Only in handheld builds: 16-bit drawing, memory use, whole-number mixer |
 | `src/replay.c` | Input recording and playback (`ASTRO_RECORD`, `ASTRO_REPLAY`) |
 | `src/fuzz.c` | The fuzz check: core functions called on random inputs (`ASTRO_FUZZ`; see recompiler.md) |
 | `src/core/` | The game itself: the assembly core rewritten in C (`replaced.h` lists its entry points; see recompiler.md) |
@@ -290,6 +344,7 @@ game on Windows 98/2000 was almost always 60 Hz (decided).
 | `ASTRO_DUMP_EVERY=<n>` | dump every n-th frame instead of every 60th |
 | `ASTRO_RESOLUTION=<WxH>` | override `resolution` (also for the headless frontend); not saved |
 | `ASTRO_GAMEPLAY_ASPECT=4:3\|16:10` | override `gameplay_aspect` likewise |
+| `ASTRO_COLOR_DEPTH=16\|32\|auto` | builds with `ASTRO_RGB565`: override `color_depth` likewise |
 | `ASTRO_DUMP_OUTPUT=<dir>` | SDL frontends: save the scaled window image every 300th gameplay frame |
 | `ASTRO_FRAMES=<n>` | headless: stop after n frames and print the hashes (default 3600) |
 | `ASTRO_HASH_EVERY=<n>` | headless: also print the running hashes every n frames |
@@ -528,6 +583,12 @@ In the differential build (`cmake --preset diff`, see recompiler.md,
 "Replacing generated functions") the same tests also check every hand-written
 core function against its generated version on each call.
 
+The `compact` preset must give the usual hashes; the `handheld` preset has its
+own (`tests/expected/handheld/`), because its sound and its 320x240 pictures
+differ. Its 640x480 pictures have the usual hashes, so the game itself plays
+the same. `replay-level1-320x240-32bit` is its 320x240 test without the 16-bit
+drawing.
+
 The tests need the packaged assets (`assets/`, or `-DASTRO_TEST_ASSETS=<dir>`)
 and are skipped without them. After an intended output change, or for a new
 recording, `ASTRO_BLESS=1 ctest --test-dir build/cmake -R <test>` writes the
@@ -587,6 +648,7 @@ How far it has been checked:
 
 Not done:
 
+- running the handheld build on a Bittboy, or building it with the MiyooCFW SDK
 - running the Windows build on a real Windows machine
 - MSVC build: prepared (`msvc` preset, `vcpkg.json`) but not tested
 - Windows builds of the SDL2/SDL1 frontends (not planned for now)

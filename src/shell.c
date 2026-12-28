@@ -173,6 +173,39 @@ static void config_validate(void)
     }
 }
 
+/* The five menu images from `p` on, one after the other; returns where they end, or 0. */
+static uint32_t load_menu_images(uint32_t p)
+{
+    static const char *const images[] = {"images/PORTADA.png", "images/FONDO1.png", "images/FONDO2.png",
+                                         "images/NAVES.png", "images/LETRAS.png"};
+    for (int i = 0; i < 5; i++) {
+        wr32(G_IMG_PORTADA + 4u * (uint32_t)i, p);
+        if (!assets_load_image(images[i], p)) return 0;
+        p += SCREEN_W * SCREEN_H * SCREEN_BPP;
+    }
+    return p;
+}
+
+#ifdef ASTRO_LOW_MEMORY
+/* The menus' pictures and screen (8.6 MB) are given back while a level runs. */
+static bool g_menu_images = true;
+static void drop_menu_images(void)
+{
+    const uint32_t img = SCREEN_W * SCREEN_H * SCREEN_BPP;
+    lowmem_discard(rd32(G_IMG_PORTADA), 6 * img);          /* the last: g_imgScreenBackup */
+    lowmem_discard(VA_PRIMARY, img);
+    g_menu_images = false;
+}
+static void restore_menu_images(void)
+{
+    if (!g_menu_images && !load_menu_images(rd32(G_IMG_PORTADA))) exit(1);
+    g_menu_images = true;
+}
+#else
+static void drop_menu_images(void) {}
+static void restore_menu_images(void) {}
+#endif
+
 /* ---- initialisation (WinMain up to the main loop) ----------------------- */
 
 bool shell_init(const char *assets_dir)
@@ -211,14 +244,9 @@ bool shell_init(const char *assets_dir)
     uint32_t p = VA_ALLOC, size = 0;
     if (!assets_load_to_mem("data/MENU.DAT", p, &size)) return false;
     p += size;
-    static const char *const images[] = {"images/PORTADA.png", "images/FONDO1.png", "images/FONDO2.png",
-                                         "images/NAVES.png", "images/LETRAS.png"};
     const uint32_t img = SCREEN_W * SCREEN_H * SCREEN_BPP;
-    for (int i = 0; i < 5; i++) {
-        wr32(G_IMG_PORTADA + 4u * (uint32_t)i, p);
-        if (!assets_load_image(images[i], p)) return false;
-        p += img;
-    }
+    p = load_menu_images(p);
+    if (!p) return false;
     wr32(G_IMG_PORTADA + 20, p);                 /* g_imgScreenBackup         */
     uint32_t arena = p + img;
     wr32(G_ARENA_BASE, arena);
@@ -298,6 +326,7 @@ int shell_current_level;   /* level being played (1-6), 7 = ending, 0 = menus */
 static void run_levels(void)
 {
     set_game_mode();
+    drop_menu_images();
     const int first = replay_start_level();
     for (int level = first; level <= 6; level++) {
         char name[32];
@@ -315,6 +344,7 @@ static void run_levels(void)
         if (rd32(G_QUIT_GAME) != 0) { shell_current_level = 0; return; }
     }
     shell_current_level = 7;
+    restore_menu_images();
     run_ending();
     shell_current_level = 0;
     wr32(G_QUIT_GAME, 1);
@@ -333,6 +363,7 @@ void shell_run(void)
     run_menu();
     while (rd32(G_QUIT_GAME) == 0) {
         run_levels();
+        restore_menu_images();
         wr32(G_SHELL_PARAM, rd32(G_QUIT_GAME) == 1);
         set_menu_mode();
         run_menu();

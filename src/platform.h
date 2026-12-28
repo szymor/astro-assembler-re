@@ -22,6 +22,14 @@ const char *plat_device_name(void);         /* shown in Options > Display, like 
 
 /* ---- video ----------------------------------------------------------------- */
 void plat_present(const uint32_t *xrgb, int width, int height);
+#ifdef ASTRO_RGB565
+/* Builds for 16-bit screens (SDL 1.2 and headless only): the frontend's RGB565
+ * screen to draw a width x height picture into directly, if it has one of just
+ * that size and shape, and its line length in pixels; else NULL, and the picture
+ * goes through plat_present. plat_show_565 then shows it. */
+uint16_t *plat_screen_565(int width, int height, int *pitch);
+void plat_show_565(void);
+#endif
 void plat_wait_frame(void);                 /* pace to 60 Hz (one core tick)    */
 
 /* ---- events ---------------------------------------------------------------- */
@@ -42,8 +50,15 @@ bool plat_joystick(int index, int *axis_x, int *axis_y, int *dpad_x, int *dpad_y
 
 /* ---- audio ------------------------------------------------------------------- */
 /* Open the output at `rate` Hz stereo; the frontend calls mix(out, frames) to
- * get float samples (interleaved L/R, already limited to -1..1). */
-typedef void (*plat_mix_fn)(float *out, int frames);
+ * get float samples (interleaved L/R, already limited to -1..1), or 16-bit
+ * ones in builds without floating point (ASTRO_NO_FLOAT; SDL 1.2 and headless
+ * only). */
+#ifdef ASTRO_NO_FLOAT
+typedef int16_t mix_sample;
+#else
+typedef float mix_sample;
+#endif
+typedef void (*plat_mix_fn)(mix_sample *out, int frames);
 bool plat_audio_open(int rate, plat_mix_fn mix);
 void plat_audio_close(void);
 void plat_audio_lock(void);                 /* exclude the mixer while changing state */

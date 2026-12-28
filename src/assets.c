@@ -27,6 +27,16 @@ void *assets_read(const char *rel, size_t *size)
 
 bool assets_load_to_mem(const char *rel, uint32_t va, uint32_t *size_out)
 {
+#ifdef ASTRO_LOW_MEMORY                         /* straight there, without a second copy */
+    FILE *f = assets_open(rel);
+    if (!f) { astro_log("cannot read %s/%s", g_dir, rel); return false; }
+    const size_t got = fread(&mem[va], 1, RT_MEM_SIZE - va, f);
+    const bool ok = !ferror(f) && feof(f);
+    fclose(f);
+    if (!ok) { astro_log("cannot load %s at %08x", rel, va); return false; }
+    if (size_out) *size_out = (uint32_t)got;
+    return true;
+#else
     size_t size = 0;
     void *data = assets_read(rel, &size);
     if (!data) return false;
@@ -39,6 +49,7 @@ bool assets_load_to_mem(const char *rel, uint32_t va, uint32_t *size_out)
     free(data);
     if (size_out) *size_out = (uint32_t)size;
     return true;
+#endif
 }
 
 /*

@@ -5,6 +5,10 @@
 #include "astro.h"
 #include "scale.h"
 
+#ifdef ASTRO_RGB565
+#include "rgb565.h"
+#endif
+
 #include <stdlib.h>
 #include <string.h>
 
@@ -96,6 +100,11 @@ void video_present_primary(void)
     if (ow == SCREEN_W && oh == SCREEN_H) {
         g_pic_h = SCREEN_H;
         plat_present(px, SCREEN_W, SCREEN_H);
+#ifdef ASTRO_RGB565
+    } else if (!dir && rgb565_menu(px, ow, oh)) {
+        g_pic_h = oh;
+        plat_show_565();
+#endif
     } else {   /* reduced output: average the menu picture down (keeps thin font strokes) */
         scale_area(px, SCREEN_W, SCREEN_H, g_out, ow, oh);
         present_reduced(dir, "frame", ow, oh);
@@ -109,6 +118,18 @@ void video_present_primary(void)
  */
 void video_present_game(uint32_t frame_va)
 {
+#ifdef ASTRO_RGB565
+    int fw, fh;
+    video_output_size(&fw, &fh);
+    if (fw == GAME_W && settings.filter == FILTER_SHARP && !getenv("ASTRO_DUMP") &&
+        rgb565_game(&mem[frame_va], &mem[G_PALETTE_ENTRIES], fh, square_pixels())) {
+        g_frames++;
+        g_game = true;
+        g_pic_h = fh;
+        plat_show_565();
+        return;
+    }
+#endif
     static uint32_t rgb[GAME_W * GAME_H];
     uint32_t pal[256];
     for (int i = 0; i < 256; i++) {

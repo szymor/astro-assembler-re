@@ -53,11 +53,11 @@ bool plat_init(const char *title)
 void plat_shutdown(void) { report("headless"); }
 void plat_error(const char *message) { astro_log("%s", message); }
 
-void plat_present(const uint32_t *xrgb, int w, int h)
+static void show(const void *pixels, int w, int h, size_t size)
 {
     uint32_t dims[2] = {(uint32_t)w, (uint32_t)h};
     g_video_hash = astro_hash(g_video_hash, dims, sizeof dims);
-    g_video_hash = astro_hash(g_video_hash, xrgb, (size_t)w * (size_t)h * 4);
+    g_video_hash = astro_hash(g_video_hash, pixels, (size_t)w * (size_t)h * size);
     unsigned long frames = video_frame_count();
     if (g_every && frames % g_every == 0) report("at");
     if (frames >= g_limit) {
@@ -66,13 +66,32 @@ void plat_present(const uint32_t *xrgb, int w, int h)
     }
 }
 
+void plat_present(const uint32_t *xrgb, int w, int h) { show(xrgb, w, h, 4); }
+
+#ifdef ASTRO_RGB565
+/* A 320x240 16-bit screen, unless ASTRO_COLOR_DEPTH=32. */
+static uint16_t g_screen[320 * 240];
+uint16_t *plat_screen_565(int width, int height, int *pitch)
+{
+    if (settings.color_depth == 32 || width != 320 || height != 240) return NULL;
+    *pitch = width;
+    return g_screen;
+}
+void plat_show_565(void) { show(g_screen, 320, 240, 2); }
+#endif
+
 void plat_wait_frame(void)
 {
     if (!g_mix) return;
+#ifdef ASTRO_NO_FLOAT
+    int16_t q[2 * (MIX_RATE / 60)];
+    g_mix(q, MIX_RATE / 60);
+#else
     static float buf[2 * (MIX_RATE / 60)];
     int16_t q[2 * (MIX_RATE / 60)];
     g_mix(buf, MIX_RATE / 60);
     for (int i = 0; i < 2 * (MIX_RATE / 60); i++) q[i] = (int16_t)(buf[i] * 32767.0f);
+#endif
     g_audio_hash = astro_hash(g_audio_hash, q, sizeof q);
 }
 

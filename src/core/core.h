@@ -234,7 +234,11 @@ static inline void fill_dwords(uint32_t dst, uint32_t value, uint32_t n)
 #ifdef RT_DIFF
     if (rt_diff_active) rt_diff_note_range(dst, 4 * n);
 #endif
+#ifdef RT_ALIGNED_ACCESS
+    for (uint32_t i = 0; i < n; i++) rt_wr32(dst + 4 * i, value);
+#else
     for (uint32_t i = 0; i < n; i++) memcpy(&mem[dst + 4 * i], &value, 4);
+#endif
 }
 
 /* The general registers, for functions written as a translation of their
@@ -379,12 +383,33 @@ static inline void x86_popad(void)
  * rotate the register file); the FPU instruction pointer (0x10ac) is left at
  * `fistp`, the address of the FISTP.
  */
+#ifdef ASTRO_NO_FLOAT
+/* The same result in whole numbers, for processors without an FPU (a
+ * negative v gives 0, the low half of the "integer indefinite"). */
+static inline uint32_t isqrt_nearest(int32_t v)
+{
+    if (v <= 0) return 0;
+    uint32_t rest = (uint32_t)v, root = 0, bit = 1u << 30;
+    while (bit > rest) bit >>= 2;
+    for (; bit; bit >>= 2) {
+        if (rest >= root + bit) { rest -= root + bit; root = (root >> 1) + bit; }
+        else root >>= 1;
+    }
+    return root + (rest > root);                 /* above root + 1/2 */
+}
+#endif
 static inline uint32_t x87_isqrt(uint32_t at, int32_t v, uint32_t fistp)
 {
+#ifndef ASTRO_NO_FLOAT
     const double root = nearbyint(sqrt((double)v));
+#endif
     WR_F80(0x1170, RD_F80(0x1160));
     WR_REG(0x10ac, 4, fistp);
+#ifdef ASTRO_NO_FLOAT
+    const uint32_t r = isqrt_nearest(v);
+#else
     const uint32_t r = (uint32_t)(uint64_t)(int64_t)root;
+#endif
     wr32(at, r);
     return r;
 }
