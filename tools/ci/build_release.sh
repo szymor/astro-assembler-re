@@ -25,11 +25,17 @@ sdl_mingw_sha=ae41d22d9ce52214e9d691415caaa1205d9e3eedd0a903a87b0202dba73975c0
 retrofw_url=https://github.com/retrofw/retrofw.github.io/releases/download/v2.3/mipsel-RetroFW-linux-uclibc_sdk-buildroot.tar.gz
 retrofw_sha=8ceda398f9f4ba6d64c3c48c8699c0d6b2617090ca3a56db1a547ad7d5e0b80a
 
-# The checkout belongs to another user inside a container; accept it for the
-# git calls made from here only.
-export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0=$root
-
 die() { echo "build_release: $*" >&2; exit 1; }
+
+# The checkout belongs to another user inside a container; accept it for the
+# git calls made from here only. (In a file: the older git in the Miyoo images
+# ignores safe.directory in GIT_CONFIG_COUNT variables.)
+GIT_CONFIG_GLOBAL=$(mktemp)
+export GIT_CONFIG_GLOBAL
+trap 'rm -f "$GIT_CONFIG_GLOBAL"' EXIT
+printf '[safe]\n\tdirectory = %s\n' "$root" > "$GIT_CONFIG_GLOBAL"
+version=$(git -C "$root" describe --tags --exclude latest --always --dirty) || die "git gives no version"
+echo "version $version"
 
 fetch() {           # <url> <sha256> <folder>: download, check and unpack
     [ -d "$3" ] && return
@@ -59,7 +65,7 @@ compile() {         # <preset> [cmake options]
 package() {         # <platform> [make_package.py options]
     local stage
     stage=$(mktemp -d "$root/build/ci/pack.XXXXXX")
-    python3 "$root/tools/make_package.py" "$1" --no-assets --build-dir "$build" -o "$stage" "${@:2}"
+    python3 "$root/tools/make_package.py" "$1" --no-assets --version "$version" --build-dir "$build" -o "$stage" "${@:2}"
     mkdir -p "$out"
     local f
     f=$(echo "$stage"/astro-assembler-*)
