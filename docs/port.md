@@ -49,8 +49,7 @@ SDL 1.2 for the respective frontend. FLAC decoding uses the vendored
   SDL3 needs it. zlib and libgcc are linked statically.
 - **Visual Studio + vcpkg** (prepared, not tested here): with `VCPKG_ROOT`
   set, `cmake --preset msvc` then `cmake --build --preset msvc`; dependencies
-  come from `vcpkg.json`. The generated core compiles as plain C11 (no
-  compiler builtins), but its very large functions may take a while with MSVC.
+  come from `vcpkg.json`.
 - Windows builds contain the SDL3 and headless frontends.
 - The Windows headless build produces exactly the same frame and audio hashes
   as the Linux build for the same input script.
@@ -130,7 +129,8 @@ music; the Linux one uses its bundled SDL3.
 | `src/util.c` | Logging, UTF-8 file access (Windows-safe), per-user folder, BMP writer, hash |
 | `src/scale.c` | 4:3 rectangle and the software scaler (sharp/nearest/smooth) |
 | `src/replay.c` | Input recording and playback (`ASTRO_RECORD`, `ASTRO_REPLAY`) |
-| `src/core/` | Hand-written replacements of recompiled core functions (`replaced.h`; see recompiler.md) |
+| `src/fuzz.c` | The fuzz check: core functions called on random inputs (`ASTRO_FUZZ`; see recompiler.md) |
+| `src/core/` | The game itself: the assembly core rewritten in C (`replaced.h` lists its entry points; see recompiler.md) |
 | `src/frontend/*.c` | SDL3, SDL2, SDL1 and headless frontends; `bot.c` and `bot_goals.c`: astro-bot (search and goals) |
 
 ## Emulated memory
@@ -496,6 +496,7 @@ ctest --test-dir build/cmake -j8 --output-on-failure
 | `replay-joysticks` | two joysticks (scripted with `ASTRO_JOY`), chosen in Options > Controls: a two-player game with player 1 on joystick 2 and player 2 on joystick 1, then one with player 1 on keyboard 1 and player 2 on joystick 2 |
 | `replay-level2-start` … `replay-level6-start` | 70 s of each later level started with `ASTRO_LEVEL` (no state from earlier levels; on level 6 no player ship appears) |
 | `replay-ending` | the ending sequence to the game's own quit |
+| `fuzz-core` | 211 core functions on random inputs, for paths no recording takes (no expected hashes: it checks that nothing fails, and in the differential build that every call matches the generated version) |
 | `replay-full-<name>` | every `tests/replays/full/*.rec`, labelled `long` (`ctest -LE long` skips them); `bot-full-game` is astro-bot's playthrough of the whole game, the ending and a hall of fame entry; `bot-ships-13456` and `bot-ships-278` are its special-ship runs through level 5 (goals `ships`, and `ships:2` continued with `ships:7,8`), which between them fly ships 1-8 |
 
 Menu keys for writing `ASTRO_KEYS` scripts: Q/A (`10`/`1e`) move up/down,
@@ -560,18 +561,24 @@ START/OPTIONS menu, each sent once that screen was seen.
 
 ## Status
 
-Working: logos, title, hall of fame, menu navigation, level 1 gameplay (tiles,
-blended particles, sprites, 3D objects, explosions, scoring, lives), sound
-effects, music (title: track 3, levels: tracks 4/6/…/14, ending: 16),
-configuration load/save, quitting, the ending sequence, keyboard and gamepad
-controls (gamepad tested with a virtual SDL pad), all options submenus
-(controls, display, sound, difficulty). Levels 2 and 6 checked
-via `ASTRO_LEVEL`. All four frontends run into level 1 with music; the
-Windows build (MinGW) runs under Wine.
+The whole game works: logos, title, hall of fame, menus with all options
+submenus (controls, display, sound, difficulty), all six levels with their
+bosses, one and two players, the special ships, the ending, sound effects,
+music (title: track 3, levels: tracks 4/6/…/14, bosses 5/7/…/13 and 15,
+ending: 16), configuration load/save, keyboard and gamepad controls. The core
+is all hand-written C; the generated code is only the reference of the
+differential and profile builds.
 
-Not yet implemented:
+How far it has been checked:
 
+- the test suite plays the whole game through on every difficulty and with
+  two players, on Linux and with the Windows build under Wine
+- levels 1, 2 and 6 were also checked by eye, menus and level 1 side by side
+  with the original (above)
+- gamepads were tested with a virtual SDL pad
+
+Not done:
+
+- running the Windows build on a real Windows machine
 - MSVC build: prepared (`msvc` preset, `vcpkg.json`) but not tested
 - Windows builds of the SDL2/SDL1 frontends (not planned for now)
-- the long-term part of the hybrid plan: replacing generated core functions
-  with readable C, each checked against the headless hashes

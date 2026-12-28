@@ -16,7 +16,8 @@ project itself is a local, rebuildable cache (see "Rebuilding the database").
 
 The core's data is `0x46ff3c–0x52d1b0` (in `.data`). `WinMain` makes the core's
 **code** range (`0x408c44`, 0x3f163 bytes) read/write/execute with
-`VirtualProtect`, which suggests the core writes to its own code. Not checked yet.
+`VirtualProtect`, because the core writes to its own code (see "Self-modifying
+code").
 
 The core never calls Windows or DirectX directly. Everything platform-specific
 goes through the shell.
@@ -57,7 +58,7 @@ parameters:     g_shellParam (0x556aec), g_cdTrack (0x556b2c, word),
 `Sound_Stop`, `Sound_Prime*Set`, `CD_PlayTrack`, `CD_Stop`, `CD_Pause`,
 `CD_Resume`, `CDVol_Set`, `CDVol_Apply`, `App_PumpMessages`.
 
-This list is effectively the **platform API the port has to provide**.
+This list is the **platform API the port provides** (`src/callbacks.c`).
 
 ## Program flow
 
@@ -95,8 +96,9 @@ From direct calls only (`re/scripts/core_callgraph.py`):
 | Blitters (cmds 10–21) | 1 func each, ~5 KB | Unrolled pixel-format conversion; never run in the port (`re/unreachable.tsv`) |
 
 705 of 1241 core functions are reachable through direct calls. The rest are
-reached through the ~450 code pointers stored in `.data`, most likely entity
-behaviour and script-opcode handlers. That is Phase 3 territory.
+reached through the ~450 code pointers stored in `.data`: handlers for hits,
+deaths, pickups, weapons, menus and sounds. [recompiler.md](recompiler.md)
+lists what the C in `src/core` covers, by address.
 
 ## Display
 
@@ -144,7 +146,7 @@ bytes, which changes the operation itself. See
 `Video_MeasureRefresh` times 64 vertical blanks and `Video_WaitFrame` waits for
 the next one. The core reads no timer, so **one logic tick = one presented
 frame, and game speed follows the refresh rate of the chosen mode**. The port
-needs a fixed tick rate. Which one the game was tuned for is still open.
+runs at a fixed 60 Hz (decided; see [port.md](port.md), "Timing").
 
 ## Sound and music
 

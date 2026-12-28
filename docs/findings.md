@@ -19,7 +19,7 @@
 | `ASTRO.exe` | PE32 i386 GUI, MSVC 5 (linker 5.0), debug CRT, incremental linking |
 | `Portada/Logo1-3/Fondo1-2/Final1-2/Letras/Naves.bmp` | 640×480 24-bit BMP |
 | `Game.dat`, `Level1-6.dat` | 8-bit palette-indexed RLE sprites (see below) |
-| `Menu.dat` | Unknown, 970 200 bytes, starts with zero runs |
+| `Menu.dat` | Format not worked out, 970 200 bytes, starts with zero runs |
 | `Manual.pdf` | 8 pages, German text with English headings |
 | `icon1.ico` | 32×32 icon |
 
@@ -32,7 +32,7 @@ The original project folder was
 - Imports: KERNEL32, USER32, GDI32, ole32, DDRAW, DINPUT, DSOUND, WINMM.
 - Needs DirectX 7 (`"This application requires DirectX 7 or later."`),
   uses `IDirectDraw2`.
-- Sections: `.text` 0x69558, `.data` 0xE8600 (large, probably level tables),
+- Sections: `.text` 0x69558, `.data` 0xE8600 (palettes, level scripts, tables),
   `.rsrc` 0x3BEFE1 (mostly WAVs).
 - Entry `0x00458f30` (CRT start-up) → `WinMain` at `0x004023e0`.
 - A 30 KB C++ shell plus a **250 KB hand-written assembly core** that holds
@@ -63,8 +63,8 @@ u8  pixels[count]
 FE FF         ; end of line
 ```
 
-Still unknown: how frames are split, frame sizes and hotspots, and where
-the palette is (probably the exe or a BMP).
+The frames have no header: the program knows their sizes. The palettes
+are in `ASTRO.exe`. [formats.md](formats.md) has the full description.
 
 ## Gameplay (from the manual)
 

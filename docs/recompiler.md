@@ -2,8 +2,8 @@
 
 Part of the hybrid porting strategy (see [plan.md](plan.md)): the hand-written
 assembly core (`0x408c44–0x447da7`) is translated to C mechanically, so the
-port is bit-exact from the start. Generated functions are later replaced one by
-one with readable C, each checked against the generated version.
+port was bit-exact from the start. The generated functions were then replaced
+with readable C, checked against the generated version.
 
 **The generated C is derived from `ASTRO.exe` and must never be committed.**
 It is produced at build time into `build/recomp/` (git-ignored), like the
@@ -112,7 +112,7 @@ only maps about 40 p-code operations to C.
 Building the test:
 
 ```bash
-gcc -O1 -std=c11 -w -Ire/recomp -Ibuild/recomp/gen -Isrc/core re/recomp/recomp_rt.c re/recomp/test_proto.c src/core/*.c build/recomp/gen/gen_*.c -lm -o build/recomp/test_full
+gcc -O1 -std=c11 -w -DASTRO_GENERATED -Ire/recomp -Ibuild/recomp/gen -Isrc/core re/recomp/recomp_rt.c re/recomp/test_proto.c src/core/*.c build/recomp/gen/gen_*.c -lm -o build/recomp/test_full
 ```
 
 ```bash
@@ -121,14 +121,16 @@ build/recomp/test_full assets
 
 ## Replacing generated functions with hand-written C
 
-The second half of the hybrid plan: generated functions are replaced one by
-one with readable C, each checked against the generated version.
+The second half of the hybrid plan, finished on 2026-12-23: the generated
+functions were replaced with readable C, checked against the generated version.
 
-This section describes stage B of the plan ([plan.md](plan.md), Phase 3):
+It went in two stages ([plan.md](plan.md), Phase 3). Stage B made
 register-exact replacements, checked on every call. It stopped on 2026-11-28
 in favour of stage C, rewriting whole subsystems into plain C checked by the
-game state after each subsystem call; the machinery below (differential
-build, fuzz check, coverage and profiling builds) carries over.
+game state after each subsystem call, with the same machinery (differential
+build, fuzz check, coverage and profiling builds). `replaced.h` now lists 308
+entry points: 165 register-exact, 135 checked by the game state and 8
+dispatchers. The rest of the core is plain C below them.
 
 - **Where**: `src/core/`. `replaced.h` lists the replaced functions
   (`HAND(<hex>, <name>)`); each is written as `HAND_FN(<hex>) { ... }`
@@ -137,26 +139,21 @@ build, fuzz check, coverage and profiling builds) carries over.
 - **How it is linked in**: the recompiler generates listed functions as
   `ref_<hex>` instead of `f_<hex>`, so every direct, tail and computed call
   reaches the hand-written `f_<hex>`.
-- **What the default build leaves out**: the function table for computed
-  calls (`gen_table.c`) lists, outside the differential build, only the
-  functions whose address the original stores (any 4-byte value in the code or
-  data image equal to an entry: 500 of 1 272). The generated code is compiled
-  one section per function and linked with `--gc-sections` (`/OPT:REF` with
-  MSVC), so the linker drops what nothing reaches: all `ref_` functions and
-  the generated functions only the replaced code called (104 so far, among them
-  the whole background but two starfield routines whose addresses sit in a
-  data table, and the players' movement, ship drawing, weapons, fire
-  handlers, beams and contacts). On 64-bit Windows the generated code is compiled without
-  unwind tables, whose entries would otherwise keep every function.
+- **What the builds link**: the default build has no generated code. The
+  profile build links it with a function table for computed calls
+  (`gen_table.c`) of only the functions whose address the original stores
+  (any 4-byte value in the code or data image equal to an entry), one section
+  per function and `--gc-sections` (`/OPT:REF` with MSVC), so the linker drops
+  what nothing reaches. The differential build's table has every function.
 - **Unreachable functions**: functions that cannot run in the port are
   listed in `re/unreachable.tsv` (address, name, and why: e.g. a core command
   the port never issues, whose handler's address is stored only in the
   command table). `recomp.py --unreachable` generates each as
   `f_<hex>(void) { rt_unreachable(0x<hex>u); }`, which aborts with the
   address: the table row stays valid, any test that reaches the function
-  fails, and the functions only it called leave the default build through
-  the linker. The differential build keeps the generated code, since the
-  generated reference versions of hand-written functions may still call a
+  fails, and the functions only it called are dropped by the linker. Most of
+  the 802 are routines the C has superseded. The differential build keeps
+  the generated code, since the generated reference versions of hand-written functions may still call a
   function the C has superseded (e.g. the moving objects' hit handlers). A
   function cannot be both replaced and unreachable.
 - **What it must do**: leave exactly what the original instructions left:
@@ -279,20 +276,13 @@ build, fuzz check, coverage and profiling builds) carries over.
   alone does not poison it.
 - **Limits**: a function nobody calls in any recording cannot be checked, so
   it is not kept unless the fuzz check below calls it (`0x40b866`, `0x4422c2`).
-- **What is left** (survey of 2026-11-27, `ASTRO_PROFILE` below): of 1 272
-  functions 1 106 are still generated, about 660 of them called in the
-  recordings. Few have anything in the way: none of the obstacles once
-  expected stops a replacement. Self-modifying code is read from (and patched
-  into) the code bytes in emulated memory, the x87 square root has a helper
-  (`x87_isqrt`, which leaves the FPU registers as the p-code does), recursion
-  and jumps into other functions are calls (`HAND_CALL`, or a plain call and
-  return for a jump), and jump tables are switches. Of the functions with such
-  features, these are still generated: two that patch or read patched code
-  (`0x44413a`
-  in the menu; `0x442b14`, never called, since rewritten in `disc.c`), and 16 menu functions with jump tables
-  (11 never called). 137 functions share instructions with a neighbour, which
-  only means the generated code has copies; the hand-written one replaces its
-  own entry.
+- **Awkward code**: none of the obstacles once expected stopped a
+  replacement. Self-modifying code is read from (and patched into) the code
+  bytes in emulated memory, the x87 square root has a helper (`x87_isqrt`,
+  which leaves the FPU registers as the p-code does), recursion and jumps
+  into other functions are calls (`HAND_CALL`, or a plain call and return for
+  a jump), and jump tables are switches. 137 functions share instructions
+  with a neighbour, which only means the generated code has copies.
 - **Call counts** (`cmake -DASTRO_PROFILE=ON`): every generated function
   starts with `RT_ENTER(<address>)`, empty in normal builds; in a profiling
   build it counts the calls, and at exit the counts are appended to the file
@@ -302,31 +292,30 @@ build, fuzz check, coverage and profiling builds) carries over.
   build (`cmake --preset coverage && cmake --build --preset coverage -j`, then
   `ctest` in `build/coverage` and `gcov -b` on the `.gcda` files in
   `build/coverage/CMakeFiles/astro_core.dir/src/core`) instruments only the
-  hand-written sources. The 14 recordings alone (measured 2026-11-26) reach
-  every line and branch of 145 of the 189 functions and helpers: some lists
-  are always empty (eight per-frame steps only ever took their early exit),
-  some tables never full, some pointers never null.
+  hand-written sources. The 24 recordings of 2026-12-24 together, without
+  the fuzz check, ran all but 754 of its 13 447 lines (two recordings since
+  run some more). Many of the rest are register-level entries that only
+  generated code calls, others rare situations the fuzz check runs (plan.md,
+  "Coverage").
 - **Fuzz check** (`src/fuzz.c`, test `fuzz-core`): `ASTRO_FUZZ=all` (or a
-  comma-separated list of names) calls 138 hand-written functions on random but
+  comma-separated list of names) calls 211 hand-written functions on random but
   consistent inputs after the shell's start-up and exits: their tables are
   filled with edge values (counts matching the live entries, a free slot where
   the code scans for one, full tables, null path offsets, non-zero divisors).
   In the differential build every call is compared with the generated version;
   `ASTRO_FUZZ_ITER` (default 2000, the test uses 5000) and `ASTRO_FUZZ_SEED`
-  vary the run. It found two differences no recording reaches:
-  `Core_FindEntryOrFree` overwrote ESI when the table is full (the original
-  jumps out before setting it), and `Core_FillRandomPairs` left the carry of
-  its `ADD AX, BX` instead of that of `ADD EBP, 2`. With it, 175 of the 189
-  are fully covered (measured 2026-11-27). Still not reached: three edge cases
-  of the blitters (a silhouette entirely right of the screen, zero-length lines
-  and runs in `Core_DrawSpriteRemap`), one condition that cannot be true
-  (`Core_InsertRank`: the count after the DEC is never negative), and paths not
-  expected to run: the unwinding after a call whose callee returned elsewhere
+  vary the run. Early on it found two differences no recording reaches, in
+  `Core_FindEntryOrFree` (ESI overwritten when the table is full) and
+  `Core_FillRandomPairs` (the carry of the wrong addition). Not expected to
+  run at all: the unwinding after a call whose callee returned elsewhere
   (`HAND_CALL`), the divide-overflow abort in `Core_PlayerDistance`, and the
   startup list mismatch.
 
-Replaced so far (counts are of the hand-written side's calls, including
-those inside the checks of other replaced functions):
+### Stage B replacements
+
+The register-exact replacements (counts are of the hand-written side's calls, including
+those inside the checks of other replaced functions; measured when each was
+written):
 
 | Address | Name | File | Checked on |
 |---|---|---|---|
@@ -395,8 +384,7 @@ Whole subsystems in plain C, checked by the game state (`HAND_STATE`, see
 functions below them are plain C and no longer listed, and the register-exact
 functions they superseded were removed.
 
-Plain C calls a function that is still register-level (generated or
-register-exact) by setting the registers the callee reads and calling
+Plain C calls a function that is still register-level by setting the registers the callee reads and calling
 `core_call` (`core.h`), which pushes the original return address and stops if
 the callee returns anywhere else.
 
@@ -448,13 +436,13 @@ the callee returns anywhere else.
 | `0x408d06` .. `0x408ea0` | `Core_Cmd01_Level1` .. `Core_Cmd06_Level6` | `levelsetup.c` | a level: memory prefaulted with its sound set primed, its set-up, its CD track, the level run (`Core_RunLevel`), the CD stopped. Not checked themselves (`HAND_UNCHECKED`, see "Dispatchers") | the recordings' end hashes |
 | `0x416c81`, `0x416ca5`, `0x416cc9`, `0x4184aa`, `0x418518`, `0x440000`, `0x41aec5`, `0x41aee4`, `0x447104`, `0x44781d`, `0x447841`, `0x44786b`, `0x447895`, `0x4479e1`, `0x447b34`, `0x447b5e`, `0x447bb6`, `0x447d17`, `0x447d3b`, `0x447d5f`, `0x447d83` | `Core_PollJoy01/10/11`, `Ship8_Fire1/2`, `Core_Ret440000`, `Satellites_PlaceP1/P2`, `Sound_PlayEdx`, `Sound_StartSequence`, `Sound_Play49` .. `Sound_Play00` | `small.c`, `weapons.c`, `sound.c` | the last generated entries, each reached only through an address in the data: the other three joystick polls (stick and slot, then the shell's poll), ship 8's fire handlers and a RET whose address is a value in the data (bare RETs), the satellites' placing handlers (the satellite at EDI to player 1's or 2's ship + (4, 0xc)), the sound by the id in EDX, a sequence of sounds started (PUSHAD / POPAD; its free entry `0x446fa0` plain C now, stubbed) and eleven more sound helpers in the table of `sound.c` (register-exact) | recordings (the three joystick polls in `replay-joysticks`, 1 342 to 4 274 calls each; ship 8's first fire handler, 28 259 calls, and seven of the sounds in `bot-ships-278`; not checked there: ship 8's second, the RET, the satellites' handlers, three sounds); fuzz inputs: registers, the satellite records and the ships' positions, the sound list made to differ, the sequences in use. Of 165 planted bugs, 125 are caught (one only after the list was made to differ); the 40 missed: 12 return addresses, 10 renamed entries (unused functions), 8 in older lines of the same text that no row runs, 7 widths of EBP (restored by POPAD), 3 equivalent (a CLC after a compare with 0, the INC's overflow at a count that stays under 11) |
 
-## Known gaps / next steps
+## Known gaps
+
+Both concern only the reference builds:
 
 - **Compile time / speed**: flags are written to `cpu.r` after every
   instruction even when dead. A flag-liveness pass in `recomp.py` would remove
   most of that code.
-- **Reference testing**: an x86 emulator (e.g. the Unicorn engine, not
-  installed) would allow differential tests of every function against the
-  original machine code.
-- **Host layer**: `host_shell_call()` and the memory/stack/arena setup are the
-  next piece: the SDL3 shell.
+- **Reference testing**: an x86 emulator (e.g. the Unicorn engine) would allow
+  differential tests of the generated functions against the original machine
+  code.

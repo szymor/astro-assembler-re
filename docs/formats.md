@@ -1,8 +1,10 @@
 # Data formats
 
-Status: Phase 2, first pass. The sprite encoding, palettes and memory layout
-are confirmed by rendering. Descriptor tables, MENU.DAT and the non-sprite
-regions of the `.DAT` files are still open.
+The sprite encoding, palettes and memory layout are confirmed by rendering,
+the level scripts by parsing all of them. Descriptor tables, MENU.DAT and
+parts of the non-sprite regions of the `.DAT` files are not documented; the
+port does not need them to be, as it uses the files unchanged (see "Still
+open").
 
 ## Memory layout at runtime
 
@@ -204,7 +206,7 @@ so the port has to keep those variables bit-exact.
 
 - Sprite descriptor tables (sizes, hotspots) and the full sprite catalogue
 - Collision masks: which sprites have them
-- Rest of the non-sprite level data (tile maps, scripts' data)
+- Rest of the non-sprite level data (tile maps), the directories in GAME.DAT
 - MENU.DAT (66 distinct byte values, mostly 0 and 255, not RLE, not a plain image)
 
 ## Packaged assets (`tools/package_assets.py`)
