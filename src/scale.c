@@ -1,6 +1,7 @@
 #include "scale.h"
 
 #include <stdlib.h>
+#include <string.h>
 
 void scale_place(int ow, int oh, int num, int den, bool display_4_3, int *x, int *y, int *w, int *h)
 {
@@ -45,6 +46,11 @@ void scale_xrgb(const uint32_t *src, int sw, int sh, uint32_t *dst, int pitch,
                 int dx, int dy, int dw, int dh, scale_filter f)
 {
     if (dw <= 0 || dh <= 0) return;
+    if (dw == sw && dh == sh) {                          /* same size: every filter copies */
+        for (int y = 0; y < dh; y++)
+            memcpy(dst + (size_t)(dy + y) * (size_t)pitch + dx, src + (size_t)y * (size_t)sw, (size_t)dw * 4);
+        return;
+    }
     tap *tx = malloc(sizeof(tap) * (size_t)dw), *ty = malloc(sizeof(tap) * (size_t)dh);
     if (!tx || !ty) { free(tx); free(ty); return; }
     build_taps(tx, dw, sw, f);
@@ -103,18 +109,63 @@ static uint32_t area_pixel(const uint32_t *p, size_t stride, const area_tap *t)
     return (r >> 16) << 16 | (g >> 16) << 8 | (b >> 16);
 }
 
+/* The mean of two pixels, each channel rounded up (as area_pixel does with two
+ * equal weights); the top byte is ignored. */
+static inline uint32_t mean2(uint32_t a, uint32_t b)
+{
+    return ((a | b) & 0xffffff) - (((a ^ b) & 0xfefefe) >> 1);
+}
+
+/* Half the size both ways: pairs along the row first, then the two rows, each
+ * rounded, as the two passes of scale_area. */
+static void scale_half(const uint32_t *restrict src, int sw, uint32_t *restrict dst, int dw, int dh)
+{
+    for (int y = 0; y < dh; y++) {
+        const uint32_t *r0 = src + 2 * (size_t)y * (size_t)sw, *r1 = r0 + sw;
+        uint32_t *out = dst + (size_t)y * (size_t)dw;
+        for (int x = 0; x < dw; x++)
+            out[x] = mean2(mean2(r0[2 * x], r0[2 * x + 1]), mean2(r1[2 * x], r1[2 * x + 1]));
+    }
+}
+
+/* One output row from two source rows, as area_pixel with these weights. */
+static void blend_rows(uint32_t *restrict out, const uint32_t *restrict a, const uint32_t *restrict b,
+                       int n, uint32_t wa, uint32_t wb)
+{
+    for (int x = 0; x < n; x++) {
+        uint32_t p = a[x], q = b[x];
+        uint32_t red = (p >> 16 & 0xff) * wa + (q >> 16 & 0xff) * wb + 0x8000;
+        uint32_t green = (p >> 8 & 0xff) * wa + (q >> 8 & 0xff) * wb + 0x8000;
+        uint32_t blue = (p & 0xff) * wa + (q & 0xff) * wb + 0x8000;
+        out[x] = (red >> 16) << 16 | (green >> 16) << 8 | blue >> 16;
+    }
+}
+
 void scale_area(const uint32_t *src, int sw, int sh, uint32_t *dst, int dw, int dh)
 {
+    if (sw == 2 * dw && sh == 2 * dh) { scale_half(src, sw, dst, dw, dh); return; }
     area_tap *tx = malloc(sizeof(area_tap) * (size_t)dw), *ty = malloc(sizeof(area_tap) * (size_t)dh);
-    uint32_t *tmp = malloc(sizeof(uint32_t) * (size_t)dw * (size_t)sh);
-    if (!tx || !ty || !tmp) { free(tx); free(ty); free(tmp); return; }
-    build_area_taps(tx, dw, sw);
+    uint32_t *tmp = dw == sw ? NULL : malloc(sizeof(uint32_t) * (size_t)dw * (size_t)sh);
+    if (!tx || !ty || (dw != sw && !tmp)) { free(tx); free(ty); free(tmp); return; }
     build_area_taps(ty, dh, sh);
-    for (int y = 0; y < sh; y++)                                     /* horizontal pass */
-        for (int x = 0; x < dw; x++)
-            tmp[(size_t)y * (size_t)dw + (size_t)x] = area_pixel(src + (size_t)y * (size_t)sw, 1, &tx[x]);
-    for (int y = 0; y < dh; y++)                                     /* vertical pass */
-        for (int x = 0; x < dw; x++)
-            dst[(size_t)y * (size_t)dw + (size_t)x] = area_pixel(tmp + x, (size_t)dw, &ty[y]);
+    if (tmp) {                                                       /* horizontal pass */
+        build_area_taps(tx, dw, sw);
+        for (int y = 0; y < sh; y++)
+            for (int x = 0; x < dw; x++)
+                tmp[(size_t)y * (size_t)dw + (size_t)x] = area_pixel(src + (size_t)y * (size_t)sw, 1, &tx[x]);
+    }
+    const uint32_t *in = tmp ? tmp : src;
+    for (int y = 0; y < dh; y++) {                                   /* vertical pass */
+        const area_tap *t = &ty[y];
+        const uint32_t *r0 = in + (size_t)t->first * (size_t)dw;
+        uint32_t *out = dst + (size_t)y * (size_t)dw;
+        if (t->count == 1) {                                         /* inside one row: copied */
+            for (int x = 0; x < dw; x++) out[x] = r0[x] & 0xffffff;
+        } else if (t->count == 2) {                                  /* straddles two */
+            blend_rows(out, r0, r0 + dw, dw, t->w[0], t->w[1]);
+        } else {
+            for (int x = 0; x < dw; x++) out[x] = area_pixel(in + x, (size_t)dw, t);
+        }
+    }
     free(tx); free(ty); free(tmp);
 }

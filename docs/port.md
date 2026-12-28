@@ -205,7 +205,10 @@ handhelds) with `exclusive = 1`. The original's mode list started at
   (`video_picture_aspect`, `scale_place`). So all frontends show the same
   thing, and `gameplay_aspect` does not change the pictures or the headless
   hashes at 640x480. Averaging (not point sampling) keeps the thin strokes of
-  the menu font legible at 320x240.
+  the menu font legible at 320x240. The steps this resolution uses have
+  their own fast paths in `scale.c`, with the same pixels as the general
+  code: menus halved, rows copied or blended for 200 → 240 lines, and a plain
+  copy when the picture already has the output's size (a 320x240 screen).
 - Higher resolutions are not needed as settings: the frontend scales the
   picture (GPU in SDL3/SDL2, software scaler in SDL1), which covers what the
   original's 800×600 and 1024×768 modes did.

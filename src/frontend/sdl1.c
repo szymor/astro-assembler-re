@@ -168,7 +168,7 @@ void plat_present(const uint32_t *xrgb, int sw, int sh)
     }
     int x = 0, y = 0, w = s->w, h = s->h;   /* exact exclusive mode: the display shows all of it */
     if (!(excl && g_excl_exact[kind])) scale_place(s->w, s->h, an, ad, excl, &x, &y, &w, &h);
-    SDL_FillRect(s, NULL, 0);
+    if (x || y || w != s->w || h != s->h) SDL_FillRect(s, NULL, 0);   /* bars around the picture */
     bool direct = s->format->BytesPerPixel == 4 && s->format->Rmask == 0xff0000 &&
                   s->format->Gmask == 0x00ff00 && s->format->Bmask == 0x0000ff;
     if (SDL_MUSTLOCK(s) && SDL_LockSurface(s) != 0) return;
