@@ -116,10 +116,13 @@ What was measured on the PC:
 - game memory and sounds take about 21 MB in the menus and 15 MB in level 1,
   before the program, its libraries and the system
 
-**Not tried on a device**: the `miyoo` preset has never been run, since the
-SDK was not at hand. The sources were compiled for ARMv5 with Clang (not
-linked), and everything else was tested on the PC. Speed, free memory and the
-buttons on real hardware are open.
+**Not tried on a device.** The `miyoo` preset builds with the SDKs of MiyooCFW
+2.0.0-beta-2, uClibc and musl. Its core with the headless frontend
+(`-DASTRO_HEADLESS=ON`), run under `qemu-arm` (ARM926), gives the expected
+`handheld` pictures and sound for six recordings (level 1 in both resolutions,
+starts of levels 3 and 5, menus, ending). QEMU does not check alignment like
+the real processor. The SDL 1.2 frontend, speed, free memory and the buttons
+on real hardware are open.
 
 ### Packages
 
@@ -136,7 +139,11 @@ python3 tools/make_package.py windows
 
 `python3 tools/make_package.py miyoo` makes the handheld one from
 `build/miyoo`: a `.zip` of about 150 MB whose music is converted to 22050 Hz
-with ffmpeg (`--music-rate 44100` keeps it).
+with ffmpeg (`--music-rate 44100` keeps it). `--libc uclibc` or `--libc musl`
+adds the firmware's C library to the name.
+
+`--no-assets` packs the program alone; the README in it says how to add the
+`assets` folder.
 
 Output in `dist/`: `astro-assembler-<git describe>-linux-x86_64.tar.gz`
 (from `build/cmake`) or `…-windows-x86_64.zip` (from `build/mingw`), about
@@ -167,6 +174,35 @@ redistribution.
 Checked: both packages unpacked elsewhere and started from another
 directory without arguments (Windows under Wine) run into level 1 with
 music; the Linux one uses its bundled SDL3.
+
+### Automatic builds
+
+`.github/workflows/build.yml` builds four packages without game data, and
+compiles the `handheld` and `compact` presets, on every push to `master`,
+pull request and manual start. On `master` the packages then replace the files
+of the [`latest`](https://github.com/szymor/astro-assembler-re/releases/tag/latest)
+release, so its download links stay the same. The tag `latest` moves along;
+package versions ignore it. It is the repository's main ("Latest") release.
+
+| Target | Container | Package |
+|---|---|---|
+| `linux` | `ubuntu:22.04` (needs glibc 2.34), SDL3 built from source | `astro-assembler-linux.tar.gz` |
+| `windows` | `ubuntu:24.04`, MinGW-w64, SDL3's own MinGW build | `astro-assembler-windows.zip` |
+| `miyoo-uclibc` | `miyoocfw/toolchain-shared-uclibc:2.0.0-beta-2` | `astro-assembler-miyoo-uclibc.zip` |
+| `miyoo-musl` | `miyoocfw/toolchain-shared-musl:2.0.0-beta-2` | `astro-assembler-miyoo-musl.zip` |
+
+The images are the SDKs of the latest released MiyooCFW, fixed by their
+digests in the workflow. uClibc programs do not run on the musl firmware, or
+the other way round. All the work is in `tools/ci/build_release.sh`, which runs
+the same way here (`docker` works like `podman`), with the output in `dist/ci/`:
+
+```bash
+podman run --rm -v .:/src -w /src docker.io/miyoocfw/toolchain-shared-uclibc:2.0.0-beta-2 sh -c "apt-get update && apt-get install -y cmake && tools/ci/build_release.sh miyoo-uclibc"
+```
+
+The packages each container needs are listed in the workflow.
+
+The regression tests need the game data and so run only locally.
 
 ## Source layout
 

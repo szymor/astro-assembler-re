@@ -631,8 +631,11 @@ Order from here:
 - [x] libFLAC replaced by vendored dr_flac; PNG via zlib; no SDL in common code
 - [x] Windows: MinGW-w64 cross-build tested under Wine (hashes identical to
       Linux); MSVC + vcpkg preset prepared, untested
-- [ ] Bittboy (MiyooCFW): build options, `miyoo` preset and package prepared and
-      tested on the PC; not yet built with the SDK or run on a device
+- [ ] Bittboy (MiyooCFW): build options, `miyoo` preset and package built
+      with the SDK (uClibc and musl), core checked under QEMU; not yet run on a
+      device
+- [x] Automatic builds on GitHub: Linux, Windows and Bittboy packages without
+      game data in the `latest` release
 
 ### Survey that led to the hybrid decision (2026-11-23)
 

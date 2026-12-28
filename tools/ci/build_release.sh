@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+# Build one release package without game data, as the GitHub workflow does
+# (.github/workflows/build.yml). Runs inside the target's container, see
+# docs/port.md, "Automatic builds":
+#
+#   tools/ci/build_release.sh linux|windows|miyoo-uclibc|miyoo-musl
+#
+# Output: dist/ci/astro-assembler-<target>.tar.gz or .zip. The folder inside
+# carries the version. JOBS: parallel compile jobs (default: all processors).
+set -euo pipefail
+
+target=${1:?usage: build_release.sh linux|windows|miyoo-uclibc|miyoo-musl}
+root=$(cd "$(dirname "$0")/../.." && pwd)
+build=$root/build/ci/$target
+out=$root/dist/ci
+jobs=${JOBS:-$(nproc)}
+
+# SDL3 for the PC packages, checked against these sums.
+sdl_version=3.4.22
+sdl_src_sha=60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427
+sdl_mingw_sha=ae41d22d9ce52214e9d691415caaa1205d9e3eedd0a903a87b0202dba73975c0
+
+# The checkout belongs to another user inside a container; accept it for the
+# git calls made from here only.
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0=$root
+
+die() { echo "build_release: $*" >&2; exit 1; }
+
+fetch_sdl() {       # <file name> <sha256>: unpack into $sdl
+    sdl=$root/build/ci/$1
+    [ -d "$sdl" ] && return
+    mkdir -p "$root/build/ci"
+    local tmp
+    tmp=$(mktemp -d "$root/build/ci/sdl.XXXXXX")
+    curl -fsSL --retry 3 -o "$tmp/sdl.tar.gz" \
+        "https://github.com/libsdl-org/SDL/releases/download/release-$sdl_version/$1.tar.gz"
+    echo "$2  $tmp/sdl.tar.gz" | sha256sum -c - || die "wrong checksum for $1"
+    mkdir "$tmp/src"
+    tar -xzf "$tmp/sdl.tar.gz" -C "$tmp/src" --strip-components=1
+    mv "$tmp/src" "$sdl"
+    rm -r "$tmp"
+}
+
+compile() {         # <preset> [cmake options]
+    local preset=$1
+    shift
+    cmake -S "$root" --preset "$preset" -B "$build" "$@"
+    cmake --build "$build" -j "$jobs"
+}
+
+package() {         # <platform> [make_package.py options]
+    local stage
+    stage=$(mktemp -d "$root/build/ci/pack.XXXXXX")
+    python3 "$root/tools/make_package.py" "$1" --no-assets --build-dir "$build" -o "$stage" "${@:2}"
+    mkdir -p "$out"
+    local f
+    f=$(echo "$stage"/astro-assembler-*)
+    case $f in
+        *.tar.gz) mv "$f" "$out/astro-assembler-$target.tar.gz" ;;
+        *.zip) mv "$f" "$out/astro-assembler-$target.zip" ;;
+        *) die "no package made" ;;
+    esac
+    rmdir "$stage"
+}
+
+# The program must be for the handheld's processor (ARMv5, no FPU) and need
+# only libraries that the firmware's SDK has.
+check_miyoo() {     # <program> <libc>
+    local re=/opt/miyoo/bin/arm-linux-readelf sysroot lib
+    [ -f "$1" ] || die "$1 was not built (no SDL 1.2 in the SDK?)"
+    sysroot=$(/opt/miyoo/bin/arm-linux-gcc --print-sysroot)
+    $re -A "$1" | grep -E 'Tag_CPU_arch:|Tag_FP_arch|Tag_ABI_VFP_args' || true
+    $re -A "$1" | grep -q 'Tag_CPU_arch: v5TE' || die "not an ARMv5TE program"
+    if $re -A "$1" | grep -qE 'Tag_FP_arch|Tag_ABI_VFP_args'; then die "uses an FPU"; fi
+    $re -l "$1" | grep -i "interpreter: .*$2" || die "not linked for $2"
+    for lib in $($re -d "$1" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p'); do
+        [ -e "$sysroot/lib/$lib" ] || [ -e "$sysroot/usr/lib/$lib" ] || die "$lib is not in the SDK"
+        echo "needs $lib"
+    done
+}
+
+case $target in
+linux)
+    fetch_sdl SDL3-$sdl_version $sdl_src_sha
+    if [ ! -e "$sdl/install/lib/libSDL3.so.0" ]; then
+        cmake -S "$sdl" -B "$sdl/build" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_LIBDIR=lib \
+            -DCMAKE_INSTALL_PREFIX="$sdl/install" -DSDL_STATIC=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF
+        cmake --build "$sdl/build" -j "$jobs"
+        cmake --install "$sdl/build" >/dev/null
+    fi
+    compile linux -DCMAKE_PREFIX_PATH="$sdl/install" -DASTRO_SDL2=OFF -DASTRO_SDL1=OFF
+    package linux --sdl-license "$sdl/LICENSE.txt"
+    tar -tzf "$out/astro-assembler-linux.tar.gz" | grep -q '/lib/libSDL3.so.0$' || die "SDL3 is not in the package"
+    ;;
+windows)
+    fetch_sdl SDL3-devel-$sdl_version-mingw $sdl_mingw_sha
+    compile mingw "-DMINGW_ROOT=/usr/x86_64-w64-mingw32;$sdl/x86_64-w64-mingw32"
+    package windows --sdl-license "$sdl/LICENSE.txt"
+    ;;
+miyoo-uclibc | miyoo-musl)
+    compile miyoo
+    check_miyoo "$build/astro-sdl1" "${target#miyoo-}"
+    package miyoo --libc "${target#miyoo-}"
+    ;;
+*)
+    die "unknown target $target"
+    ;;
+esac
+ls -l "$out"/astro-assembler-"$target".*

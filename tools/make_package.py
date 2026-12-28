@@ -21,10 +21,16 @@ The package contains the original game's data and code derived from
 ASTRO.exe (the recompiled core): it is for the owner of the game who built it,
 not for redistribution.
 
+--no-assets packs the program alone, without any game data (the automatic
+builds on GitHub, tools/ci/build_release.sh); its README.txt says how to add
+the assets folder.
+
 Usage:
   python3 tools/make_package.py linux               # from build/cmake
   python3 tools/make_package.py windows             # from build/mingw
   python3 tools/make_package.py miyoo               # from build/miyoo (Bittboy)
+  python3 tools/make_package.py miyoo --libc musl   # the same, named for musl firmware
+  python3 tools/make_package.py linux --no-assets   # the program without the game data
   python3 tools/make_package.py linux --build-dir build/x --frontends astro,astro-sdl2
 """
 
@@ -56,7 +62,7 @@ SDL_LICENSES = {
                 "/usr/x86_64-w64-mingw32/share/licenses/SDL3/LICENSE.txt"],
 }
 ZLIB_LICENSES = ["/usr/share/licenses/zlib/LICENSE", "/usr/share/licenses/mingw-w64-zlib/LICENSE",
-                 "/usr/share/doc/zlib1g/copyright"]
+                 "/usr/share/doc/libz-mingw-w64-dev/copyright", "/usr/share/doc/zlib1g/copyright"]
 
 
 def fail(msg: str) -> None:
@@ -69,7 +75,8 @@ def run(cmd: list[str]) -> str:
 
 def git_version() -> str:
     try:
-        return run(["git", "-C", str(ROOT), "describe", "--tags", "--always", "--dirty"]).strip()
+        return run(["git", "-C", str(ROOT), "describe", "--tags", "--exclude", "latest",
+                    "--always", "--dirty"]).strip()
     except (OSError, subprocess.CalledProcessError):
         return "dev"
 
@@ -160,7 +167,17 @@ def convert_music(assets: Path, rate: int) -> None:
     (assets / "manifest.json").write_text(json.dumps(manifest, indent=1) + "\n")
 
 
-README_MIYOO = """Astro Assembler - port, version {version}, for MiyooCFW handhelds
+WITH_ASSETS = """This package contains the original game's data and code derived from its
+program. It was built by the owner of the game for their own use; do not
+redistribute it. Third-party licenses are in the "licenses" folder."""
+
+WITHOUT_ASSETS = """This package contains no game data: the game does not start without it.
+Make the "assets" folder from your own copy of the original game's CD, with
+the port's source code (https://github.com/szymor/astro-assembler-re,
+"Building the asset package"), and put it next to the program.
+Third-party licenses are in the "licenses" folder."""
+
+README_MIYOO = """Astro Assembler - port, version {version}, for MiyooCFW handhelds{libc}
 ==========================================
 
 Copy this folder to the memory card, for example into games/, and start
@@ -183,16 +200,16 @@ picture stretched to the whole screen, as on the original's monitors, set
 gameplay_aspect = 4:3 in astro-port.ini there (a little slower). It also has
 color_depth = auto | 16 | 32.
 
-This package contains the original game's data and code derived from its
-program. It was built by the owner of the game for their own use; do not
-redistribute it. Third-party licenses are in the "licenses" folder.
+{contents}
 """
 
 
-def readme(plat: str, exe_names: list[str], version: str) -> str:
+def readme(plat: str, exe_names: list[str], version: str, libc: str | None, with_assets: bool) -> str:
     main = exe_names[0]
+    contents = WITH_ASSETS if with_assets else WITHOUT_ASSETS
     if plat == "miyoo":
-        return README_MIYOO.format(main=main, version=version)
+        return README_MIYOO.format(main=main, version=version, contents=contents,
+                                   libc=f" ({libc} firmware)" if libc else "")
     run_line = {"linux": f"./{main}", "windows": f"{main} (double-click)"}[plat]
     config = {"linux": "~/.local/share/Astro Assembler/ (or $XDG_DATA_HOME/Astro Assembler/)",
               "windows": "%APPDATA%\\Astro Assembler\\"}[plat]
@@ -233,9 +250,7 @@ Controls (defaults, redefinable in the game's options)
   Gamepads: stick or d-pad, south button = fire, east button = fire 2
   Escape on the title screen quits.
 
-This package contains the original game's data and code derived from its
-program. It was built by the owner of the game for their own use; do not
-redistribute it. Third-party licenses are in the "licenses" folder.
+{contents}
 """
 
 
@@ -323,6 +338,9 @@ def main() -> None:
                     help="comma-separated executables to include (default: astro; miyoo: astro-sdl1)")
     ap.add_argument("--music-rate", type=int, choices=[22050, 44100],
                     help="miyoo: sample rate of the packed music (default: 22050)")
+    ap.add_argument("--no-assets", action="store_true", help="pack the program without the game data")
+    ap.add_argument("--libc", choices=["uclibc", "musl"],
+                    help="miyoo: the firmware's C library the build is for, added to the package name")
     ap.add_argument("--version", help="version in the package name (default: git describe)")
     ap.add_argument("--sdl-license", help="SDL3 license file, if not found automatically")
     ap.add_argument("--no-strip", action="store_true", help="keep debug information")
@@ -332,6 +350,8 @@ def main() -> None:
     plat = args.platform
     if args.music_rate and plat != "miyoo":
         fail("--music-rate is for miyoo: the other builds play 44100 Hz music")
+    if args.libc and plat != "miyoo":
+        fail("--libc is for miyoo")
     frontends = args.frontends or ("astro-sdl1" if plat == "miyoo" else "astro")
     build = (ROOT / (args.build_dir or DEFAULT_BUILD[plat])).resolve()
     assets = (ROOT / args.assets).resolve()
@@ -346,9 +366,10 @@ def main() -> None:
         if not p.is_file():
             fail(f"{p} not found; build it first (cmake --build --preset {'mingw' if plat == 'windows' else plat})")
         exes.append(p)
-    verify_assets(assets)
+    if not args.no_assets:
+        verify_assets(assets)
 
-    stage = out / f"astro-assembler-{version}-{plat}-{arch}"
+    stage = out / "-".join(["astro-assembler", version, plat, *([args.libc] if args.libc else []), arch])
     if stage.exists():
         shutil.rmtree(stage)
     stage.mkdir(parents=True)
@@ -367,10 +388,11 @@ def main() -> None:
             bundled.append(dll.name)
     print("bundled libraries: " + (", ".join(bundled) or "none"))
 
-    shutil.copytree(assets, stage / "assets")
-    if plat == "miyoo" and args.music_rate != 44100:
-        convert_music(stage / "assets", 22050)
-    (stage / "README.txt").write_text(readme(plat, [e.name for e in exes], version),
+    if not args.no_assets:
+        shutil.copytree(assets, stage / "assets")
+        if plat == "miyoo" and args.music_rate != 44100:
+            convert_music(stage / "assets", 22050)
+    (stage / "README.txt").write_text(readme(plat, [e.name for e in exes], version, args.libc, not args.no_assets),
                                       newline="\r\n" if plat == "windows" else "\n")
     write_licenses(stage, plat, args.sdl_license)
 
@@ -378,7 +400,8 @@ def main() -> None:
     if not args.keep_folder:
         shutil.rmtree(stage)
     print(f"{path} ({path.stat().st_size / 1e6:.1f} MB)")
-    print("note: the package contains the original game's data; it is for your own use, do not redistribute it")
+    if not args.no_assets:
+        print("note: the package contains the original game's data; it is for your own use, do not redistribute it")
 
 
 if __name__ == "__main__":

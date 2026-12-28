@@ -1,0 +1,136 @@
+# Builds the packages without game data for Linux, Windows and the Bittboy
+# (MiyooCFW with uClibc and with musl). On master they replace the files of the
+# "latest" release. See docs/port.md, "Automatic builds".
+name: Build
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: ${{ matrix.target }}
+    runs-on: ubuntu-24.04
+    container: ${{ matrix.image }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest Ubuntu that will do: the program needs a C library at
+          # least as new as the one here. SDL3 is built from source; the
+          # libraries are the ones it can use for picture, sound and gamepads.
+          - target: linux
+            image: ubuntu:22.04
+            packages: >-
+              build-essential cmake pkg-config python3 git curl ca-certificates zlib1g-dev
+              libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev
+              libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev
+              libgl-dev libegl-dev libgles-dev libdrm-dev libgbm-dev
+              libasound2-dev libpulse-dev libpipewire-0.3-dev libdbus-1-dev libudev-dev
+          - target: windows
+            image: ubuntu:24.04
+            packages: >-
+              gcc-mingw-w64-x86-64 libz-mingw-w64-dev cmake make python3 git curl ca-certificates
+          # MiyooCFW 2.0.0-beta-2, the SDK of the latest released firmware.
+          - target: miyoo-uclibc
+            image: miyoocfw/toolchain-shared-uclibc@sha256:6bc0f225c3d503504dbef046f96713e4330614c08753464ec5a59fa8c215f553
+            packages: cmake
+          - target: miyoo-musl
+            image: miyoocfw/toolchain-shared-musl@sha256:545c38e5b5ca717fee192dea906ca32ca502fddfea662660f5e793ef49e79fb1
+            packages: cmake
+    steps:
+      - name: Install the build tools
+        if: matrix.packages
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ${{ matrix.packages }}
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0            # the version is made from the tags
+          persist-credentials: false
+      - name: Build
+        run: tools/ci/build_release.sh ${{ matrix.target }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.target }}
+          path: dist/ci/*
+          if-no-files-found: error
+
+  # The handheld options on the PC. The regression tests need the game data,
+  # so here they can only be compiled.
+  handheld-options:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libsdl1.2-dev zlib1g-dev
+      - name: Build
+        run: |
+          for preset in handheld compact; do
+            cmake --preset "$preset"
+            cmake --build --preset "$preset" -j "$(nproc)"
+          done
+          test -x build/handheld/astro-sdl1
+
+  release:
+    needs: [package, handheld-options]
+    if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: release-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: packages
+          merge-multiple: true
+      - name: Replace the "latest" release
+        run: |
+          # A newer commit has its own run: leave the release to it.
+          if [ "$(gh api "repos/$GH_REPO/commits/master" --jq .sha)" != "$GITHUB_SHA" ]; then
+            echo "master has moved on, nothing released"
+            exit 0
+          fi
+          cd packages
+          sha256sum astro-assembler-* > SHA256SUMS.txt
+          cat > ../notes.md <<EOF
+          Built automatically from commit $GITHUB_SHA; replaced with every change on master.
+
+          **These packages contain no game data.** Make the \`assets\` folder from your own copy of the game (see the README) and put it next to the program.
+
+          | File | For |
+          |---|---|
+          | \`astro-assembler-linux.tar.gz\` | Linux x86-64 (glibc 2.34 or newer), SDL3 included |
+          | \`astro-assembler-windows.zip\` | Windows x64 |
+          | \`astro-assembler-miyoo-uclibc.zip\` | Bittboy and other MiyooCFW handhelds, uClibc firmware |
+          | \`astro-assembler-miyoo-musl.zip\` | the same, musl firmware |
+          EOF
+          if gh api "repos/$GH_REPO/git/ref/tags/latest" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/latest" -f sha="$GITHUB_SHA" -F force=true >/dev/null
+          else
+            gh api -X POST "repos/$GH_REPO/git/refs" -f ref=refs/tags/latest -f sha="$GITHUB_SHA" >/dev/null
+          fi
+          title="Latest build (${GITHUB_SHA::7})"
+          if gh release view latest >/dev/null 2>&1; then
+            gh release edit latest --title "$title" --notes-file ../notes.md --prerelease=false --latest
+          else
+            gh release create latest --verify-tag --title "$title" --notes-file ../notes.md --latest
+          fi
+          gh release upload latest --clobber ./*

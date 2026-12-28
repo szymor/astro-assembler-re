@@ -7,6 +7,11 @@ This repository contains **no original game data**. To build a playable game
 you need your own copy of the retail CD image. The build pipeline converts
 it into a standalone game that does not need the disc at runtime.
 
+[![Build](https://github.com/szymor/astro-assembler-re/actions/workflows/build.yml/badge.svg)](https://github.com/szymor/astro-assembler-re/actions/workflows/build.yml)
+The program for Linux, Windows and the Bittboy (MiyooCFW), without the game
+data, is built automatically: see the
+[latest release](https://github.com/szymor/astro-assembler-re/releases/tag/latest).
+
 ## Layout
 
 | Path | Contents |
